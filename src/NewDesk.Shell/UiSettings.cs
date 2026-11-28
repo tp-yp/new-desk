@@ -15,6 +15,12 @@ internal sealed class UiSettings
     /// <summary>The clock panel's month view follows the Hebrew calendar.</summary>
     public bool HebrewCalendar { get; set; }
 
+    /// <summary>The bar shows the battery percentage instead of the battery icon.</summary>
+    public bool BatteryPercent { get; set; }
+
+    /// <summary>Raised after a choice was saved, so every bar can update.</summary>
+    public static event Action? Changed;
+
     public static UiSettings Current => _current ??= Load();
 
     private static UiSettings Load()
@@ -44,5 +50,6 @@ internal sealed class UiSettings
         {
             Log.Write($"Settings: could not save: {ex.Message}");
         }
+        Changed?.Invoke();
     }
 }

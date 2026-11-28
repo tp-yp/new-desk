@@ -63,6 +63,7 @@ internal static class Strings
     public const string BatteryFull = "טעונה במלואה";
     public const string BatteryOnBattery = "על סוללה";
     public const string BatteryRemaining = "נותרו {0} שע' ו-{1} דק'";
+    public const string BatteryShowPercent = "הצג אחוזי סוללה במקום הסמל";
     public const string BatterySaverOn = "חיסכון באנרגיה פועל";
     public const string TrayMore = "הצג סמלים מוסתרים";
     public const string TrayCustomize = "בחר סמלים לשורת המשימות";

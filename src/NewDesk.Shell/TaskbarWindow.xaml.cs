@@ -63,7 +63,9 @@ public partial class TaskbarWindow : AppBarWindow
         }
         NetworkIcon.DataContext = network;
         VolumeIcon.DataContext = status;
-        BatteryIcon.DataContext = status;
+        BatteryGroup.DataContext = status;
+        UiSettings.Changed += UpdateBatteryMode;
+        UpdateBatteryMode();
         _network = network;
         _status = status;
         network.PropertyChanged += OnStatusChanged;
@@ -86,6 +88,7 @@ public partial class TaskbarWindow : AppBarWindow
     protected override void CustomClosing()
     {
         NotificationCenter.Changed -= UpdateUnread;
+        UiSettings.Changed -= UpdateBatteryMode;
         _network.PropertyChanged -= OnStatusChanged;
         _status.PropertyChanged -= OnStatusChanged;
         _clockTimer.Stop();
@@ -383,8 +386,27 @@ public partial class TaskbarWindow : AppBarWindow
         QuickSettingsButton.ToolTip = string.Join(Environment.NewLine, lines);
     }
 
+    private MenuItem? _percentItem;
+
+    /// <summary>Battery icon, or percentage instead of it (the user's choice in the button's right-click menu).</summary>
+    private void UpdateBatteryMode()
+    {
+        var percent = UiSettings.Current.BatteryPercent;
+        BatteryIcon.Visibility = percent ? Visibility.Collapsed : Visibility.Visible;
+        BatteryPercentView.Visibility = percent ? Visibility.Visible : Visibility.Collapsed;
+        if (_percentItem is not null) _percentItem.IsChecked = percent;
+    }
+
     private void BuildQuickSettingsMenu()
     {
+        _percentItem = new MenuItem { Header = Strings.BatteryShowPercent, IsCheckable = true, IsChecked = UiSettings.Current.BatteryPercent };
+        _percentItem.Click += (_, _) =>
+        {
+            UiSettings.Current.BatteryPercent = _percentItem.IsChecked;
+            UiSettings.Save();
+        };
+        QuickSettingsMenu.Items.Add(_percentItem);
+        QuickSettingsMenu.Items.Add(new Separator());
         QuickSettingsMenu.Items.Add(MenuItem(Strings.QsNetworkSettings, () => Launch("ms-settings:network-status")));
         QuickSettingsMenu.Items.Add(MenuItem(Strings.QsSoundSettings, () => Launch("ms-settings:sound")));
         QuickSettingsMenu.Items.Add(MenuItem(Strings.QsBatterySettings, () => Launch("ms-settings:batterysaver")));

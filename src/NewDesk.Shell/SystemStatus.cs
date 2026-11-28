@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Windows.Media;
 using System.Windows.Threading;
 using NewDesk.Core;
 using NewDesk.Platform;
@@ -78,6 +79,11 @@ public sealed class SystemStatus : INotifyPropertyChanged, IDisposable
     public bool Charging { get; private set; }
     public bool BatterySaver { get; private set; }
     public string BatteryText { get; private set; } = "";
+    /// <summary>Colour of the battery's fill and percentage: green while charging, orange/red when low, else null (normal text colour).</summary>
+    public Brush? BatteryColor { get; private set; }
+    /// <summary>The percentage's text colour (the battery colour, or the bar's text colour).</summary>
+    public Brush BatteryTextBrush { get; private set; } = Theme.Text(Light);
+    private static readonly bool Light = Theme.IsLight();
     public string BatteryTooltip { get; private set; } = "";
 
     public void RefreshPower()
@@ -90,6 +96,11 @@ public sealed class SystemStatus : INotifyPropertyChanged, IDisposable
         Charging = r.OnAcPower;
         BatterySaver = r.BatterySaver;
         BatteryText = string.Format(CultureInfo.CurrentCulture, "{0}%", percent);
+        BatteryColor = r.OnAcPower ? Theme.BatteryCharging(Light)
+            : percent <= 10 ? Theme.BatteryCritical(Light)
+            : percent <= 20 ? Theme.BatteryLow(Light)
+            : null;
+        BatteryTextBrush = BatteryColor ?? Theme.Text(Light);
         var state = r.OnAcPower
             ? (percent >= 100 ? Strings.BatteryFull : Strings.BatteryCharging)
             : StatusLevels.Remaining(r.SecondsLeft) is { } left
@@ -97,7 +108,7 @@ public sealed class SystemStatus : INotifyPropertyChanged, IDisposable
                 : Strings.BatteryOnBattery;
         BatteryTooltip = string.Format(CultureInfo.CurrentCulture, Strings.BatteryTooltip, percent, state)
                          + (r.BatterySaver ? Environment.NewLine + Strings.BatterySaverOn : "");
-        Changed(nameof(HasBattery), nameof(BatteryPercent), nameof(Charging), nameof(BatterySaver), nameof(BatteryText), nameof(BatteryTooltip));
+        Changed(nameof(HasBattery), nameof(BatteryPercent), nameof(Charging), nameof(BatterySaver), nameof(BatteryText), nameof(BatteryTooltip), nameof(BatteryColor), nameof(BatteryTextBrush));
     }
 
     private void OnPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e) =>

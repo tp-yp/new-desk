@@ -173,10 +173,10 @@
                 <Button x:Name="BatteryButton" DockPanel.Dock="Left" Style="{StaticResource FlatButton}" HorizontalAlignment="Left"
                         Click="OnBatteryClick" ToolTip="{Binding BatteryTooltip}">
                     <StackPanel Orientation="Horizontal">
-                        <local:StatusIcon Kind="Battery" Width="20" Height="20" Level="{Binding BatteryPercent}" Charging="{Binding Charging}"
+                        <local:StatusIcon Kind="Battery" Width="20" Height="20" Level="{Binding BatteryPercent}" Charging="{Binding Charging}" Accent="{Binding BatteryColor}"
                                           Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                                           Knockout="{Binding FooterBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                        <TextBlock Text="{Binding BatteryText}" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" />
+                        <TextBlock Text="{Binding BatteryText}" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{Binding BatteryTextBrush}" />
                     </StackPanel>
                 </Button>
                 <Border />

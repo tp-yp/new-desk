@@ -11,6 +11,8 @@ public enum StatusIconKind
     NoNetwork,
     Volume,
     Battery,
+    /// <summary>Just the charging bolt (next to the battery percentage).</summary>
+    Bolt,
 }
 
 /// <summary>
@@ -26,6 +28,8 @@ public sealed class StatusIcon : FrameworkElement
     public static readonly DependencyProperty ChargingProperty = Register(nameof(Charging), false);
     public static readonly DependencyProperty ForegroundProperty = Register<Brush>(nameof(Foreground), Brushes.Black);
     /// <summary>The colour behind the icon, used to cut the charging bolt out of the battery fill.</summary>
+    /// <summary>Colour of the battery fill and bolt (charging green, low orange/red); the frame keeps the foreground.</summary>
+    public static readonly DependencyProperty AccentProperty = Register<Brush?>(nameof(Accent), null);
     public static readonly DependencyProperty KnockoutProperty = Register<Brush>(nameof(Knockout), Brushes.White);
 
     private static DependencyProperty Register<T>(string name, T value) =>
@@ -36,9 +40,9 @@ public sealed class StatusIcon : FrameworkElement
     public bool Muted { get => (bool)GetValue(MutedProperty); set => SetValue(MutedProperty, value); }
     public bool Charging { get => (bool)GetValue(ChargingProperty); set => SetValue(ChargingProperty, value); }
     public Brush Foreground { get => (Brush)GetValue(ForegroundProperty); set => SetValue(ForegroundProperty, value); }
+    public Brush? Accent { get => (Brush?)GetValue(AccentProperty); set => SetValue(AccentProperty, value); }
     public Brush Knockout { get => (Brush)GetValue(KnockoutProperty); set => SetValue(KnockoutProperty, value); }
 
-    private static readonly Brush LowBattery = Frozen(Color.FromRgb(0xE8, 0x11, 0x23));
 
     public StatusIcon()
     {
@@ -64,6 +68,9 @@ public sealed class StatusIcon : FrameworkElement
             case StatusIconKind.Wired: DrawWired(dc); break;
             case StatusIconKind.Volume: DrawVolume(dc); break;
             case StatusIconKind.Battery: DrawBattery(dc); break;
+            case StatusIconKind.Bolt:
+                dc.DrawGeometry(Accent ?? Foreground, null, Geometry.Parse("M 9.6,1 L 3.6,9 L 7.4,9 L 6.2,15 L 12.4,6.8 L 8.6,6.8 Z"));
+                break;
         }
         dc.Pop();
         dc.Pop();
@@ -128,20 +135,20 @@ public sealed class StatusIcon : FrameworkElement
     private void DrawBattery(DrawingContext dc)
     {
         var percent = Math.Clamp(Level, 0, 100);
-        var low = percent <= 10 && !Charging;
+        var fill = Accent ?? Foreground;
         var body = new Rect(1, 4.2, 12.6, 7.6);
         dc.DrawRoundedRectangle(null, Stroke(1.1), body, 2, 2);
         dc.DrawRoundedRectangle(Foreground, null, new Rect(14.2, 6.4, 1.3, 3.2), 0.6, 0.6);
         var inner = new Rect(body.X + 1.6, body.Y + 1.6, (body.Width - 3.2) * percent / 100.0, body.Height - 3.2);
         if (inner.Width > 0.3)
-            dc.DrawRoundedRectangle(low ? LowBattery : Foreground, null, inner, 0.8, 0.8);
+            dc.DrawRoundedRectangle(fill, null, inner, 0.8, 0.8);
         if (Charging)
         {
             // The bolt stays inside the battery's frame (crossing the frame made it look broken). A thin
             // line in the background colour keeps it apart from the fill.
             var bolt = Geometry.Parse("M 8.3,4.9 L 5.2,8.5 L 7.1,8.5 L 6.5,11.1 L 9.6,7.4 L 7.7,7.4 Z");
             dc.PushClip(new RectangleGeometry(new Rect(body.X + 0.6, body.Y + 0.6, body.Width - 1.2, body.Height - 1.2)));
-            dc.DrawGeometry(Foreground, new Pen(Knockout, 0.9) { LineJoin = PenLineJoin.Round }, bolt);
+            dc.DrawGeometry(fill, new Pen(Knockout, 0.9) { LineJoin = PenLineJoin.Round }, bolt);
             dc.Pop();
         }
     }

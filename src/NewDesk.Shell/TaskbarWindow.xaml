@@ -162,11 +162,20 @@
                                       Level="{Binding VolumeWaves}" Muted="{Binding Muted}"
                                       Visibility="{Binding HasSound, Converter={StaticResource Visible}}"
                                       Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                    <local:StatusIcon x:Name="BatteryIcon" Kind="Battery" Margin="10,0,0,0"
-                                      Level="{Binding BatteryPercent}" Charging="{Binding Charging}"
-                                      Visibility="{Binding HasBattery, Converter={StaticResource Visible}}"
-                                      Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}"
-                                      Knockout="{Binding Background, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <!-- Battery: the icon, or (if the user chose it) the percentage with a bolt while charging. -->
+                    <Grid x:Name="BatteryGroup" Margin="10,0,0,0" Visibility="{Binding HasBattery, Converter={StaticResource Visible}}">
+                        <local:StatusIcon x:Name="BatteryIcon" Kind="Battery"
+                                          Level="{Binding BatteryPercent}" Charging="{Binding Charging}" Accent="{Binding BatteryColor}"
+                                          Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                          Knockout="{Binding Background, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <StackPanel x:Name="BatteryPercentView" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center">
+                            <local:StatusIcon Kind="Bolt" Width="11" Height="14" Margin="0,0,2,0" Accent="{Binding BatteryColor}"
+                                              Visibility="{Binding Charging, Converter={StaticResource Visible}}"
+                                              Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <TextBlock Text="{Binding BatteryText}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       Foreground="{Binding BatteryTextBrush}" />
+                        </StackPanel>
+                    </Grid>
                 </StackPanel>
             </Border>
 
