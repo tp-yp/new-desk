@@ -2,6 +2,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
+using ManagedShell;
+using ManagedShell.AppBar;
 using NewDesk.Core;
 using NewDesk.Platform;
 
@@ -15,6 +18,10 @@ public partial class App : Application
 {
     private Mutex? _singleInstance;
     private EmergencyHotkey? _hotkey;
+    private ShellManager? _shellManager;
+    private NetworkStatus? _network;
+    private DispatcherTimer? _keepHidden;
+    private readonly List<TaskbarWindow> _taskbars = [];
     private bool _restored;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -27,6 +34,12 @@ public partial class App : Application
             Log.Write("Shift held: safe mode, nothing changed.");
             MessageBox.Show(Strings.SafeModeMessage, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown(ShellExitCodes.SafeMode);
+            return;
+        }
+
+        if (e.Args.Contains(SelfCheckFlag))
+        {
+            Shutdown(RunSelfCheck());
             return;
         }
 
@@ -52,12 +65,85 @@ public partial class App : Application
         _hotkey = new EmergencyHotkey();
         ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
 
-        ExplorerTaskbar.Hide();
-
-        var window = new ControlWindow(_hotkey.Description);
-        window.Show();
+        StartTaskbars();
 
         base.OnStartup(e);
+    }
+
+    /// <summary>
+    /// Puts a NewDesk taskbar exactly where each Explorer taskbar is, then hides Explorer's.
+    /// Our bars are created first, so there is never a moment with no taskbar at all.
+    /// </summary>
+    private void StartTaskbars()
+    {
+        var explorerBars = ExplorerTaskbar.VisibleRects();
+        var config = ShellManager.DefaultShellConfig;
+        // 32 px icons, drawn at 24 px: the default 16 px icons look blurry when scaled up.
+        config.TaskIconSize = ManagedShell.Common.Enums.IconSize.Large;
+        _shellManager = new ShellManager(config);
+        if (_shellManager.NotificationArea?.IsFailed == true)
+            Log.Write("Tray service failed to start; tray icons stay in Explorer.");
+
+        _network = new NetworkStatus(Dispatcher);
+
+        var screens = AppBarScreen.FromAllScreens();
+        var used = new HashSet<string>();
+        foreach (var rect in explorerBars)
+        {
+            var screen = screens.FirstOrDefault(s => s.Bounds.Contains(rect.CenterX, rect.CenterY));
+            if (screen is null || !used.Add(screen.DeviceName)) continue;
+            OpenTaskbar(screen);
+        }
+        if (_taskbars.Count == 0)
+        {
+            Log.Write("No visible Explorer taskbar found; opening one on the primary screen.");
+            OpenTaskbar(AppBarScreen.FromPrimaryScreen());
+        }
+
+        ExplorerTaskbar.Hide();
+
+        // If Explorer restarts, it shows its taskbar again; hide it again while NewDesk runs.
+        _keepHidden = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
+        _keepHidden.Tick += (_, _) => { if (!IsExiting) ExplorerTaskbar.Hide(); };
+        _keepHidden.Start();
+    }
+
+    private void OpenTaskbar(AppBarScreen screen)
+    {
+        var bar = new TaskbarWindow(_shellManager!, _network!, screen, _hotkey?.Description);
+        bar.Show();
+        _taskbars.Add(bar);
+        Log.Write($"Taskbar opened on {screen.DeviceName}{(screen.Primary ? " (primary)" : "")}.");
+    }
+
+    private void CloseTaskbars()
+    {
+        _keepHidden?.Stop();
+        foreach (var bar in _taskbars)
+        {
+            try
+            {
+                bar.AllowClose = true;
+                bar.Close();
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"Closing a taskbar failed: {ex.Message}");
+            }
+        }
+        _taskbars.Clear();
+        try
+        {
+            // Disposing the tray hands tray icons back to Explorer (it broadcasts TaskbarCreated).
+            _shellManager?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Shutting down ManagedShell failed: {ex.Message}");
+        }
+        _shellManager = null;
+        _network?.Dispose();
+        _network = null;
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -65,7 +151,38 @@ public partial class App : Application
         ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage;
         _hotkey?.Dispose();
         RestoreWindows($"exit code {e.ApplicationExitCode}");
+        CloseTaskbars();
         base.OnExit(e);
+    }
+
+    public const string SelfCheckFlag = "--self-check";
+
+    /// <summary>
+    /// Builds everything the shell needs (all assemblies, the taskbar XAML) without showing anything,
+    /// hiding anything or starting the watchdog. CI runs this on the packaged build, so a package that
+    /// cannot start never reaches the test PC. Returns 0 when everything loads.
+    /// </summary>
+    private static int RunSelfCheck()
+    {
+        try
+        {
+            var screens = AppBarScreen.FromAllScreens();
+            var config = ShellManager.DefaultShellConfig;
+            config.EnableTasksService = false;
+            config.EnableTrayService = false;
+            using var shell = new ShellManager(config);
+            using var network = new NetworkStatus(Dispatcher.CurrentDispatcher);
+            var bar = new TaskbarWindow(shell, network, AppBarScreen.FromPrimaryScreen(), "self-check");
+            bar.AllowClose = true;
+            bar.Close();
+            Log.Write($"Self-check passed ({screens.Count} screen(s)).");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Self-check FAILED: {ex}");
+            return 1;
+        }
     }
 
     /// <summary>The user's way out: give Windows back and close cleanly (the watchdog then exits too).</summary>

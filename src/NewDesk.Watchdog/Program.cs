@@ -42,6 +42,7 @@ internal static class Program
         {
             // Whatever went wrong above, never leave the user without a taskbar.
             ExplorerTaskbar.Restore();
+            ExplorerTaskbar.AnnounceTaskbarCreated();
         }
         return 0;
     }
@@ -80,6 +81,7 @@ internal static class Program
                 var exitCode = WaitForExit(shell);
 
                 ExplorerTaskbar.Restore();
+                ExplorerTaskbar.AnnounceTaskbarCreated();
 
                 var signalled = cleanExit.WaitOne(0);
                 if (signalled || exitCode is { } code && ShellExitCodes.IsDeliberate(code))
@@ -138,6 +140,7 @@ internal static class Program
                 {
                     Log.Write($"Shell has not responded for {hang.Threshold.TotalSeconds:0}s. Restoring the taskbar; the shell is left running.");
                     ExplorerTaskbar.Restore();
+                    ExplorerTaskbar.AnnounceTaskbarCreated();
                     restoredForHang = true;
                 }
             }

@@ -8,6 +8,10 @@
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="ManagedShell" Version="0.0.374" />
+    <!-- ManagedShell uses System.Windows.Forms (screen enumeration). Without this the self-contained
+         package leaves WinForms out and the shell crashes on start. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <ProjectReference Include="..\NewDesk.Platform\NewDesk.Platform.csproj" />
     <!-- The shell refuses to hide anything unless the watchdog sits next to it, so ship them together. -->
     <ProjectReference Include="..\NewDesk.Watchdog\NewDesk.Watchdog.csproj" />

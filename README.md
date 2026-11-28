@@ -6,31 +6,38 @@ clock and calendar, per-monitor desktops, with [Files](https://github.com/files-
 **Rule one: nothing on the system may break.** NewDesk runs *alongside* `explorer.exe` and only hides
 Explorer's taskbar. Every way out brings it back.
 
-## Status: phase 0, the safety net
+## Status: phase 1, taskbar and tray
 
-Phase 0 has no real UI yet. It hides Explorer's taskbar, shows a small panel in the corner,
-and proves that every way out restores Windows.
+NewDesk puts its own taskbar exactly where Explorer's was, on every monitor that had one, then hides
+Explorer's. It shows open windows (click to switch or minimize, middle-click for a new instance),
+the tray icons of running apps, and a clock. The Start button opens the Windows Start menu for now
+(NewDesk's own comes in phase 2); right-click it for Task Manager, Settings and the way out.
+
+Tray icons are received through [ManagedShell](https://github.com/cairoshell/ManagedShell). When NewDesk
+closes or crashes, apps are told to put their icons back in Explorer's tray.
 
 | What happens | Result |
 | --- | --- |
-| "Restore Windows and exit" button, or closing the panel | Taskbar back, NewDesk and watchdog close |
-| Emergency key anywhere: `Ctrl+Alt+Shift+F12`, or the first free fallback (`F11`, `F10`, `Win+Ctrl+Alt+F12`) shown on the panel | Same as the button |
-| Shell crashes or is killed | Watchdog restores the taskbar at once, then restarts the shell (so the taskbar hides again) |
+| Start button right-click > "Restore Windows and exit" | Explorer's taskbar and tray icons come back, NewDesk and watchdog close |
+| Emergency key anywhere: `Ctrl+Alt+Shift+F12`, or the first free fallback (`F11`, `F10`, `Win+Ctrl+Alt+F12`) shown in that menu | Same as above |
+| Shell crashes or is killed | Watchdog restores the taskbar and tray icons at once, then restarts the shell |
 | 3 crashes within 2 minutes | Watchdog gives up; Windows stays on its normal taskbar |
 | Shell stops responding for 15 s | Watchdog restores the taskbar (leaves the shell running) |
+| Explorer restarts while NewDesk runs | NewDesk hides Explorer's new taskbar again within half a second |
 | Shift held while starting | Safe mode: nothing changes, NewDesk closes |
 | Watchdog missing next to the shell | NewDesk refuses to hide anything |
 | All else fails | Run `restore-taskbar.ps1`, or restart `explorer.exe` from Task Manager |
 
 What NewDesk does **not** do: ask for admin rights, write to the registry, change system files,
-inject into other processes, or change the screen work area.
+inject into other processes, register an app bar, or change the screen work area
+(NewDesk's bar sits in the strip Explorer already reserves).
 
 ## Testing on the spare PC
 
 1. Download the `NewDesk-win-x64` artifact from the latest [build](../../actions/workflows/build.yml) run and unzip it.
-2. Run `NewDesk.Shell.exe`. The taskbar disappears and a NewDesk panel appears bottom right.
-3. Try each row in the table above. For the crash row use the panel's test button, or kill
-   `NewDesk.Shell.exe` in Task Manager.
+2. Run `NewDesk.Shell.exe`. Explorer's taskbar is replaced by NewDesk's.
+3. Try each row in the table above. For the crash row use "Test: simulated crash" in the Start
+   button's right-click menu, or kill `NewDesk.Shell.exe` in Task Manager.
 4. Logs: `%LOCALAPPDATA%\NewDesk\logs` (`shell.log`, `watchdog.log`).
 
 ## Layout
@@ -47,5 +54,5 @@ Build: `dotnet build NewDesk.sln` (.NET 10 SDK; builds on Linux too, runs only o
 
 ## Licenses
 
-NewDesk will use [ManagedShell](https://github.com/cairoshell/ManagedShell) (Apache-2.0) from phase 1, and
+NewDesk uses [ManagedShell](https://github.com/cairoshell/ManagedShell) (Apache-2.0) and
 integrates with Files (MIT) as a separate app.

@@ -31,6 +31,15 @@ jobs:
           Copy-Item tools/restore-taskbar.ps1 out/NewDesk/
           if (-not (Test-Path out/NewDesk/NewDesk.Watchdog.exe)) { throw "watchdog missing from the package" }
 
+      # Starts the packaged shell in self-check mode: loads every assembly and builds the taskbar
+      # without showing or hiding anything. Catches packages that would crash on the test PC.
+      - name: Self-check the package
+        run: |
+          $p = Start-Process out/NewDesk/NewDesk.Shell.exe -ArgumentList '--self-check' -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "self-check timed out" }
+          Get-Content "$env:LOCALAPPDATA/NewDesk/logs/shell.log" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "self-check failed with exit code $($p.ExitCode)" }
+
       - uses: actions/upload-artifact@v4
         with:
           name: NewDesk-win-x64
