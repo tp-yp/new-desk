@@ -97,17 +97,27 @@
                             <Grid Width="44" Height="40">
                                 <Image Source="{Binding Icon}" Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"
                                        RenderOptions.BitmapScalingMode="HighQuality" />
-                                <!-- Running indicator: a short line, longer and accented when the window is in front. -->
-                                <Rectangle x:Name="Indicator" Height="3" Width="6" RadiusX="1.5" RadiusY="1.5"
-                                           VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,2"
-                                           Fill="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" Opacity="0.6" />
+                                <!-- Running indicator: a short line, longer and accented when the program is in front.
+                                     A second line appears when the program has several windows. -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,2">
+                                    <Rectangle x:Name="Indicator" Height="3" Width="6" RadiusX="1.5" RadiusY="1.5"
+                                               Fill="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" Opacity="0.6" />
+                                    <Rectangle x:Name="Indicator2" Height="3" Width="6" RadiusX="1.5" RadiusY="1.5" Margin="3,0,0,0"
+                                               Visibility="Collapsed"
+                                               Fill="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" Opacity="0.6" />
+                                </StackPanel>
                             </Grid>
                         </Button>
                         <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsMultiple}" Value="True">
+                                <Setter TargetName="Indicator2" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding State}" Value="Active">
-                                <Setter TargetName="Indicator" Property="Width" Value="16" />
+                                <Setter TargetName="Indicator" Property="Width" Value="12" />
                                 <Setter TargetName="Indicator" Property="Opacity" Value="1" />
                                 <Setter TargetName="Indicator" Property="Fill" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+                                <Setter TargetName="Indicator2" Property="Opacity" Value="1" />
+                                <Setter TargetName="Indicator2" Property="Fill" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
                                 <Setter TargetName="TaskButton" Property="Background" Value="{Binding ActiveBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding State}" Value="Flashing">

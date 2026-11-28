@@ -33,6 +33,9 @@ public static class Input
         Native.keybd_event(Native.VK_LWIN, 0, Native.KEYEVENTF_KEYUP, 0);
     }
 
+    /// <summary>A mouse move of zero distance: the cursor stays put, but the last input becomes the mouse.</summary>
+    public static void NudgeMouse() => Native.mouse_event(Native.MOUSEEVENTF_MOVE, 0, 0, 0, 0);
+
     /// <summary>The cursor position packed the way tray icon messages expect (x low word, y high word).</summary>
     public static uint CursorPositionParam()
     {

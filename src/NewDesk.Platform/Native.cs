@@ -51,6 +51,11 @@ internal static partial class Native
     [LibraryImport("user32.dll")]
     public static partial uint GetDoubleClickTime();
 
+    public const uint MOUSEEVENTF_MOVE = 0x0001;
+
+    [LibraryImport("user32.dll")]
+    public static partial void mouse_event(uint flags, int dx, int dy, uint data, nuint extraInfo);
+
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     public static partial nint GetWindowLongPtr(nint hWnd, int index);
 
