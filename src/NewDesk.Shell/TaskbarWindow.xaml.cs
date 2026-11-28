@@ -142,6 +142,13 @@ public partial class TaskbarWindow : AppBarWindow
             Launch(path);
     }
 
+    // ---- Clock: opens Windows' calendar and notifications until NewDesk's own arrive (phase 3) ----
+
+    private void OnClockMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left) Input.OpenNotificationCenter();
+    }
+
     // ---- Network icon ----
 
     private void OnNetworkMouseUp(object sender, MouseButtonEventArgs e)

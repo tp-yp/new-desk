@@ -135,7 +135,7 @@
             <ItemsControl x:Name="SystemTrayList" VerticalAlignment="Center" Margin="4,0,0,0"
                           ItemsPanel="{StaticResource Row}" ItemTemplate="{StaticResource TrayIconTemplate}" />
 
-            <StackPanel x:Name="Clock" Margin="8,0,4,0" VerticalAlignment="Center">
+            <StackPanel x:Name="Clock" Margin="8,0,4,0" VerticalAlignment="Center" Background="Transparent" MouseUp="OnClockMouseUp">
                 <TextBlock x:Name="ClockTime" HorizontalAlignment="Right" FontSize="12"
                            Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                 <TextBlock x:Name="ClockDate" HorizontalAlignment="Right" FontSize="12"

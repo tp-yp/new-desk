@@ -11,6 +11,18 @@ public static class Input
 
     public static int DoubleClickTime => (int)Native.GetDoubleClickTime();
 
+    /// <summary>Win+N: opens Windows' notification centre with the calendar.</summary>
+    public static void OpenNotificationCenter() => WinPlus(0x4E);
+
+    /// <summary>Presses Win together with one key.</summary>
+    private static void WinPlus(byte key)
+    {
+        Native.keybd_event(Native.VK_LWIN, 0, 0, 0);
+        Native.keybd_event(key, 0, 0, 0);
+        Native.keybd_event(key, 0, Native.KEYEVENTF_KEYUP, 0);
+        Native.keybd_event(Native.VK_LWIN, 0, Native.KEYEVENTF_KEYUP, 0);
+    }
+
     /// <summary>Win+A: opens Windows' quick settings (Wi-Fi, volume, Bluetooth...).</summary>
     public static void OpenQuickSettings()
     {
