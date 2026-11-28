@@ -71,6 +71,7 @@ public sealed class TaskGrouper : IDisposable
         switch (e.PropertyName)
         {
             case nameof(ApplicationWindow.ShowInTaskbar):
+                if (sender is ApplicationWindow changed) Describe("Window changed", changed);
                 Refresh();
                 break;
             case nameof(ApplicationWindow.State) or nameof(ApplicationWindow.Title) or nameof(ApplicationWindow.Icon):
@@ -85,7 +86,10 @@ public sealed class TaskGrouper : IDisposable
     {
         // Watch every window, including hidden ones, so a window that becomes visible regroups.
         foreach (var w in _windows.Where(w => _watched.Add(w)))
+        {
             w.PropertyChanged += OnWindowPropertyChanged;
+            Describe("Window", w);
+        }
         foreach (var gone in _watched.Where(w => !_windows.Contains(w)).ToList())
         {
             gone.PropertyChanged -= OnWindowPropertyChanged;
@@ -120,6 +124,10 @@ public sealed class TaskGrouper : IDisposable
             group.NotifyAll();
         }
     }
+
+    /// <summary>Log line explaining what the bar knows about a window, for windows that go missing.</summary>
+    private static void Describe(string what, ApplicationWindow w) =>
+        NewDesk.Platform.Log.Write($"{what}: \"{w.Title}\" class={w.ClassName} exe={w.WinFileName} aumid={w.AppUserModelID} uwp={w.IsUWP} shown={w.ShowInTaskbar}");
 
     public void Dispose()
     {

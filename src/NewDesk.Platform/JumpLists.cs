@@ -54,11 +54,13 @@ public static class JumpLists
     {
         try
         {
-            var hash = FindHash(appUserModelId, exePath);
-            if (hash is null) return [];
+            var found = FindAppId(appUserModelId, exePath);
+            if (found is not { } appId) return [];
+            var hash = AppIdHash.Of(appId);
             var automatic = ReadAutomatic(hash);
             var custom = ReadCustom(hash);
-            return Compose(automatic, custom, appUserModelId);
+            Log.Write($"Jump list: {exePath} -> \"{appId}\" ({hash}): {automatic.Count} remembered item(s), {custom.Count} section(s) of its own.");
+            return Compose(automatic, custom, appId);
         }
         catch (Exception ex)
         {
@@ -68,19 +70,28 @@ public static class JumpLists
         }
     }
 
-    private static string? FindHash(string? appUserModelId, string? exePath)
+    public const string ExplorerAppId = "Microsoft.Windows.Explorer";
+
+    private static string? FindAppId(string? appUserModelId, string? exePath)
     {
         var candidates = new List<string>();
         if (!string.IsNullOrEmpty(appUserModelId)) candidates.Add(appUserModelId);
+        // File Explorer windows don't report an ID, but Explorer keeps its list (Quick access pins and
+        // frequent folders) under this fixed one. The ID from its path holds only a stale leftover list.
+        if (IsExplorer(exePath)) candidates.Add(ExplorerAppId);
         if (!string.IsNullOrEmpty(exePath)) candidates.AddRange(AppIdHash.ImplicitCandidates(exePath, KnownFolders()));
 
         foreach (var candidate in candidates)
         {
             var hash = AppIdHash.Of(candidate);
-            if (File.Exists(AutomaticPath(hash)) || File.Exists(CustomPath(hash))) return hash;
+            if (File.Exists(AutomaticPath(hash)) || File.Exists(CustomPath(hash))) return candidate;
         }
         return null;
     }
+
+    public static bool IsExplorer(string? exePath) =>
+        !string.IsNullOrEmpty(exePath)
+        && string.Equals(exePath, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), StringComparison.OrdinalIgnoreCase);
 
     private static string AutomaticPath(string hash) => Path.Combine(RecentFolder, "AutomaticDestinations", hash + ".automaticDestinations-ms");
     private static string CustomPath(string hash) => Path.Combine(RecentFolder, "CustomDestinations", hash + ".customDestinations-ms");
@@ -126,7 +137,7 @@ public static class JumpLists
         }
     }
 
-    private static IReadOnlyList<JumpListSection> Compose(IReadOnlyList<DestListEntry> automatic, IReadOnlyList<CustomCategory> custom, string? appUserModelId)
+    private static IReadOnlyList<JumpListSection> Compose(IReadOnlyList<DestListEntry> automatic, IReadOnlyList<CustomCategory> custom, string appId)
     {
         var sections = new List<JumpListSection>();
         void Add(JumpListSectionKind kind, string? name, IEnumerable<JumpListItem> items)
@@ -146,7 +157,7 @@ public static class JumpLists
         {
             // No list of its own: Windows shows its Recent list (Frequent for File Explorer).
             known.Add(new CustomCategory(CategoryKind.Known, null,
-                appUserModelId == "Microsoft.Windows.Explorer" ? KnownCategory.Frequent : KnownCategory.Recent, []));
+                appId == ExplorerAppId ? KnownCategory.Frequent : KnownCategory.Recent, []));
         }
         foreach (var category in known)
         {
