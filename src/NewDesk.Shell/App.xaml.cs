@@ -175,7 +175,8 @@ public partial class App : Application
             var bar = new TaskbarWindow(shell, network, AppBarScreen.FromPrimaryScreen(), "self-check");
             bar.AllowClose = true;
             bar.Close();
-            Log.Write($"Self-check passed ({screens.Count} screen(s)).");
+            var links = CheckShortcutReading();
+            Log.Write($"Self-check passed ({screens.Count} screen(s), {links} shortcut(s) read).");
             return 0;
         }
         catch (Exception ex)
@@ -183,6 +184,30 @@ public partial class App : Application
             Log.Write($"Self-check FAILED: {ex}");
             return 1;
         }
+    }
+
+    /// <summary>
+    /// Jump lists are made of shortcuts. Reads real ones from the Start menu both ways NewDesk does
+    /// (measuring the raw format, and through Windows' shortcut object), so a mistake in either shows
+    /// up in CI instead of on the test PC.
+    /// </summary>
+    private static int CheckShortcutReading()
+    {
+        var folder = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
+        var files = Directory.Exists(folder)
+            ? Directory.EnumerateFiles(folder, "*.lnk", SearchOption.AllDirectories).Take(20).ToList()
+            : [];
+        foreach (var file in files)
+        {
+            var bytes = File.ReadAllBytes(file);
+            if (NewDesk.Core.JumpLists.ShellLinkSize.Measure(bytes) is not { } size)
+                throw new InvalidOperationException($"Could not measure shortcut {file}");
+            if (size != bytes.Length) Log.Write($"Self-check: {file} measured {size} of {bytes.Length} bytes.");
+            if (ShellLinks.Read(bytes) is null)
+                throw new InvalidOperationException($"Could not read shortcut {file}");
+        }
+        JumpLists.Read("Microsoft.Windows.Explorer", null);
+        return files.Count;
     }
 
     /// <summary>The user's way out: give Windows back and close cleanly (the watchdog then exits too).</summary>

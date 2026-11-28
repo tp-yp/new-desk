@@ -207,6 +207,7 @@ public partial class TaskbarWindow : AppBarWindow
     private void ShowWindowMenu(FrameworkElement anchor, TaskGroup group)
     {
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+        AddJumpList(menu, group);
         if (group.First.WinFileName is { Length: > 0 } path)
             menu.Items.Add(MenuItem(Strings.WindowNew, () => Launch(path)));
 
@@ -228,6 +229,61 @@ public partial class TaskbarWindow : AppBarWindow
             menu.Items.Add(MenuItem(Strings.WindowCloseAll, () => windows.ForEach(w => w.Close())));
         }
         menu.IsOpen = true;
+    }
+
+    /// <summary>
+    /// The program's jump list (pinned and recent items, its own lists such as "Recently closed", and
+    /// its tasks), read from Windows' files. If anything goes wrong the menu simply shows without it.
+    /// </summary>
+    private static void AddJumpList(ContextMenu menu, TaskGroup group)
+    {
+        var program = group.First.WinFileName;
+        var sections = JumpLists.Read(group.First.AppUserModelID, program);
+        foreach (var section in sections)
+        {
+            menu.Items.Add(new MenuItem
+            {
+                Header = section.Kind switch
+                {
+                    JumpListSectionKind.Pinned => Strings.JumpPinned,
+                    JumpListSectionKind.Recent => Strings.JumpRecent,
+                    JumpListSectionKind.Frequent => Strings.JumpFrequent,
+                    JumpListSectionKind.Tasks => Strings.JumpTasks,
+                    _ => section.Name ?? "",
+                },
+                IsEnabled = false,
+                FontWeight = FontWeights.SemiBold,
+            });
+            foreach (var entry in section.Items)
+            {
+                var item = MenuItem(entry.Link.Title ?? "", () => JumpLists.Open(entry, program));
+                item.Icon = JumpIcon(entry);
+                if ((entry.Link.Description ?? (entry.IsDocument ? entry.Link.FilePath : null)) is { } tip) item.ToolTip = tip;
+                menu.Items.Add(item);
+            }
+        }
+        if (sections.Count > 0) menu.Items.Add(new Separator());
+    }
+
+    private static Image? JumpIcon(JumpListItem entry)
+    {
+        var handle = JumpLists.SmallIcon(entry);
+        if (handle == 0) return null;
+        try
+        {
+            var source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
+                handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            source.Freeze();
+            return new Image { Source = source, Width = 16, Height = 16 };
+        }
+        catch (Exception ex) when (ex is ArgumentException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+        finally
+        {
+            JumpLists.DestroyIcon(handle);
+        }
     }
 
     private void OnClockMouseUp(object sender, MouseButtonEventArgs e)
