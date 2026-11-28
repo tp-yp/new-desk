@@ -1,0 +1,117 @@
+using System.Runtime.InteropServices;
+
+namespace NewDesk.Platform;
+
+/// <summary>
+/// Lets the Windows key open NewDesk's Start menu instead of Windows' own.
+///
+/// A standard low-level keyboard hook (no admin, nothing installed, nothing written). Only a Windows
+/// key pressed and released on its own is taken: every shortcut with it (Win+E, Win+R, Win+Shift+S...)
+/// goes to Windows untouched. When a lone press is taken, the hook tells Windows a harmless unused key
+/// (0xE8) was pressed in between, which is the standard way to stop Windows treating it as "open Start".
+///
+/// Safe by construction: the hook belongs to this process, so it disappears the moment NewDesk exits
+/// or crashes, and Windows skips it on its own if NewDesk ever stops responding. Either way the
+/// Windows key simply opens Windows' Start menu again.
+/// </summary>
+public sealed partial class WinKeyHook : IDisposable
+{
+    private const int WH_KEYBOARD_LL = 13;
+    private const int WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105;
+    private const uint LLKHF_INJECTED = 0x10;
+    private const byte VK_LWIN = 0x5B, VK_RWIN = 0x5C, VK_MASK = 0xE8;
+    private const uint KEYEVENTF_KEYUP = 0x2;
+    /// <summary>Marks keys NewDesk sends itself, so the hook lets them through.</summary>
+    private static readonly nuint Marker = 0x4E44_4B59; // "NDKY"
+
+    private readonly HookProc _proc; // kept alive: Windows calls it for as long as the hook exists
+    private nint _hook;
+    private uint _winDown;   // which Windows key is down (0 when none)
+    private bool _usedWithOtherKey;
+
+    /// <summary>Raised on the thread that created the hook, after a lone Windows key press.</summary>
+    public event Action? Pressed;
+
+    public bool IsActive => _hook != 0;
+
+    /// <summary>Installs the hook. Must be called on a thread with a message loop (the UI thread).</summary>
+    public WinKeyHook()
+    {
+        _proc = OnKey;
+        _hook = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(null), 0);
+        if (_hook == 0) Log.Write($"Windows key hook could not be installed (error {Marshal.GetLastWin32Error()}); the Windows key keeps opening Windows' Start.");
+        else Log.Write("Windows key hook installed.");
+    }
+
+    private nint OnKey(int code, nint message, nint data)
+    {
+        if (code < 0) return CallNextHookEx(0, code, message, data);
+        var key = Marshal.PtrToStructure<KeyInfo>(data);
+        if ((key.Flags & LLKHF_INJECTED) != 0)
+            return CallNextHookEx(0, code, message, data); // sent by a program (ours or another): never touch
+
+        var msg = (int)message;
+        var down = msg is WM_KEYDOWN or WM_SYSKEYDOWN;
+        var up = msg is WM_KEYUP or WM_SYSKEYUP;
+        var isWin = key.VkCode is VK_LWIN or VK_RWIN;
+
+        if (isWin && down)
+        {
+            if (_winDown == 0) { _winDown = key.VkCode; _usedWithOtherKey = false; }
+        }
+        else if (!isWin && down && _winDown != 0)
+        {
+            _usedWithOtherKey = true;
+        }
+        else if (isWin && up && _winDown == key.VkCode)
+        {
+            var lone = !_usedWithOtherKey;
+            _winDown = 0;
+            if (lone && Pressed is { } handler)
+            {
+                // Swallow this release; send the mask key and the release ourselves, so Windows sees
+                // "Win, another key, Win up" and does not open its Start menu.
+                keybd_event(VK_MASK, 0, 0, Marker);
+                keybd_event(VK_MASK, 0, KEYEVENTF_KEYUP, Marker);
+                keybd_event((byte)key.VkCode, 0, KEYEVENTF_KEYUP, Marker);
+                try { handler(); }
+                catch (Exception ex) { Log.Write($"Windows key handler failed: {ex.Message}"); }
+                return 1;
+            }
+        }
+        return CallNextHookEx(0, code, message, data);
+    }
+
+    public void Dispose()
+    {
+        if (_hook != 0 && UnhookWindowsHookEx(_hook)) Log.Write("Windows key hook removed.");
+        _hook = 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KeyInfo
+    {
+        public uint VkCode, ScanCode, Flags, Time;
+        public nuint ExtraInfo;
+    }
+
+    private delegate nint HookProc(int code, nint message, nint data);
+
+#pragma warning disable SYSLIB1054 // the delegate parameter needs classic marshalling
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern nint SetWindowsHookEx(int idHook, HookProc proc, nint module, uint threadId);
+#pragma warning restore SYSLIB1054
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool UnhookWindowsHookEx(nint hook);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint CallNextHookEx(nint hook, int code, nint wParam, nint lParam);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint GetModuleHandle(string? name);
+
+    [LibraryImport("user32.dll")]
+    private static partial void keybd_event(byte vk, byte scan, uint flags, nuint extraInfo);
+}

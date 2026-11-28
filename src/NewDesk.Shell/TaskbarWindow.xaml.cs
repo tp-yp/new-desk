@@ -95,7 +95,7 @@ public partial class TaskbarWindow : AppBarWindow
         Clock.ToolTip = now.ToString("D", CultureInfo.CurrentCulture);
     }
 
-    // ---- Start button (phase 1: opens the Windows Start menu; our own comes in phase 2) ----
+    // ---- Start button: left click opens NewDesk's Start menu, right click the safety menu ----
 
     /// <summary>
     /// Any press on the bar closes an open Windows pop-up, like clicking Windows' own taskbar does.
@@ -106,15 +106,21 @@ public partial class TaskbarWindow : AppBarWindow
         _foregroundAtPress = Flyouts.Foreground();
         _flyoutWasOpen = Flyouts.IsShellFlyout(_foregroundAtPress);
         if (_flyoutWasOpen) Flyouts.CloseOpen();
+        // A click anywhere else on the bar closes NewDesk's Start menu, as on Windows.
+        if (!StartButton.IsAncestorOf((DependencyObject)e.OriginalSource) && App.IsStartMenuOpen) App.HideStartMenu();
     }
+
+    private static App App => (App)Application.Current;
 
     private void OnStartClick(object sender, RoutedEventArgs e)
     {
-        if (!_flyoutWasOpen) Input.TapWindowsKey();
+        if (!_flyoutWasOpen) App.ToggleStartMenu(Handle);
     }
 
     private void BuildStartMenu(string? hotkey)
     {
+        StartMenu.Items.Add(MenuItem(Strings.MenuWindowsStart, Input.TapWindowsKey));
+        StartMenu.Items.Add(new Separator());
         StartMenu.Items.Add(MenuItem(Strings.MenuTaskManager, () => Launch("taskmgr.exe")));
         StartMenu.Items.Add(MenuItem(Strings.MenuSettings, () => Launch("ms-settings:")));
         StartMenu.Items.Add(new Separator());

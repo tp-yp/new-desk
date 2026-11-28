@@ -23,6 +23,10 @@ internal static class Theme
     public static Brush Text(bool light) => Frozen(light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Color.FromRgb(0xF0, 0xF0, 0xF0));
     public static Brush Hover(bool light) => Frozen(light ? Color.FromArgb(0x16, 0, 0, 0) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
     public static Brush Active(bool light) => Frozen(light ? Color.FromArgb(0x0C, 0, 0, 0) : Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
+    public static Brush MenuBackground(bool light) => Frozen(light ? Color.FromRgb(0xF9, 0xF9, 0xF9) : Color.FromRgb(0x2B, 0x2B, 0x2B));
+    public static Brush MenuFooter(bool light) => Frozen(light ? Color.FromRgb(0xEE, 0xEE, 0xEE) : Color.FromRgb(0x24, 0x24, 0x24));
+    public static Brush MenuBorder(bool light) => Frozen(light ? Color.FromArgb(0x24, 0, 0, 0) : Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+    public static Brush SubtleText(bool light) => Frozen(light ? Color.FromRgb(0x5F, 0x5F, 0x5F) : Color.FromRgb(0xC5, 0xC5, 0xC5));
     public static Brush Flashing => Frozen(Color.FromArgb(0x66, 0xE8, 0x8A, 0x1A));
 
     private static SolidColorBrush Frozen(Color color)

@@ -1,0 +1,132 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace NewDesk.Platform;
+
+/// <summary>Placing and showing NewDesk's own pop-up windows (the Start menu).</summary>
+public static partial class Popups
+{
+    public readonly record struct PixelRect(int Left, int Top, int Right, int Bottom)
+    {
+        public int Width => Right - Left;
+        public int Height => Bottom - Top;
+    }
+
+    public static PixelRect WindowRect(nint hwnd) =>
+        Native.GetWindowRect(hwnd, out var r) ? new PixelRect(r.Left, r.Top, r.Right, r.Bottom) : default;
+
+    /// <summary>The usable area (without the taskbar strip) of the monitor the window is on, in pixels.</summary>
+    public static PixelRect WorkAreaOf(nint hwnd)
+    {
+        var monitor = MonitorFromWindow(hwnd, 2 /* nearest */);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        return GetMonitorInfo(monitor, ref info)
+            ? new PixelRect(info.Work.Left, info.Work.Top, info.Work.Right, info.Work.Bottom)
+            : default;
+    }
+
+    /// <summary>Whether two windows are (mostly) on the same monitor.</summary>
+    public static bool SameMonitor(nint a, nint b) => a != 0 && b != 0 && MonitorFromWindow(a, 2) == MonitorFromWindow(b, 2);
+
+    /// <summary>Moves and sizes a window in physical pixels without activating it.</summary>
+    public static void Place(nint hwnd, int x, int y, int width, int height)
+    {
+        const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+        SetWindowPos(hwnd, 0, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    /// <summary>Windows 11 rounded corners for a borderless window.</summary>
+    public static void RoundCorners(nint hwnd)
+    {
+        const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        var round = 2; // DWMWCP_ROUND
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+    }
+
+    /// <summary>Brings the window to the front with keyboard focus.</summary>
+    public static bool BringToFront(nint hwnd)
+    {
+        if (SetForegroundWindow(hwnd) && Native.GetForegroundWindow() == hwnd) return true;
+        // Windows only lets the program that got the last input take the front. Pressing (harmless,
+        // unused) key 0xE8 makes that us.
+        Native.keybd_event(0xE8, 0, 0, 0);
+        Native.keybd_event(0xE8, 0, Native.KEYEVENTF_KEYUP, 0);
+        if (SetForegroundWindow(hwnd) && Native.GetForegroundWindow() == hwnd) return true;
+        // Last resort: share input state with the window in front for a moment.
+        var front = Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out _);
+        var ours = GetCurrentThreadId();
+        if (front == 0 || front == ours) return false;
+        AttachThreadInput(ours, front, true);
+        try { SetForegroundWindow(hwnd); }
+        finally { AttachThreadInput(ours, front, false); }
+        return Native.GetForegroundWindow() == hwnd;
+    }
+
+    /// <summary>The user's full name if Windows knows one (Microsoft or domain account), else the account name.</summary>
+    public static string UserDisplayName()
+    {
+        try
+        {
+            uint size = 256;
+            var buffer = Marshal.AllocHGlobal((int)size * 2);
+            try
+            {
+                if (GetUserNameEx(3 /* NameDisplay */, buffer, ref size) && size > 0)
+                    return Marshal.PtrToStringUni(buffer, (int)size);
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
+        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException) { }
+        return Environment.UserName;
+    }
+
+    /// <summary>Opens a file's folder in the file manager with the file selected.</summary>
+    public static void ShowInFolder(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Could not show {path} in its folder: {ex.Message}");
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public Native.RECT Monitor, Work;
+        public uint Flags;
+    }
+
+    [LibraryImport("user32.dll")]
+    private static partial nint MonitorFromWindow(nint hwnd, uint flags);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(nint hwnd);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetCurrentThreadId();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AttachThreadInput(uint attach, uint attachTo, [MarshalAs(UnmanagedType.Bool)] bool doAttach);
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
+
+    [LibraryImport("secur32.dll", EntryPoint = "GetUserNameExW")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static partial bool GetUserNameEx(int format, nint buffer, ref uint size);
+}

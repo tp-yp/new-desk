@@ -22,6 +22,9 @@ public partial class App : Application
     private NetworkStatus? _network;
     private DispatcherTimer? _keepHidden;
     private readonly List<TaskbarWindow> _taskbars = [];
+    private AppCatalog? _apps;
+    private StartMenuWindow? _startMenu;
+    private WinKeyHook? _winKey;
     private bool _restored;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -66,6 +69,7 @@ public partial class App : Application
         ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
 
         StartTaskbars();
+        StartStartMenu();
 
         base.OnStartup(e);
     }
@@ -109,6 +113,32 @@ public partial class App : Application
         _keepHidden.Start();
     }
 
+    /// <summary>
+    /// NewDesk's Start menu, opened by the Start button and by the Windows key. If the keyboard hook
+    /// can't be installed, the Windows key keeps opening Windows' Start and the button still works.
+    /// </summary>
+    private void StartStartMenu()
+    {
+        _apps = new AppCatalog(Dispatcher);
+        _startMenu = new StartMenuWindow(_apps);
+        _apps.Refresh(); // read the program list now, so the first open is instant
+        _winKey = new WinKeyHook();
+        _winKey.Pressed += () => Dispatcher.BeginInvoke(() =>
+        {
+            if (IsExiting || _taskbars.Count == 0) return;
+            var foreground = Flyouts.Foreground();
+            var bar = _taskbars.FirstOrDefault(b => Popups.SameMonitor(b.Handle, foreground))
+                      ?? _taskbars.FirstOrDefault(b => b.Screen.Primary) ?? _taskbars[0];
+            ToggleStartMenu(bar.Handle);
+        });
+    }
+
+    public void ToggleStartMenu(nint barHandle) => _startMenu?.Toggle(barHandle);
+
+    public void HideStartMenu() => _startMenu?.Hide();
+
+    public bool IsStartMenuOpen => _startMenu?.IsVisible == true;
+
     private void OpenTaskbar(AppBarScreen screen)
     {
         var bar = new TaskbarWindow(_shellManager!, _network!, screen, _hotkey?.Description);
@@ -120,6 +150,21 @@ public partial class App : Application
     private void CloseTaskbars()
     {
         _keepHidden?.Stop();
+        _winKey?.Dispose();
+        _winKey = null;
+        if (_startMenu is not null)
+        {
+            try
+            {
+                _startMenu.AllowClose = true;
+                _startMenu.Close();
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"Closing the Start menu failed: {ex.Message}");
+            }
+            _startMenu = null;
+        }
         foreach (var bar in _taskbars)
         {
             try
@@ -176,8 +221,12 @@ public partial class App : Application
             var bar = new TaskbarWindow(shell, network, AppBarScreen.FromPrimaryScreen(), "self-check");
             bar.AllowClose = true;
             bar.Close();
+            var start = new StartMenuWindow(new AppCatalog(Dispatcher.CurrentDispatcher)) { AllowClose = true };
+            start.Close();
             var links = CheckShortcutReading();
-            Log.Write($"Self-check passed ({screens.Count} screen(s), {links} shortcut(s) read).");
+            var apps = AppCatalog.CountNow();
+            var files = FileSearch.Find("windows", 3, CancellationToken.None).Count;
+            Log.Write($"Self-check passed ({screens.Count} screen(s), {links} shortcut(s) read, {apps} Start app(s), {files} file(s) found by search).");
             return 0;
         }
         catch (Exception ex)
