@@ -36,6 +36,12 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Contains(SelfCheckFlag))
+        {
+            Shutdown(RunSelfCheck());
+            return;
+        }
+
         _singleInstance = new Mutex(initiallyOwned: true, Names.ShellMutex, out var createdNew);
         if (!createdNew)
         {
@@ -139,6 +145,35 @@ public partial class App : Application
         RestoreWindows($"exit code {e.ApplicationExitCode}");
         CloseTaskbars();
         base.OnExit(e);
+    }
+
+    public const string SelfCheckFlag = "--self-check";
+
+    /// <summary>
+    /// Builds everything the shell needs (all assemblies, the taskbar XAML) without showing anything,
+    /// hiding anything or starting the watchdog. CI runs this on the packaged build, so a package that
+    /// cannot start never reaches the test PC. Returns 0 when everything loads.
+    /// </summary>
+    private static int RunSelfCheck()
+    {
+        try
+        {
+            var screens = AppBarScreen.FromAllScreens();
+            var config = ShellManager.DefaultShellConfig;
+            config.EnableTasksService = false;
+            config.EnableTrayService = false;
+            using var shell = new ShellManager(config);
+            var bar = new TaskbarWindow(shell, AppBarScreen.FromPrimaryScreen(), "self-check");
+            bar.AllowClose = true;
+            bar.Close();
+            Log.Write($"Self-check passed ({screens.Count} screen(s)).");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Self-check FAILED: {ex}");
+            return 1;
+        }
     }
 
     /// <summary>The user's way out: give Windows back and close cleanly (the watchdog then exits too).</summary>
