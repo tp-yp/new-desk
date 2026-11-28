@@ -137,8 +137,12 @@ public sealed class StatusIcon : FrameworkElement
             dc.DrawRoundedRectangle(low ? LowBattery : Foreground, null, inner, 0.8, 0.8);
         if (Charging)
         {
-            var bolt = Geometry.Parse("M 8.4,2.2 L 4.6,8.6 L 7.2,8.6 L 6.2,13.8 L 10.2,7.2 L 7.6,7.2 Z");
-            dc.DrawGeometry(Foreground, new Pen(Knockout, 1.4) { LineJoin = PenLineJoin.Round }, bolt);
+            // The bolt stays inside the battery's frame (crossing the frame made it look broken). A thin
+            // line in the background colour keeps it apart from the fill.
+            var bolt = Geometry.Parse("M 8.3,4.9 L 5.2,8.5 L 7.1,8.5 L 6.5,11.1 L 9.6,7.4 L 7.7,7.4 Z");
+            dc.PushClip(new RectangleGeometry(new Rect(body.X + 0.6, body.Y + 0.6, body.Width - 1.2, body.Height - 1.2)));
+            dc.DrawGeometry(Foreground, new Pen(Knockout, 0.9) { LineJoin = PenLineJoin.Round }, bolt);
+            dc.Pop();
         }
     }
 
