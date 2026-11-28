@@ -19,6 +19,7 @@ public partial class App : Application
     private Mutex? _singleInstance;
     private EmergencyHotkey? _hotkey;
     private ShellManager? _shellManager;
+    private NetworkStatus? _network;
     private DispatcherTimer? _keepHidden;
     private readonly List<TaskbarWindow> _taskbars = [];
     private bool _restored;
@@ -83,6 +84,8 @@ public partial class App : Application
         if (_shellManager.NotificationArea?.IsFailed == true)
             Log.Write("Tray service failed to start; tray icons stay in Explorer.");
 
+        _network = new NetworkStatus(Dispatcher);
+
         var screens = AppBarScreen.FromAllScreens();
         var used = new HashSet<string>();
         foreach (var rect in explorerBars)
@@ -107,7 +110,7 @@ public partial class App : Application
 
     private void OpenTaskbar(AppBarScreen screen)
     {
-        var bar = new TaskbarWindow(_shellManager!, screen, _hotkey?.Description);
+        var bar = new TaskbarWindow(_shellManager!, _network!, screen, _hotkey?.Description);
         bar.Show();
         _taskbars.Add(bar);
         Log.Write($"Taskbar opened on {screen.DeviceName}{(screen.Primary ? " (primary)" : "")}.");
@@ -139,6 +142,8 @@ public partial class App : Application
             Log.Write($"Shutting down ManagedShell failed: {ex.Message}");
         }
         _shellManager = null;
+        _network?.Dispose();
+        _network = null;
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -166,7 +171,8 @@ public partial class App : Application
             config.EnableTasksService = false;
             config.EnableTrayService = false;
             using var shell = new ShellManager(config);
-            var bar = new TaskbarWindow(shell, AppBarScreen.FromPrimaryScreen(), "self-check");
+            using var network = new NetworkStatus(Dispatcher.CurrentDispatcher);
+            var bar = new TaskbarWindow(shell, network, AppBarScreen.FromPrimaryScreen(), "self-check");
             bar.AllowClose = true;
             bar.Close();
             Log.Write($"Self-check passed ({screens.Count} screen(s)).");

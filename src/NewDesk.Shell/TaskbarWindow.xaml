@@ -124,6 +124,14 @@
             <!-- App icons first, then Windows' own icons in their fixed order, as on Windows 11. -->
             <ItemsControl x:Name="AppTrayList" VerticalAlignment="Center"
                           ItemsPanel="{StaticResource Row}" ItemTemplate="{StaticResource TrayIconTemplate}" />
+            <!-- Network: drawn by NewDesk itself (see NetworkStatus). -->
+            <Border x:Name="NetworkIcon" Width="28" Height="40" Margin="4,0,0,0" Background="Transparent" CornerRadius="4"
+                    ToolTip="{Binding Tooltip}" MouseUp="OnNetworkMouseUp"
+                    MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave">
+                <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+            </Border>
             <ItemsControl x:Name="SystemTrayList" VerticalAlignment="Center" Margin="4,0,0,0"
                           ItemsPanel="{StaticResource Row}" ItemTemplate="{StaticResource TrayIconTemplate}" />
 

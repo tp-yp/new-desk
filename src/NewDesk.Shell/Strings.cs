@@ -6,6 +6,8 @@ internal static class Strings
     public const string AppName = "NewDesk";
     public const string MenuTaskManager = "מנהל המשימות";
     public const string MenuSettings = "הגדרות Windows";
+    public const string NetworkConnected = "{0}: מחובר";
+    public const string NetworkNone = "אין חיבור לרשת";
     public const string HotkeyHint = "מקש חירום: {0} מחזיר את Windows וסוגר.";
     public const string HotkeyMissing = "אף אחד ממקשי החירום לא נרשם (תוכנות אחרות תופסות אותם). הפריט \"החזר את Windows וצא\" בתפריט של כפתור ההתחלה (לחיצה ימנית) עדיין עובד.";
     public const string RestoreButton = "החזר את Windows וצא";

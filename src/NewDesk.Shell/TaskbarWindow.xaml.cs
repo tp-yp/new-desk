@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -29,7 +30,7 @@ public partial class TaskbarWindow : AppBarWindow
     public Brush ActiveBrush { get; }
     public Brush FlashingBrush { get; } = Theme.Flashing;
 
-    public TaskbarWindow(ShellManager shell, AppBarScreen screen, string? hotkey)
+    public TaskbarWindow(ShellManager shell, NetworkStatus network, AppBarScreen screen, string? hotkey)
         : base(shell.AppBarManager, shell.ExplorerHelper, shell.FullScreenHelper, screen, AppBarEdge.Bottom, AppBarMode.None, BarHeight)
     {
         RequiresScreenEdge = true;
@@ -49,8 +50,9 @@ public partial class TaskbarWindow : AppBarWindow
         if (shell.NotificationArea is { IsFailed: false } tray)
         {
             AppTrayList.ItemsSource = tray.UnpinnedIcons;
-            SystemTrayList.ItemsSource = tray.PinnedIcons;
+            SystemTrayList.ItemsSource = SystemIconsWithoutNetwork(tray);
         }
+        NetworkIcon.DataContext = network;
 
         BuildStartMenu(hotkey);
 
@@ -138,6 +140,44 @@ public partial class TaskbarWindow : AppBarWindow
         // Middle click opens a new instance of the same program, as on Windows.
         if ((sender as FrameworkElement)?.DataContext is ApplicationWindow { WinFileName: { Length: > 0 } path })
             Launch(path);
+    }
+
+    // ---- Network icon ----
+
+    private void OnNetworkMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left) Input.OpenQuickSettings();
+        else if (e.ChangedButton == MouseButton.Right) Launch("ms-settings:network-status");
+    }
+
+    private void OnHoverEnter(object sender, MouseEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Border border) border.Background = HoverBrush;
+    }
+
+    private void OnHoverLeave(object sender, MouseEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Border border) border.Background = Brushes.Transparent;
+    }
+
+    /// <summary>
+    /// Windows' pinned icons (volume, battery...) in their order, minus Windows' network icon in case
+    /// a Windows build still sends one: NewDesk shows its own, and two would be confusing.
+    /// </summary>
+    private static System.ComponentModel.ICollectionView SystemIconsWithoutNetwork(NotificationArea tray)
+    {
+        var network = Guid.Parse(NotificationArea.NETWORK_GUID);
+        var view = new ListCollectionView(tray.TrayIcons)
+        {
+            Filter = o => o is NotifyIcon { IsPinned: true, IsHidden: false } icon && icon.GUID != network,
+        };
+        view.SortDescriptions.Add(new System.ComponentModel.SortDescription(nameof(NotifyIcon.PinOrder), System.ComponentModel.ListSortDirection.Ascending));
+        view.IsLiveFiltering = true;
+        view.LiveFilteringProperties.Add(nameof(NotifyIcon.IsHidden));
+        view.LiveFilteringProperties.Add(nameof(NotifyIcon.IsPinned));
+        view.IsLiveSorting = true;
+        view.LiveSortingProperties.Add(nameof(NotifyIcon.PinOrder));
+        return view;
     }
 
     // ---- Tray icons: forward mouse input to the app that owns the icon ----

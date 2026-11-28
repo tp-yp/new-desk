@@ -11,6 +11,16 @@ public static class Input
 
     public static int DoubleClickTime => (int)Native.GetDoubleClickTime();
 
+    /// <summary>Win+A: opens Windows' quick settings (Wi-Fi, volume, Bluetooth...).</summary>
+    public static void OpenQuickSettings()
+    {
+        const byte VK_A = 0x41;
+        Native.keybd_event(Native.VK_LWIN, 0, 0, 0);
+        Native.keybd_event(VK_A, 0, 0, 0);
+        Native.keybd_event(VK_A, 0, Native.KEYEVENTF_KEYUP, 0);
+        Native.keybd_event(Native.VK_LWIN, 0, Native.KEYEVENTF_KEYUP, 0);
+    }
+
     /// <summary>The cursor position packed the way tray icon messages expect (x low word, y high word).</summary>
     public static uint CursorPositionParam()
     {
