@@ -47,7 +47,10 @@ public partial class TaskbarWindow : AppBarWindow
         if (shell.Tasks is { } tasks)
             TaskList.ItemsSource = tasks.CreateGroupedWindowsCollection();
         if (shell.NotificationArea is { IsFailed: false } tray)
-            TrayList.ItemsSource = tray.AllIcons;
+        {
+            AppTrayList.ItemsSource = tray.UnpinnedIcons;
+            SystemTrayList.ItemsSource = tray.PinnedIcons;
+        }
 
         BuildStartMenu(hotkey);
 
@@ -58,6 +61,14 @@ public partial class TaskbarWindow : AppBarWindow
     }
 
     protected override void CustomClosing() => _clockTimer.Stop();
+
+    protected override void OnSourceInitialized(object sender, EventArgs e)
+    {
+        base.OnSourceInitialized(sender, e);
+        // Like Windows' taskbar, clicking the bar must not take focus away from the app the user is in.
+        // Otherwise every click makes the bar active, and "click the active window to minimize it" can't work.
+        NoActivate.Apply(Handle);
+    }
 
     private void UpdateClock()
     {
@@ -115,7 +126,7 @@ public partial class TaskbarWindow : AppBarWindow
         if ((sender as FrameworkElement)?.DataContext is not ApplicationWindow window) return;
 
         // Like Windows: clicking the window that is in front minimizes it, otherwise it comes to the front.
-        if (window.State == ApplicationWindow.WindowState.Active && window.CanMinimize)
+        if (NoActivate.IsForeground(window.Handle) && window.CanMinimize)
             window.Minimize();
         else
             window.BringToFront();

@@ -76,7 +76,10 @@ public partial class App : Application
     private void StartTaskbars()
     {
         var explorerBars = ExplorerTaskbar.VisibleRects();
-        _shellManager = new ShellManager(ShellManager.DefaultShellConfig);
+        var config = ShellManager.DefaultShellConfig;
+        // 32 px icons, drawn at 24 px: the default 16 px icons look blurry when scaled up.
+        config.TaskIconSize = ManagedShell.Common.Enums.IconSize.Large;
+        _shellManager = new ShellManager(config);
         if (_shellManager.NotificationArea?.IsFailed == true)
             Log.Write("Tray service failed to start; tray icons stay in Explorer.");
 

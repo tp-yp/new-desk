@@ -51,6 +51,15 @@ internal static partial class Native
     [LibraryImport("user32.dll")]
     public static partial uint GetDoubleClickTime();
 
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    public static partial nint GetWindowLongPtr(nint hWnd, int index);
+
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    public static partial nint SetWindowLongPtr(nint hWnd, int index, nint value);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint GetForegroundWindow();
+
     public const byte VK_LWIN = 0x5B;
     public const uint KEYEVENTF_KEYUP = 0x2;
 
