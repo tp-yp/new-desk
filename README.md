@@ -6,12 +6,37 @@ clock and calendar, per-monitor desktops, with [Files](https://github.com/files-
 **Rule one: nothing on the system may break.** NewDesk runs *alongside* `explorer.exe` and only hides
 Explorer's taskbar. Every way out brings it back.
 
-## Status: phase 1, taskbar and tray
+## Status: phase 2, Start menu
 
 NewDesk puts its own taskbar exactly where Explorer's was, on every monitor that had one, then hides
 Explorer's. It shows open windows (click to switch or minimize, middle-click for a new instance),
-the tray icons of running apps, and a clock. The Start button opens the Windows Start menu for now
-(NewDesk's own comes in phase 2); right-click it for Task Manager, Settings and the way out.
+the tray icons of running apps, and a clock. The Start button and the Windows key open NewDesk's own
+Start menu; right-click the Start button for Windows' Start menu, Task Manager, Settings and the way out.
+
+### Start menu
+
+- **Pinned** programs at the top (NewDesk's own list, `%LOCALAPPDATA%\NewDesk\start-pins.json`; the first
+  time it holds a few common Windows apps that are installed, with Files first if it is installed).
+- **Your own folders** among the pins, like Windows 11: drag a pinned program onto another to make a folder,
+  or onto a folder to add it; or right-click > "Add to folder". Click a folder to open it and rename it;
+  right-click it to rename, move it first, or take it apart.
+- **Recent**: the files opened last, from Windows' Recent folder (read-only).
+- **All apps**: everything in Windows' Apps folder (`shell:AppsFolder`), the same list Windows' Start shows,
+  grouped by first letter, with the Start menu's folders (from the Programs folders' shortcuts) that open in
+  place. Like Windows 11, the old tool folders (Administrative Tools, System Tools, Accessories, Windows
+  PowerShell) are left out, since "Windows Tools" holds them; search still finds those programs.
+  The list is read again in the background each time Start opens.
+- **Search**: type anywhere in the menu. Programs are matched by name (start of the name, start of a word,
+  initials like "vsc", or anywhere); files and folders come from Windows Search's index, or, if the index
+  can't be asked, from a short look through the user's own folders. The last result runs the same search
+  in File Explorer. Enter opens the
+  first result, the arrow keys move through them, Esc clears or closes.
+- Right-click a program: open, pin to Start or the taskbar, uninstall (opens Windows' Apps settings), and for
+  desktop programs (not Store apps, as in Windows) run as administrator and open its shortcut's location.
+- Bottom row: the user (account settings, lock, sign out), Settings, and power (lock, sleep, shut down, restart).
+- **Windows key**: a standard keyboard hook takes only a Windows key pressed on its own; every shortcut
+  with it (Win+E, Win+R, Win+Shift+S...) still goes to Windows. The hook belongs to NewDesk's process, so
+  when NewDesk exits, crashes or stops responding, the Windows key opens Windows' Start again by itself.
 
 Tray icons are received through [ManagedShell](https://github.com/cairoshell/ManagedShell). When NewDesk
 closes or crashes, apps are told to put their icons back in Explorer's tray.
@@ -28,6 +53,7 @@ right-click menu change only NewDesk's list; Windows' own pins stay as they were
 
 | What happens | Result |
 | --- | --- |
+| Start button right-click > "Windows Start menu" | Windows' own Start opens (NewDesk keeps running) |
 | Start button right-click > "Restore Windows and exit" | Explorer's taskbar and tray icons come back, NewDesk and watchdog close |
 | Emergency key anywhere: `Ctrl+Alt+Shift+F12`, or the first free fallback (`F11`, `F10`, `Win+Ctrl+Alt+F12`) shown in that menu | Same as above |
 | Shell crashes or is killed | Watchdog restores the taskbar and tray icons at once, then restarts the shell |
