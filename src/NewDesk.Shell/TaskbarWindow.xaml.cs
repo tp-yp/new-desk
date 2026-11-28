@@ -154,7 +154,13 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void OnTaskClick(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not TaskGroup group || group.Count == 0) return;
+        if ((sender as FrameworkElement)?.DataContext is not TaskGroup group) return;
+        if (group.Count == 0)
+        {
+            // A pinned program that isn't running: start it.
+            if (group.Pin is { } pin) WindowsPins.Launch(pin);
+            return;
+        }
 
         if (group.IsMultiple)
         {
@@ -189,17 +195,17 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void OnTaskMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not TaskGroup { Count: > 0 } group) return;
+        if ((sender as FrameworkElement)?.DataContext is not TaskGroup group) return;
 
         if (e.ChangedButton == MouseButton.Right)
         {
             ShowWindowMenu((FrameworkElement)sender, group);
             e.Handled = true;
         }
-        else if (e.ChangedButton == MouseButton.Middle && group.First.WinFileName is { Length: > 0 } path)
+        else if (e.ChangedButton == MouseButton.Middle)
         {
             // Middle click opens a new instance of the same program, as on Windows.
-            Launch(path);
+            OpenNew(group);
         }
     }
 
@@ -207,8 +213,26 @@ public partial class TaskbarWindow : AppBarWindow
     private void ShowWindowMenu(FrameworkElement anchor, TaskGroup group)
     {
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
-        if (group.First.WinFileName is { Length: > 0 } path)
-            menu.Items.Add(MenuItem(Strings.WindowNew, () => Launch(path)));
+        AddJumpList(menu, group);
+
+        if (group.Count == 0)
+        {
+            if (group.Pin is { } pin)
+            {
+                menu.Items.Add(MenuItem(pin.Name, () => WindowsPins.Launch(pin)));
+                menu.Items.Add(MenuItem(Strings.Unpin, () => PinService.Unpin(pin)));
+            }
+            menu.IsOpen = true;
+            return;
+        }
+
+        if (group.Pin is not null || group.First.WinFileName is { Length: > 0 })
+            menu.Items.Add(MenuItem(Strings.WindowNew, () => OpenNew(group)));
+        if (group.Pin is { } pinned)
+            menu.Items.Add(MenuItem(Strings.Unpin, () => PinService.Unpin(pinned)));
+        else if (CanPin(group.First))
+            menu.Items.Add(MenuItem(Strings.Pin, () => PinService.Pin(WindowsPins.ForWindow(group.First.AppUserModelID, group.First.WinFileName, group.First.IsUWP))));
+        menu.Items.Add(new Separator());
 
         if (!group.IsMultiple)
         {
@@ -223,12 +247,80 @@ public partial class TaskbarWindow : AppBarWindow
         }
         else
         {
-            menu.Items.Add(new Separator());
             var windows = group.Windows.ToList();
             menu.Items.Add(MenuItem(Strings.WindowCloseAll, () => windows.ForEach(w => w.Close())));
         }
         menu.IsOpen = true;
     }
+
+    /// <summary>
+    /// The program's jump list (pinned and recent items, its own lists such as "Recently closed", and
+    /// its tasks), read from Windows' files. If anything goes wrong the menu simply shows without it.
+    /// </summary>
+    private static void AddJumpList(ContextMenu menu, TaskGroup group)
+    {
+        var program = group.Count > 0 ? group.First.WinFileName : group.Pin?.TargetPath;
+        var appId = (group.Count > 0 ? TaskGrouper.AppIdOf(group.First) : null) ?? group.Pin?.AppUserModelId;
+        var sections = JumpLists.Read(appId, program);
+        foreach (var section in sections)
+        {
+            menu.Items.Add(new MenuItem
+            {
+                Header = section.Kind switch
+                {
+                    JumpListSectionKind.Pinned => Strings.JumpPinned,
+                    JumpListSectionKind.Recent => Strings.JumpRecent,
+                    JumpListSectionKind.Frequent => Strings.JumpFrequent,
+                    JumpListSectionKind.Tasks => Strings.JumpTasks,
+                    _ => section.Name ?? "",
+                },
+                IsEnabled = false,
+                FontWeight = FontWeights.SemiBold,
+            });
+            foreach (var entry in section.Items)
+            {
+                var item = MenuItem(entry.Link.Title ?? "", () => JumpLists.Open(entry, program));
+                item.Icon = JumpIcon(entry);
+                if ((entry.Link.Description ?? (entry.IsDocument ? entry.Link.FilePath : null)) is { } tip) item.ToolTip = tip;
+                menu.Items.Add(item);
+            }
+        }
+        if (sections.Count > 0) menu.Items.Add(new Separator());
+    }
+
+    private static Image? JumpIcon(JumpListItem entry)
+    {
+        var handle = JumpLists.SmallIcon(entry);
+        if (handle == 0) return null;
+        try
+        {
+            var source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
+                handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            source.Freeze();
+            return new Image { Source = source, Width = 16, Height = 16 };
+        }
+        catch (Exception ex) when (ex is ArgumentException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+        finally
+        {
+            JumpLists.DestroyIcon(handle);
+        }
+    }
+
+    /// <summary>A new window: through the pin if there is one (it knows how to start Store apps), else the program.</summary>
+    private static void OpenNew(TaskGroup group)
+    {
+        if (group.Pin is { } pin) WindowsPins.Launch(pin);
+        else if (group.Count > 0 && group.First.WinFileName is { Length: > 0 } path && !group.First.IsUWP) Launch(path);
+        else if (group.Count > 0 && !string.IsNullOrEmpty(group.First.AppUserModelID))
+            WindowsPins.Launch(WindowsPins.ForWindow(group.First.AppUserModelID, null, isStoreApp: true));
+    }
+
+    /// <summary>A Store app needs its ID to be started again; a desktop program needs its file.</summary>
+    private static bool CanPin(ApplicationWindow window) =>
+        window.IsUWP ? !string.IsNullOrEmpty(window.AppUserModelID) : !string.IsNullOrEmpty(window.WinFileName);
 
     private void OnClockMouseUp(object sender, MouseButtonEventArgs e)
     {

@@ -16,6 +16,16 @@ the tray icons of running apps, and a clock. The Start button opens the Windows 
 Tray icons are received through [ManagedShell](https://github.com/cairoshell/ManagedShell). When NewDesk
 closes or crashes, apps are told to put their icons back in Explorer's tray.
 
+Right-clicking a window's button shows the program's jump list, like Windows: pinned items, recent or
+frequent items, the program's own lists (such as a browser's "Recently closed") and its tasks
+(such as "New window"). NewDesk only reads Windows' jump list files for this
+(`%APPDATA%\Microsoft\Windows\Recent\AutomaticDestinations` and `CustomDestinations`); it never
+changes them. If a file can't be read, the menu shows without that part.
+
+Pinned programs: the first time NewDesk runs, it copies the list of programs pinned to Windows'
+taskbar (read-only) into its own file, `%LOCALAPPDATA%\NewDesk\pinned.json`. Pin and unpin from the
+right-click menu change only NewDesk's list; Windows' own pins stay as they were.
+
 | What happens | Result |
 | --- | --- |
 | Start button right-click > "Restore Windows and exit" | Explorer's taskbar and tray icons come back, NewDesk and watchdog close |
@@ -55,4 +65,5 @@ Build: `dotnet build NewDesk.sln` (.NET 10 SDK; builds on Linux too, runs only o
 ## Licenses
 
 NewDesk uses [ManagedShell](https://github.com/cairoshell/ManagedShell) (Apache-2.0) and
+[OpenMcdf](https://github.com/ironfede/openmcdf) (MPL-2.0, unmodified, to read jump list files), and
 integrates with Files (MIT) as a separate app.

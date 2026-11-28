@@ -12,6 +12,12 @@ internal static class Strings
     public const string WindowMaximize = "הגדל";
     public const string WindowClose = "סגור חלון";
     public const string WindowCloseAll = "סגור את כל החלונות";
+    public const string Pin = "הצמד לשורת המשימות";
+    public const string Unpin = "בטל הצמדה משורת המשימות";
+    public const string JumpPinned = "מוצמדים";
+    public const string JumpRecent = "אחרונים";
+    public const string JumpFrequent = "תכופים";
+    public const string JumpTasks = "משימות";
     public const string NetworkConnected = "{0}: מחובר";
     public const string NetworkNone = "אין חיבור לרשת";
     public const string HotkeyHint = "מקש חירום: {0} מחזיר את Windows וסוגר.";
