@@ -14,8 +14,8 @@ and proves that every way out restores Windows.
 | What happens | Result |
 | --- | --- |
 | "Restore Windows and exit" button, or closing the panel | Taskbar back, NewDesk and watchdog close |
-| `Ctrl+Alt+Shift+F12` anywhere | Same as the button |
-| Shell crashes or is killed | Watchdog restores the taskbar at once, then restarts the shell |
+| Emergency key anywhere: `Ctrl+Alt+Shift+F12`, or the first free fallback (`F11`, `F10`, `Win+Ctrl+Alt+F12`) shown on the panel | Same as the button |
+| Shell crashes or is killed | Watchdog restores the taskbar at once, then restarts the shell (so the taskbar hides again) |
 | 3 crashes within 2 minutes | Watchdog gives up; Windows stays on its normal taskbar |
 | Shell stops responding for 15 s | Watchdog restores the taskbar (leaves the shell running) |
 | Shift held while starting | Safe mode: nothing changes, NewDesk closes |

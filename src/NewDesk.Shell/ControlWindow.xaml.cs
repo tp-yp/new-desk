@@ -8,12 +8,12 @@ namespace NewDesk.Shell;
 /// </summary>
 public partial class ControlWindow : Window
 {
-    public ControlWindow(bool hotkeyRegistered)
+    public ControlWindow(string? hotkey)
     {
         InitializeComponent();
         Heading.Text = Strings.Running;
         Body.Text = Strings.TaskbarHidden;
-        Hotkey.Text = hotkeyRegistered ? Strings.HotkeyHint : Strings.HotkeyMissing;
+        Hotkey.Text = hotkey is null ? Strings.HotkeyMissing : string.Format(System.Globalization.CultureInfo.InvariantCulture, Strings.HotkeyHint, hotkey);
         RestoreButton.Content = Strings.RestoreButton;
         CrashButton.Content = Strings.CrashButton;
 

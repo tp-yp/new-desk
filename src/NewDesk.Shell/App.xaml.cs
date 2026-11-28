@@ -54,7 +54,7 @@ public partial class App : Application
 
         ExplorerTaskbar.Hide();
 
-        var window = new ControlWindow(_hotkey.Registered);
+        var window = new ControlWindow(_hotkey.Description);
         window.Show();
 
         base.OnStartup(e);
@@ -75,6 +75,7 @@ public partial class App : Application
     {
         if (IsExiting) return;
         IsExiting = true;
+        SignalCleanExit();
         RestoreWindows("user asked to exit");
         Shutdown(ShellExitCodes.CleanExit);
     }
@@ -86,11 +87,28 @@ public partial class App : Application
         Process.GetCurrentProcess().Kill();
     }
 
+    /// <summary>Tells the watchdog this exit is on purpose, so it must not restart the shell.</summary>
+    private static void SignalCleanExit()
+    {
+        try
+        {
+            if (EventWaitHandle.TryOpenExisting(Names.CleanExitEvent, out var cleanExit))
+            {
+                using (cleanExit) cleanExit.Set();
+                Log.Write("Signalled clean exit to the watchdog.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Could not signal clean exit: {ex.Message}");
+        }
+    }
+
     private void OnThreadMessage(ref MSG msg, ref bool handled)
     {
         if (EmergencyHotkey.IsHotkeyMessage(msg.message, msg.wParam))
         {
-            Log.Write($"Emergency hotkey {EmergencyHotkey.Description} pressed.");
+            Log.Write($"Emergency hotkey {_hotkey?.Description} pressed.");
             handled = true;
             RestoreAndExit();
         }

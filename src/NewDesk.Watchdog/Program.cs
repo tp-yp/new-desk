@@ -49,6 +49,8 @@ internal static class Program
     private static void Watch(WatchdogArgs args)
     {
         var policy = new RestartPolicy();
+        using var cleanExit = new EventWaitHandle(false, EventResetMode.ManualReset, Names.CleanExitEvent);
+        cleanExit.Reset();
         var pid = args.ShellPid;
         Log.Write($"Watching shell pid {pid}.");
 
@@ -67,13 +69,22 @@ internal static class Program
 
             using (shell)
             {
+                // Open the process handle now, while the shell is alive, so its exit code
+                // can still be read after it exits.
+                try { _ = shell.SafeHandle; }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    Log.Write($"Could not open shell pid {pid}: {ex.Message}");
+                }
+
                 var exitCode = WaitForExit(shell);
 
                 ExplorerTaskbar.Restore();
 
-                if (exitCode is { } code && ShellExitCodes.IsDeliberate(code))
+                var signalled = cleanExit.WaitOne(0);
+                if (signalled || exitCode is { } code && ShellExitCodes.IsDeliberate(code))
                 {
-                    Log.Write($"Shell exited on purpose (code {code}).");
+                    Log.Write($"Shell exited on purpose (code {exitCode?.ToString() ?? "unknown"}, signalled: {signalled}).");
                     return;
                 }
 
