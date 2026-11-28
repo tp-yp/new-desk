@@ -24,6 +24,7 @@ public partial class TaskbarWindow : AppBarWindow
     public const double BarHeight = 48;
 
     private readonly DispatcherTimer _clockTimer;
+    private readonly TaskGrouper? _grouper;
 
     // Snapshot taken when a mouse button goes down on the bar, before anything changes focus.
     private nint _foregroundAtPress;
@@ -49,8 +50,12 @@ public partial class TaskbarWindow : AppBarWindow
         Background = Theme.BarBackground(light);
         FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
 
-        if (shell.Tasks is { } tasks)
-            TaskList.ItemsSource = tasks.CreateGroupedWindowsCollection();
+        if (shell.Tasks is { } tasks
+            && tasks.CreateGroupedWindowsCollection() is CollectionView { SourceCollection: System.Collections.ObjectModel.ObservableCollection<ApplicationWindow> windows })
+        {
+            _grouper = new TaskGrouper(windows);
+            TaskList.ItemsSource = _grouper.Groups;
+        }
         if (shell.NotificationArea is { IsFailed: false } tray)
         {
             AppTrayList.ItemsSource = tray.UnpinnedIcons;
@@ -68,7 +73,11 @@ public partial class TaskbarWindow : AppBarWindow
         _clockTimer.Start();
     }
 
-    protected override void CustomClosing() => _clockTimer.Stop();
+    protected override void CustomClosing()
+    {
+        _clockTimer.Stop();
+        _grouper?.Dispose();
+    }
 
     protected override void OnSourceInitialized(object sender, EventArgs e)
     {
@@ -145,57 +154,92 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void OnTaskClick(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not ApplicationWindow window) return;
+        if ((sender as FrameworkElement)?.DataContext is not TaskGroup group || group.Count == 0) return;
 
-        // Like Windows: clicking the window that is in front minimizes it, otherwise it comes to the front.
+        if (group.IsMultiple)
+        {
+            // Several windows of one program: let the user pick one (thumbnails come later).
+            ShowWindowList((FrameworkElement)sender, group);
+            return;
+        }
+        Toggle(group.First);
+    }
+
+    /// <summary>Like Windows: the window in front gets minimized, any other comes to the front.</summary>
+    private void Toggle(ApplicationWindow window)
+    {
         if (_foregroundAtPress == window.Handle && window.CanMinimize)
             window.Minimize();
         else
             window.BringToFront();
     }
 
-    private void OnTaskMouseUp(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton == MouseButton.Right && (sender as FrameworkElement)?.DataContext is ApplicationWindow target)
-        {
-            ShowWindowMenu((FrameworkElement)sender, target);
-            e.Handled = true;
-            return;
-        }
-        if (e.ChangedButton != MouseButton.Middle) return;
-        // Middle click opens a new instance of the same program, as on Windows.
-        if ((sender as FrameworkElement)?.DataContext is ApplicationWindow { WinFileName: { Length: > 0 } path })
-            Launch(path);
-    }
-
-    // ---- Clock: opens Windows' calendar and notifications until NewDesk's own arrive (phase 3) ----
-
-    /// <summary>Right-click menu for a window button.</summary>
-    private void ShowWindowMenu(FrameworkElement anchor, ApplicationWindow window)
+    private void ShowWindowList(FrameworkElement anchor, TaskGroup group)
     {
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
-        if (window.WinFileName is { Length: > 0 } path)
+        foreach (var window in group.Windows.ToList())
+        {
+            var item = MenuItem(window.Title, () => Toggle(window));
+            item.Icon = new Image { Source = window.Icon, Width = 16, Height = 16 };
+            if (_foregroundAtPress == window.Handle) item.FontWeight = FontWeights.SemiBold;
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
+    private void OnTaskMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not TaskGroup { Count: > 0 } group) return;
+
+        if (e.ChangedButton == MouseButton.Right)
+        {
+            ShowWindowMenu((FrameworkElement)sender, group);
+            e.Handled = true;
+        }
+        else if (e.ChangedButton == MouseButton.Middle && group.First.WinFileName is { Length: > 0 } path)
+        {
+            // Middle click opens a new instance of the same program, as on Windows.
+            Launch(path);
+        }
+    }
+
+    /// <summary>Right-click menu for a program's button.</summary>
+    private void ShowWindowMenu(FrameworkElement anchor, TaskGroup group)
+    {
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+        if (group.First.WinFileName is { Length: > 0 } path)
             menu.Items.Add(MenuItem(Strings.WindowNew, () => Launch(path)));
-        if (window.IsMinimized)
-            menu.Items.Add(MenuItem(Strings.WindowRestore, window.Restore));
-        else if (window.CanMinimize)
-            menu.Items.Add(MenuItem(Strings.WindowMinimize, window.Minimize));
-        menu.Items.Add(MenuItem(Strings.WindowMaximize, window.Maximize));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(MenuItem(Strings.WindowClose, window.Close));
+
+        if (!group.IsMultiple)
+        {
+            var window = group.First;
+            if (window.IsMinimized)
+                menu.Items.Add(MenuItem(Strings.WindowRestore, window.Restore));
+            else if (window.CanMinimize)
+                menu.Items.Add(MenuItem(Strings.WindowMinimize, window.Minimize));
+            menu.Items.Add(MenuItem(Strings.WindowMaximize, window.Maximize));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(MenuItem(Strings.WindowClose, window.Close));
+        }
+        else
+        {
+            menu.Items.Add(new Separator());
+            var windows = group.Windows.ToList();
+            menu.Items.Add(MenuItem(Strings.WindowCloseAll, () => windows.ForEach(w => w.Close())));
+        }
         menu.IsOpen = true;
     }
 
     private void OnClockMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left && !_flyoutWasOpen) Input.OpenNotificationCenter();
+        if (e.ChangedButton == MouseButton.Left && !_flyoutWasOpen) WindowsPanels.OpenCalendar();
     }
 
     // ---- Network icon ----
 
     private void OnNetworkMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left && !_flyoutWasOpen) Input.OpenQuickSettings();
+        if (e.ChangedButton == MouseButton.Left && !_flyoutWasOpen) WindowsPanels.OpenQuickSettings();
         else if (e.ChangedButton == MouseButton.Right) Launch("ms-settings:network-status");
     }
 
@@ -231,12 +275,18 @@ public partial class TaskbarWindow : AppBarWindow
 
     // ---- Tray icons: forward mouse input to the app that owns the icon ----
 
+    /// <summary>What to open for known tray icons that cannot receive clicks.</summary>
+    private static readonly Dictionary<string, string> Fallbacks = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SecurityHealthSystray.exe"] = "windowsdefender:",
+    };
+
     private static NotifyIcon? IconOf(object sender) => (sender as FrameworkElement)?.DataContext as NotifyIcon;
 
     private void OnTrayMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (IconOf(sender) is not { } icon) return;
-        if (SystemIconConverter.IsSystemIcon(icon)) { e.Handled = true; return; }
+        if (SystemIconConverter.IsSystemIcon(icon) || icon.CallbackMessage == 0) { e.Handled = true; return; }
         icon.Placement = PlacementOf((FrameworkElement)sender);
         icon.IconMouseDown(e.ChangedButton, Input.CursorPositionParam(), Input.DoubleClickTime);
         e.Handled = true;
@@ -250,8 +300,19 @@ public partial class TaskbarWindow : AppBarWindow
         // recent Windows 11 builds, so NewDesk opens the matching Windows panels itself.
         if (SystemIconConverter.IsSystemIcon(icon))
         {
-            if (e.ChangedButton == MouseButton.Left && !_flyoutWasOpen) Input.OpenQuickSettings();
+            if (e.ChangedButton == MouseButton.Left && !_flyoutWasOpen) WindowsPanels.OpenQuickSettings();
             else if (e.ChangedButton == MouseButton.Right) Launch(SystemIconConverter.SettingsPage(icon));
+            e.Handled = true;
+            return;
+        }
+        // Some icons (Windows Security among them) reach NewDesk without a callback message, so
+        // there is no way to send them a click. Open what they stand for instead, where known.
+        if (icon.CallbackMessage == 0)
+        {
+            if (Fallbacks.TryGetValue(System.IO.Path.GetFileName(icon.Path ?? ""), out var target))
+                Launch(target);
+            else
+                Log.Write($"Tray icon \"{icon.Title}\" ({icon.Path}) has no callback message; the click cannot be delivered.");
             e.Handled = true;
             return;
         }
