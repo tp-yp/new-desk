@@ -50,7 +50,8 @@ public static class WindowsPins
             }
         }
         var pins = found.OrderBy(f => f.Position).Select(f => f.Pin).ToList();
-        Log.Write($"Pins: imported {pins.Count} from Windows: {string.Join(", ", pins.Select(p => p.Name))}");
+        Log.Write($"Pins: imported {pins.Count} from Windows.");
+        foreach (var pin in pins) Log.Write($"Pin: {pin.Name} launch={pin.LaunchPath} aumid={pin.AppUserModelId} target={pin.TargetPath}");
         return pins;
     }
 
@@ -105,13 +106,33 @@ public static class WindowsPins
     /// <summary>The 32 px icon Windows shows for a pin, as an HICON to free with <see cref="JumpLists.DestroyIcon"/>, or 0.</summary>
     public static nint LargeIcon(PinnedApp pin)
     {
-        if (SHParseDisplayName(pin.LaunchPath, 0, out var pidl, 0, out _) != 0 || pidl == 0) return 0;
-        try
+        // For a shortcut, the icon it points to: the shortcut file's own icon carries the arrow overlay.
+        if (pin.LaunchPath.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(pin.LaunchPath)
+            && ShellLinks.Read(File.ReadAllBytes(pin.LaunchPath)) is { } link)
         {
-            var info = default(FileInfo);
-            return SHGetFileInfo(pidl, 0, ref info, (uint)Marshal.SizeOf<FileInfo>(), 0x100 | 0x0 | 0x8 /* ICON | LARGEICON | PIDL */) != 0 ? info.Icon : 0;
+            if (link.IconPath is { } iconPath
+                && ExtractIconEx(Environment.ExpandEnvironmentVariables(iconPath), link.IconIndex, out var large, 0, 1) > 0 && large != 0)
+                return large;
+            if (link.IdList is { } idList)
+            {
+                var target = Marshal.AllocCoTaskMem(idList.Length);
+                try
+                {
+                    Marshal.Copy(idList, 0, target, idList.Length);
+                    if (IconOfIdList(target) is var icon and not 0) return icon;
+                }
+                finally { Marshal.FreeCoTaskMem(target); }
+            }
         }
+        if (SHParseDisplayName(pin.LaunchPath, 0, out var pidl, 0, out _) != 0 || pidl == 0) return 0;
+        try { return IconOfIdList(pidl); }
         finally { Marshal.FreeCoTaskMem(pidl); }
+    }
+
+    private static nint IconOfIdList(nint pidl)
+    {
+        var info = default(FileInfo);
+        return SHGetFileInfo(pidl, 0, ref info, (uint)Marshal.SizeOf<FileInfo>(), 0x100 | 0x0 | 0x8 /* ICON | LARGEICON | PIDL */) != 0 ? info.Icon : 0;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -127,6 +148,9 @@ public static class WindowsPins
 #pragma warning disable SYSLIB1054
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHParseDisplayName(string name, nint bindContext, out nint pidl, uint attributesIn, out uint attributesOut);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "ExtractIconExW")]
+    private static extern uint ExtractIconEx(string file, int index, out nint large, nint small, uint count);
 
     [DllImport("shell32.dll")]
     private static extern int SHGetNameFromIDList(nint pidl, int sigdn, out nint name);

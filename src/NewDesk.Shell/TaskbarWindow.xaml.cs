@@ -260,7 +260,7 @@ public partial class TaskbarWindow : AppBarWindow
     private static void AddJumpList(ContextMenu menu, TaskGroup group)
     {
         var program = group.Count > 0 ? group.First.WinFileName : group.Pin?.TargetPath;
-        var appId = group.Count > 0 && !string.IsNullOrEmpty(group.First.AppUserModelID) ? group.First.AppUserModelID : group.Pin?.AppUserModelId;
+        var appId = (group.Count > 0 ? TaskGrouper.AppIdOf(group.First) : null) ?? group.Pin?.AppUserModelId;
         var sections = JumpLists.Read(appId, program);
         foreach (var section in sections)
         {

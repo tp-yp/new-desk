@@ -23,7 +23,11 @@ internal static class PinService
     {
         try
         {
-            if (PinList.Load(WindowsPins.PinFile) is { } saved) return saved;
+            if (PinList.Load(WindowsPins.PinFile) is { } saved)
+            {
+                foreach (var pin in saved) Log.Write($"Pin: {pin.Name} launch={pin.LaunchPath} aumid={pin.AppUserModelId} target={pin.TargetPath}");
+                return saved;
+            }
             var imported = WindowsPins.Import();
             PinList.Save(WindowsPins.PinFile, imported);
             return imported;
@@ -57,6 +61,9 @@ internal static class PinService
         }
         Changed?.Invoke(null, EventArgs.Empty);
     }
+
+    public static ImageSource? IconOfStoreApp(string appUserModelId) =>
+        IconOf(new PinnedApp(WindowsPins.StoreAppPath(appUserModelId), appUserModelId, null, ""));
 
     public static ImageSource? IconOf(PinnedApp pin)
     {

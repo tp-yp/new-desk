@@ -19,7 +19,14 @@ public sealed class TaskGroup : INotifyPropertyChanged
     public PinnedApp? Pin { get; internal set; }
 
     public ApplicationWindow First => Windows[0];
-    public ImageSource? Icon => Windows.Count > 0 && First.Icon is { } icon ? icon : Pin is null ? null : PinService.IconOf(Pin);
+    /// <summary>
+    /// Like Windows, the program's own icon: the pin's when pinned, the Apps-folder one for Store apps
+    /// (the icon their window reports can be an old one). Otherwise the window's icon.
+    /// </summary>
+    public ImageSource? Icon =>
+        (Pin is not null ? PinService.IconOf(Pin) : null)
+        ?? (Windows.Count > 0 && First.IsUWP && !string.IsNullOrEmpty(First.AppUserModelID) ? PinService.IconOfStoreApp(First.AppUserModelID) : null)
+        ?? (Windows.Count > 0 ? First.Icon : null);
     public int Count => Windows.Count;
     public bool IsRunning => Windows.Count > 0;
     public bool IsMultiple => Windows.Count > 1;
@@ -69,8 +76,17 @@ public sealed class TaskGrouper : IDisposable
 
     private static string PinKey(PinnedApp pin) => "pin:" + pin.LaunchPath.ToUpperInvariant();
 
+    /// <summary>
+    /// The window's program ID. File Explorer windows don't report one, but Explorer's pin and jump
+    /// list use a fixed ID, so they get that one.
+    /// </summary>
+    internal static string? AppIdOf(ApplicationWindow w) =>
+        !string.IsNullOrEmpty(w.AppUserModelID) ? w.AppUserModelID
+        : NewDesk.Platform.JumpLists.IsExplorer(w.WinFileName) ? NewDesk.Platform.JumpLists.ExplorerAppId
+        : null;
+
     private static string KeyOf(ApplicationWindow w, IReadOnlyList<PinnedApp> pins) =>
-        PinList.IndexOf(pins, w.AppUserModelID, w.WinFileName) is var i and >= 0 ? PinKey(pins[i])
+        PinList.IndexOf(pins, AppIdOf(w), w.WinFileName) is var i and >= 0 ? PinKey(pins[i])
         : !string.IsNullOrEmpty(w.AppUserModelID) ? "aumid:" + w.AppUserModelID
         : !string.IsNullOrEmpty(w.WinFileName) ? "exe:" + w.WinFileName.ToUpperInvariant()
         : "hwnd:" + w.Handle;
