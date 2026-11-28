@@ -73,7 +73,12 @@ public class PanelWindow : Window
                 HidePanel(fromDeactivate: false);
             }
         };
-        SizeChanged += (_, _) => KeepAnchored();
+        // Re-anchor after WPF has finished resizing the window (the native size can lag behind the event).
+        SizeChanged += (_, _) =>
+        {
+            KeepAnchored();
+            Dispatcher.BeginInvoke(KeepAnchored, System.Windows.Threading.DispatcherPriority.Loaded);
+        };
     }
 
     /// <summary>The panel is reused; it only really closes when NewDesk exits.</summary>
@@ -163,9 +168,12 @@ public class PanelWindow : Window
     private void KeepAnchored()
     {
         if (_handle == 0 || _bottomPx == 0 || !IsVisible) return;
-        var r = Popups.WindowRect(_handle);
-        if (r.Height <= 0) return;
-        Place(r.Width, r.Height, Popups.WorkAreaOf(_handle));
+        // The size WPF wants, in pixels, rather than the window's current native size.
+        var scale = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        var width = (int)Math.Round(ActualWidth * scale);
+        var height = (int)Math.Round(ActualHeight * scale);
+        if (width <= 0 || height <= 0) return;
+        Place(width, height, Popups.WorkAreaOf(_handle));
     }
 
     public void HidePanel(bool fromDeactivate)
