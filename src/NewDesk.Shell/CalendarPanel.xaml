@@ -1,0 +1,67 @@
+<local:PanelWindow x:Class="NewDesk.Shell.CalendarPanel"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:NewDesk.Shell"
+        Title="NewDesk calendar" Width="340">
+    <local:PanelWindow.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="PanelStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <DataTemplate DataType="{x:Type local:NotificationEntry}">
+                <Border Style="{StaticResource Card}" Margin="0,0,0,6" Padding="10" Cursor="Hand" MouseLeftButtonUp="OnEntryClick">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Width="24" Height="24" Padding="0" VerticalAlignment="Top"
+                                Click="OnEntryDismiss">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE711;" FontSize="10" />
+                        </Button>
+                        <Image DockPanel.Dock="Left" Source="{Binding AppIcon}" Width="16" Height="16" Margin="0,2,10,0" VerticalAlignment="Top" />
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Time}" FontSize="11" Margin="8,0,4,0"
+                                           Foreground="{Binding SubtleBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                <TextBlock Text="{Binding App}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                           Foreground="{Binding SubtleBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="12" MaxHeight="64" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </DataTemplate>
+        </ResourceDictionary>
+    </local:PanelWindow.Resources>
+
+    <StackPanel Margin="12">
+        <!-- Notifications (from tray programs), newest first. -->
+        <DockPanel Margin="4,0,0,6">
+            <Button x:Name="ClearButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" FontSize="12" Click="OnClearAll" />
+            <TextBlock x:Name="NotificationsTitle" Style="{StaticResource Title}" />
+        </DockPanel>
+        <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="Notifications" />
+        </ScrollViewer>
+        <TextBlock x:Name="NoNotifications" Style="{StaticResource Subtle}" Margin="4,4,4,8" HorizontalAlignment="Center" />
+        <Button x:Name="WindowsNotificationsButton" Style="{StaticResource FlatButton}" HorizontalContentAlignment="Left" FontSize="12" Click="OnWindowsNotifications" />
+
+        <!-- Clock and calendar. -->
+        <Border Style="{StaticResource Card}" Margin="0,8,0,0" Padding="0">
+            <StackPanel>
+                <StackPanel Margin="16,12,16,4">
+                    <TextBlock x:Name="BigTime" FontSize="32" FontWeight="Light" />
+                    <Button x:Name="DateButton" Style="{StaticResource FlatButton}" Padding="0,2" HorizontalAlignment="Left" Click="OnTodayClick">
+                        <TextBlock x:Name="LongDate" FontSize="14" />
+                    </Button>
+                    <TextBlock x:Name="HebrewDateText" Style="{StaticResource Subtle}" FontSize="13" />
+                </StackPanel>
+                <Viewbox Stretch="Uniform" Margin="8,0,8,8" MaxWidth="320">
+                    <Calendar x:Name="MonthCalendar" BorderThickness="0" Background="Transparent" IsTodayHighlighted="True" />
+                </Viewbox>
+                <Border BorderThickness="0,1,0,0" BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+                    <Button x:Name="DateSettingsButton" Style="{StaticResource FlatButton}" Margin="6" HorizontalContentAlignment="Left" FontSize="12"
+                            Click="OnDateSettings" />
+                </Border>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</local:PanelWindow>

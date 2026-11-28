@@ -7,6 +7,7 @@
     <appbar:AppBarWindow.Resources>
         <!-- Shared look for every button on the bar: flat, rounded, a soft highlight on hover. -->
         <local:SystemIconConverter x:Key="IsSystemIcon" />
+        <BooleanToVisibilityConverter x:Key="Visible" />
 
         <!-- One tray icon. App icons keep their colours; Windows' own monochrome icons (volume, battery,
              network) are repainted in the bar's text colour, because Windows draws them white or black
@@ -133,30 +134,55 @@
             </ItemsControl>
         </StackPanel>
 
-        <!-- Right: tray icons, then the clock. -->
+        <!-- Right, like Windows 11: the arrow with the hidden icons, the icons kept on the bar, the quick
+             settings button (network, volume, battery), then the clock. -->
         <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0">
-            <!-- App icons first, then Windows' own icons in their fixed order, as on Windows 11. -->
-            <ItemsControl x:Name="AppTrayList" VerticalAlignment="Center"
-                          ItemsPanel="{StaticResource Row}" ItemTemplate="{StaticResource TrayIconTemplate}" />
-            <!-- Network: drawn by NewDesk itself (see NetworkStatus). -->
-            <Border x:Name="NetworkIcon" Width="28" Height="40" Margin="4,0,0,0" Background="Transparent" CornerRadius="4"
-                    ToolTip="{Binding Tooltip}" MouseUp="OnNetworkMouseUp"
-                    MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave">
-                <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+            <Border x:Name="OverflowButton" Width="28" Height="40" Background="Transparent" CornerRadius="4"
+                    MouseUp="OnOverflowMouseUp" MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave">
+                <TextBlock Text="&#xE70E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
                            HorizontalAlignment="Center" VerticalAlignment="Center"
                            Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
             </Border>
-            <ItemsControl x:Name="SystemTrayList" VerticalAlignment="Center" Margin="4,0,0,0"
+            <ItemsControl x:Name="AppTrayList" VerticalAlignment="Center"
                           ItemsPanel="{StaticResource Row}" ItemTemplate="{StaticResource TrayIconTemplate}" />
+            <!-- Microphone / location "in use" icons. -->
+            <ItemsControl x:Name="IndicatorList" VerticalAlignment="Center"
+                          ItemsPanel="{StaticResource Row}" ItemTemplate="{StaticResource TrayIconTemplate}" />
+
+            <!-- One button for network, volume and battery; opens NewDesk's quick settings. -->
+            <Border x:Name="QuickSettingsButton" Margin="4,0,0,0" Height="40" Padding="10,0" Background="Transparent" CornerRadius="4"
+                    MouseUp="OnQuickSettingsMouseUp" MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave">
+                <Border.ContextMenu>
+                    <ContextMenu x:Name="QuickSettingsMenu" />
+                </Border.ContextMenu>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <local:StatusIcon x:Name="NetworkIcon" Kind="{Binding IconKind}" Level="{Binding Level}" ToolTip="{Binding Tooltip}"
+                                      Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <local:StatusIcon x:Name="VolumeIcon" Kind="Volume" Margin="10,0,0,0"
+                                      Level="{Binding VolumeWaves}" Muted="{Binding Muted}" ToolTip="{Binding VolumeTooltip}"
+                                      Visibility="{Binding HasSound, Converter={StaticResource Visible}}"
+                                      Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <local:StatusIcon x:Name="BatteryIcon" Kind="Battery" Margin="10,0,0,0"
+                                      Level="{Binding BatteryPercent}" Charging="{Binding Charging}" ToolTip="{Binding BatteryTooltip}"
+                                      Visibility="{Binding HasBattery, Converter={StaticResource Visible}}"
+                                      Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                      Knockout="{Binding Background, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </StackPanel>
+            </Border>
 
             <Border x:Name="ClockButton" Margin="4,0,0,0" Height="40" Padding="8,0" CornerRadius="4" Background="Transparent"
                     MouseUp="OnClockMouseUp" MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave">
-            <StackPanel x:Name="Clock" VerticalAlignment="Center">
-                <TextBlock x:Name="ClockTime" HorizontalAlignment="Right" FontSize="12"
-                           Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                <TextBlock x:Name="ClockDate" HorizontalAlignment="Right" FontSize="12"
-                           Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-            </StackPanel>
+                <Grid>
+                    <StackPanel x:Name="Clock" VerticalAlignment="Center">
+                        <TextBlock x:Name="ClockTime" HorizontalAlignment="Right" FontSize="12"
+                                   Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <TextBlock x:Name="ClockDate" HorizontalAlignment="Right" FontSize="12"
+                                   Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    </StackPanel>
+                    <!-- New notifications: a small dot in the accent colour. -->
+                    <Ellipse x:Name="UnreadDot" Width="6" Height="6" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,-4,0"
+                             Visibility="Collapsed" Fill="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+                </Grid>
             </Border>
         </StackPanel>
     </Grid>
