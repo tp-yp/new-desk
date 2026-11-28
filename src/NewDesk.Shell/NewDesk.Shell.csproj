@@ -8,6 +8,7 @@
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="ManagedShell" Version="0.0.374" />
     <ProjectReference Include="..\NewDesk.Platform\NewDesk.Platform.csproj" />
     <!-- The shell refuses to hide anything unless the watchdog sits next to it, so ship them together. -->
     <ProjectReference Include="..\NewDesk.Watchdog\NewDesk.Watchdog.csproj" />

@@ -1,0 +1,20 @@
+namespace NewDesk.Platform;
+
+public static class Input
+{
+    /// <summary>Presses and releases the Windows key, which opens the Windows Start menu.</summary>
+    public static void TapWindowsKey()
+    {
+        Native.keybd_event(Native.VK_LWIN, 0, 0, 0);
+        Native.keybd_event(Native.VK_LWIN, 0, Native.KEYEVENTF_KEYUP, 0);
+    }
+
+    public static int DoubleClickTime => (int)Native.GetDoubleClickTime();
+
+    /// <summary>The cursor position packed the way tray icon messages expect (x low word, y high word).</summary>
+    public static uint CursorPositionParam()
+    {
+        Native.GetCursorPos(out var p);
+        return (uint)((p.Y & 0xFFFF) << 16 | (p.X & 0xFFFF));
+    }
+}

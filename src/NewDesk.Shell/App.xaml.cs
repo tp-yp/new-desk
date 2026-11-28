@@ -2,6 +2,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
+using ManagedShell;
+using ManagedShell.AppBar;
 using NewDesk.Core;
 using NewDesk.Platform;
 
@@ -15,6 +18,9 @@ public partial class App : Application
 {
     private Mutex? _singleInstance;
     private EmergencyHotkey? _hotkey;
+    private ShellManager? _shellManager;
+    private DispatcherTimer? _keepHidden;
+    private readonly List<TaskbarWindow> _taskbars = [];
     private bool _restored;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -52,12 +58,78 @@ public partial class App : Application
         _hotkey = new EmergencyHotkey();
         ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
 
-        ExplorerTaskbar.Hide();
-
-        var window = new ControlWindow(_hotkey.Description);
-        window.Show();
+        StartTaskbars();
 
         base.OnStartup(e);
+    }
+
+    /// <summary>
+    /// Puts a NewDesk taskbar exactly where each Explorer taskbar is, then hides Explorer's.
+    /// Our bars are created first, so there is never a moment with no taskbar at all.
+    /// </summary>
+    private void StartTaskbars()
+    {
+        var explorerBars = ExplorerTaskbar.VisibleRects();
+        _shellManager = new ShellManager(ShellManager.DefaultShellConfig);
+        if (_shellManager.NotificationArea?.IsFailed == true)
+            Log.Write("Tray service failed to start; tray icons stay in Explorer.");
+
+        var screens = AppBarScreen.FromAllScreens();
+        var used = new HashSet<string>();
+        foreach (var rect in explorerBars)
+        {
+            var screen = screens.FirstOrDefault(s => s.Bounds.Contains(rect.CenterX, rect.CenterY));
+            if (screen is null || !used.Add(screen.DeviceName)) continue;
+            OpenTaskbar(screen);
+        }
+        if (_taskbars.Count == 0)
+        {
+            Log.Write("No visible Explorer taskbar found; opening one on the primary screen.");
+            OpenTaskbar(AppBarScreen.FromPrimaryScreen());
+        }
+
+        ExplorerTaskbar.Hide();
+
+        // If Explorer restarts, it shows its taskbar again; hide it again while NewDesk runs.
+        _keepHidden = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
+        _keepHidden.Tick += (_, _) => { if (!IsExiting) ExplorerTaskbar.Hide(); };
+        _keepHidden.Start();
+    }
+
+    private void OpenTaskbar(AppBarScreen screen)
+    {
+        var bar = new TaskbarWindow(_shellManager!, screen, _hotkey?.Description);
+        bar.Show();
+        _taskbars.Add(bar);
+        Log.Write($"Taskbar opened on {screen.DeviceName}{(screen.Primary ? " (primary)" : "")}.");
+    }
+
+    private void CloseTaskbars()
+    {
+        _keepHidden?.Stop();
+        foreach (var bar in _taskbars)
+        {
+            try
+            {
+                bar.AllowClose = true;
+                bar.Close();
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"Closing a taskbar failed: {ex.Message}");
+            }
+        }
+        _taskbars.Clear();
+        try
+        {
+            // Disposing the tray hands tray icons back to Explorer (it broadcasts TaskbarCreated).
+            _shellManager?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Shutting down ManagedShell failed: {ex.Message}");
+        }
+        _shellManager = null;
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -65,6 +137,7 @@ public partial class App : Application
         ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage;
         _hotkey?.Dispose();
         RestoreWindows($"exit code {e.ApplicationExitCode}");
+        CloseTaskbars();
         base.OnExit(e);
     }
 

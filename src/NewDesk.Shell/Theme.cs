@@ -1,0 +1,34 @@
+using System.Windows.Media;
+using Microsoft.Win32;
+
+namespace NewDesk.Shell;
+
+/// <summary>Follows the Windows light/dark app setting (read only).</summary>
+internal static class Theme
+{
+    public static bool IsLight()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            return key?.GetValue("SystemUsesLightTheme") is int value ? value != 0 : true;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    public static Brush BarBackground(bool light) => Frozen(light ? Color.FromRgb(0xF3, 0xF3, 0xF3) : Color.FromRgb(0x20, 0x20, 0x20));
+    public static Brush Text(bool light) => Frozen(light ? Color.FromRgb(0x1A, 0x1A, 0x1A) : Color.FromRgb(0xF0, 0xF0, 0xF0));
+    public static Brush Hover(bool light) => Frozen(light ? Color.FromArgb(0x16, 0, 0, 0) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
+    public static Brush Active(bool light) => Frozen(light ? Color.FromArgb(0x0C, 0, 0, 0) : Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
+    public static Brush Flashing => Frozen(Color.FromArgb(0x66, 0xE8, 0x8A, 0x1A));
+
+    private static SolidColorBrush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+}

@@ -1,0 +1,184 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using ManagedShell;
+using ManagedShell.AppBar;
+using ManagedShell.WindowsTasks;
+using ManagedShell.WindowsTray;
+using NewDesk.Platform;
+
+namespace NewDesk.Shell;
+
+/// <summary>
+/// One taskbar on one monitor. It sits exactly where Explorer's taskbar was, inside the strip
+/// Explorer still reserves, so it does not register an app bar or change the work area.
+/// </summary>
+public partial class TaskbarWindow : AppBarWindow
+{
+    /// <summary>Height of the Windows 11 taskbar, in device-independent pixels.</summary>
+    public const double BarHeight = 48;
+
+    private readonly DispatcherTimer _clockTimer;
+
+    public Brush TextBrush { get; }
+    public Brush HoverBrush { get; }
+    public Brush ActiveBrush { get; }
+    public Brush FlashingBrush { get; } = Theme.Flashing;
+
+    public TaskbarWindow(ShellManager shell, AppBarScreen screen, string? hotkey)
+        : base(shell.AppBarManager, shell.ExplorerHelper, shell.FullScreenHelper, screen, AppBarEdge.Bottom, AppBarMode.None, BarHeight)
+    {
+        RequiresScreenEdge = true;
+
+        var light = Theme.IsLight();
+        TextBrush = Theme.Text(light);
+        HoverBrush = Theme.Hover(light);
+        ActiveBrush = Theme.Active(light);
+
+        InitializeComponent();
+
+        Background = Theme.BarBackground(light);
+        FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+
+        if (shell.Tasks is { } tasks)
+            TaskList.ItemsSource = tasks.CreateGroupedWindowsCollection();
+        if (shell.NotificationArea is { IsFailed: false } tray)
+            TrayList.ItemsSource = tray.AllIcons;
+
+        BuildStartMenu(hotkey);
+
+        _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _clockTimer.Tick += (_, _) => UpdateClock();
+        UpdateClock();
+        _clockTimer.Start();
+    }
+
+    protected override void CustomClosing() => _clockTimer.Stop();
+
+    private void UpdateClock()
+    {
+        var now = DateTime.Now;
+        ClockTime.Text = now.ToString("t", CultureInfo.CurrentCulture);
+        ClockDate.Text = now.ToString("d", CultureInfo.CurrentCulture);
+        Clock.ToolTip = now.ToString("D", CultureInfo.CurrentCulture);
+    }
+
+    // ---- Start button (phase 1: opens the Windows Start menu; our own comes in phase 2) ----
+
+    private void OnStartClick(object sender, RoutedEventArgs e) => Input.TapWindowsKey();
+
+    private void BuildStartMenu(string? hotkey)
+    {
+        StartMenu.Items.Add(MenuItem(Strings.MenuTaskManager, () => Launch("taskmgr.exe")));
+        StartMenu.Items.Add(MenuItem(Strings.MenuSettings, () => Launch("ms-settings:")));
+        StartMenu.Items.Add(new Separator());
+        StartMenu.Items.Add(MenuItem(Strings.CrashButton, () =>
+        {
+            if (MessageBox.Show(Strings.CrashConfirm, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                App.SimulateHardCrash();
+        }));
+        StartMenu.Items.Add(MenuItem(Strings.RestoreButton, () => ((App)Application.Current).RestoreAndExit()));
+        StartMenu.Items.Add(new MenuItem
+        {
+            Header = hotkey is null ? Strings.HotkeyMissing : string.Format(CultureInfo.InvariantCulture, Strings.HotkeyHint, hotkey),
+            IsEnabled = false,
+        });
+    }
+
+    private static MenuItem MenuItem(string header, Action action)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private static void Launch(string target)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Could not open {target}: {ex.Message}");
+        }
+    }
+
+    // ---- Task buttons ----
+
+    private void OnTaskClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ApplicationWindow window) return;
+
+        // Like Windows: clicking the window that is in front minimizes it, otherwise it comes to the front.
+        if (window.State == ApplicationWindow.WindowState.Active && window.CanMinimize)
+            window.Minimize();
+        else
+            window.BringToFront();
+    }
+
+    private void OnTaskMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Middle) return;
+        // Middle click opens a new instance of the same program, as on Windows.
+        if ((sender as FrameworkElement)?.DataContext is ApplicationWindow { WinFileName: { Length: > 0 } path })
+            Launch(path);
+    }
+
+    // ---- Tray icons: forward mouse input to the app that owns the icon ----
+
+    private static NotifyIcon? IconOf(object sender) => (sender as FrameworkElement)?.DataContext as NotifyIcon;
+
+    private void OnTrayMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (IconOf(sender) is not { } icon) return;
+        icon.Placement = PlacementOf((FrameworkElement)sender);
+        icon.IconMouseDown(e.ChangedButton, Input.CursorPositionParam(), Input.DoubleClickTime);
+        e.Handled = true;
+    }
+
+    private void OnTrayMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (IconOf(sender) is not { } icon) return;
+        icon.Placement = PlacementOf((FrameworkElement)sender);
+        icon.IconMouseUp(e.ChangedButton, Input.CursorPositionParam(), Input.DoubleClickTime);
+        e.Handled = true;
+    }
+
+    private void OnTrayMouseEnter(object sender, MouseEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Border border) border.Background = HoverBrush;
+        if (IconOf(sender) is { } icon)
+        {
+            icon.Placement = PlacementOf((FrameworkElement)sender);
+            icon.IconMouseEnter(Input.CursorPositionParam());
+        }
+    }
+
+    private void OnTrayMouseLeave(object sender, MouseEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Border border) border.Background = Brushes.Transparent;
+        IconOf(sender)?.IconMouseLeave(Input.CursorPositionParam());
+    }
+
+    private void OnTrayMouseMove(object sender, MouseEventArgs e) =>
+        IconOf(sender)?.IconMouseMove(Input.CursorPositionParam());
+
+    /// <summary>The icon's rectangle on screen, in physical pixels, so apps can place their menus next to it.</summary>
+    private static ManagedShell.Interop.NativeMethods.Rect PlacementOf(FrameworkElement element)
+    {
+        var topLeft = element.PointToScreen(new Point(0, 0));
+        var bottomRight = element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight));
+        return new ManagedShell.Interop.NativeMethods.Rect
+        {
+            Left = (int)Math.Min(topLeft.X, bottomRight.X),
+            Top = (int)Math.Min(topLeft.Y, bottomRight.Y),
+            Right = (int)Math.Max(topLeft.X, bottomRight.X),
+            Bottom = (int)Math.Max(topLeft.Y, bottomRight.Y),
+        };
+    }
+}
