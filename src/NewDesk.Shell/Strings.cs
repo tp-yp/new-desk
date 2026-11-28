@@ -115,6 +115,10 @@ internal static class Strings
     public const string CalWindowsNotifications = "התראות של Windows";
     public const string CalDateSettings = "הגדרות תאריך ושעה";
     public const string CalToday = "היום";
+    public const string CalHebrew = "עברי";
+    public const string CalGregorian = "לועזי";
+    public const string CalShowHebrew = "הצג את לוח השנה העברי";
+    public const string CalShowGregorian = "הצג את לוח השנה הלועזי";
     public const string MenuWindowsStart = "תפריט התחל של Windows";
     public const string HotkeyHint = "מקש חירום: {0} מחזיר את Windows וסוגר.";
     public const string HotkeyMissing = "אף אחד ממקשי החירום לא נרשם (תוכנות אחרות תופסות אותם). הפריט \"החזר את Windows וצא\" בתפריט של כפתור ההתחלה (לחיצה ימנית) עדיין עובד.";

@@ -54,9 +54,21 @@
                     </Button>
                     <TextBlock x:Name="HebrewDateText" Style="{StaticResource Subtle}" FontSize="13" />
                 </StackPanel>
-                <Viewbox Stretch="Uniform" Margin="8,0,8,8" MaxWidth="320">
-                    <Calendar x:Name="MonthCalendar" BorderThickness="0" Background="Transparent" IsTodayHighlighted="True" />
-                </Viewbox>
+                <!-- Month view: NewDesk's own, so it can follow the Hebrew calendar too. -->
+                <DockPanel Margin="12,4,12,0">
+                    <Button x:Name="NextMonthButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Width="32" Height="32" Padding="0" Click="OnNextMonth">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE70D;" FontSize="12" />
+                    </Button>
+                    <Button x:Name="PrevMonthButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Width="32" Height="32" Padding="0" Click="OnPrevMonth">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE70E;" FontSize="12" />
+                    </Button>
+                    <Button x:Name="CalendarKindButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" FontSize="12" Margin="0,0,4,0" Click="OnCalendarKind" />
+                    <Button Style="{StaticResource FlatButton}" HorizontalContentAlignment="Left" Padding="4,6" Click="OnTodayClick">
+                        <TextBlock x:Name="MonthTitle" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" />
+                    </Button>
+                </DockPanel>
+                <UniformGrid x:Name="WeekdayRow" Columns="7" Margin="12,4,12,0" />
+                <UniformGrid x:Name="DayGrid" Columns="7" Rows="6" Margin="12,0,12,8" />
                 <Border BorderThickness="0,1,0,0" BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}">
                     <Button x:Name="DateSettingsButton" Style="{StaticResource FlatButton}" Margin="6" HorizontalContentAlignment="Left" FontSize="12"
                             Click="OnDateSettings" />

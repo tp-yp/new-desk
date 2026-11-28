@@ -121,3 +121,36 @@ public class ToastPayloadTests
         Assert.Equal(when, ToastPayload.FromFileTime(when.ToFileTimeUtc()));
     }
 }
+
+public class MonthGridTests
+{
+    [Fact]
+    public void Gregorian_month_has_six_weeks_starting_on_the_first_weekday()
+    {
+        var culture = System.Globalization.CultureInfo.GetCultureInfo("en-US"); // weeks start on Sunday
+        var start = MonthGrid.MonthStart(new DateTime(2026, 11, 29), hebrew: false);
+        Assert.Equal(new DateTime(2026, 11, 1), start);
+        var days = MonthGrid.Days(start, false, culture, new DateTime(2026, 11, 29));
+        Assert.Equal(42, days.Count);
+        Assert.Equal(DayOfWeek.Sunday, days[0].Date.DayOfWeek);
+        Assert.Equal(30, days.Count(d => d.InMonth));
+        Assert.Single(days, d => d.IsToday);
+        Assert.Equal(new DateTime(2026, 12, 1), MonthGrid.NextMonth(start, false));
+    }
+
+    [Fact]
+    public void Hebrew_month_follows_the_hebrew_calendar()
+    {
+        if (!MonthGrid.HebrewAvailable) return;
+        var cal = new System.Globalization.HebrewCalendar();
+        var start = MonthGrid.MonthStart(new DateTime(2026, 11, 29), hebrew: true);
+        Assert.Equal(1, cal.GetDayOfMonth(start));
+        var next = MonthGrid.NextMonth(start, true);
+        Assert.Equal(1, cal.GetDayOfMonth(next));
+        Assert.Equal(start, MonthGrid.PreviousMonth(next, true));
+        var days = MonthGrid.Days(start, true, System.Globalization.CultureInfo.GetCultureInfo("he-IL"), DateTime.Today);
+        Assert.Equal((next - start).Days, days.Count(d => d.InMonth));
+        Assert.Equal("א", days.First(d => d.InMonth).Main.Trim('\'', '׳'));
+        Assert.Contains("כסלו", MonthGrid.Title(start, true, System.Globalization.CultureInfo.CurrentCulture));
+    }
+}

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -263,11 +264,81 @@ public partial class CalendarPanel : PanelWindow
         HebrewDateText.Visibility = hebrew is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    // ---- Month view ----
+
+    private DateTime _month;
+    private bool _hebrew = UiSettings.Current.HebrewCalendar && MonthGrid.HebrewAvailable;
+
     private void ShowToday()
     {
-        MonthCalendar.DisplayMode = System.Windows.Controls.CalendarMode.Month;
-        MonthCalendar.DisplayDate = DateTime.Today;
-        MonthCalendar.SelectedDate = null;
+        _month = MonthGrid.MonthStart(DateTime.Today, _hebrew);
+        BuildMonth();
+    }
+
+    private void OnPrevMonth(object sender, RoutedEventArgs e)
+    {
+        _month = MonthGrid.PreviousMonth(_month, _hebrew);
+        BuildMonth();
+    }
+
+    private void OnNextMonth(object sender, RoutedEventArgs e)
+    {
+        _month = MonthGrid.NextMonth(_month, _hebrew);
+        BuildMonth();
+    }
+
+    /// <summary>Switches between the Gregorian and the Hebrew calendar, and remembers the choice.</summary>
+    private void OnCalendarKind(object sender, RoutedEventArgs e)
+    {
+        var shown = _month.AddDays(14); // a day well inside the month on screen
+        _hebrew = !_hebrew;
+        UiSettings.Current.HebrewCalendar = _hebrew;
+        UiSettings.Save();
+        _month = MonthGrid.MonthStart(shown, _hebrew);
+        BuildMonth();
+    }
+
+    private void BuildMonth()
+    {
+        var culture = CultureInfo.CurrentCulture;
+        MonthTitle.Text = MonthGrid.Title(_month, _hebrew, culture);
+        CalendarKindButton.Content = _hebrew ? Strings.CalGregorian : Strings.CalHebrew;
+        CalendarKindButton.ToolTip = _hebrew ? Strings.CalShowGregorian : Strings.CalShowHebrew;
+        CalendarKindButton.Visibility = MonthGrid.HebrewAvailable ? Visibility.Visible : Visibility.Collapsed;
+
+        if (WeekdayRow.Children.Count == 0)
+            foreach (var name in MonthGrid.WeekdayNames(culture))
+                WeekdayRow.Children.Add(new TextBlock { Text = name, FontSize = 11, Foreground = SubtleBrush, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 4) });
+
+        DayGrid.Children.Clear();
+        var accent = SystemColors.HighlightBrush;
+        foreach (var day in MonthGrid.Days(_month, _hebrew, culture, DateTime.Today))
+        {
+            var main = new TextBlock { Text = day.Main, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center };
+            var secondary = new TextBlock { Text = day.Secondary, FontSize = 9, HorizontalAlignment = HorizontalAlignment.Center, Foreground = SubtleBrush };
+            var cell = new Border
+            {
+                Height = 38,
+                Margin = new Thickness(1),
+                CornerRadius = new CornerRadius(19),
+                Background = Brushes.Transparent,
+                Opacity = day.InMonth ? 1 : 0.4,
+                Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { main, secondary } },
+                ToolTip = day.Date.ToString("D", culture) + (MonthGrid.HebrewAvailable ? Environment.NewLine + HebrewDate.Format(day.Date) : ""),
+            };
+            if (day.IsToday)
+            {
+                cell.Background = accent;
+                main.Foreground = secondary.Foreground = Brushes.White;
+                main.FontWeight = FontWeights.SemiBold;
+            }
+            else
+            {
+                cell.MouseEnter += (_, _) => cell.Background = HoverBrush;
+                cell.MouseLeave += (_, _) => cell.Background = Brushes.Transparent;
+            }
+            DayGrid.Children.Add(cell);
+        }
     }
 
     private void OnTodayClick(object sender, RoutedEventArgs e) => ShowToday();

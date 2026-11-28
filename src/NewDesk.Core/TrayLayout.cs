@@ -149,3 +149,78 @@ public static class ToastPayload
     public static DateTime FromFileTime(long fileTime) =>
         fileTime > 0 && fileTime < DateTime.MaxValue.ToFileTimeUtc() ? DateTime.FromFileTimeUtc(fileTime).ToLocalTime() : DateTime.Now;
 }
+
+/// <summary>One day in the month view.</summary>
+public sealed record CalendarDay(DateTime Date, string Main, string Secondary, bool InMonth, bool IsToday);
+
+/// <summary>
+/// A month for the clock panel, in the Gregorian or the Hebrew calendar. In Hebrew mode the month,
+/// its title and every day follow the Hebrew calendar, with the Gregorian day small underneath;
+/// in Gregorian mode it is the other way round.
+/// </summary>
+public static class MonthGrid
+{
+    private static readonly HebrewCalendar Hebrew = new();
+
+    private static CultureInfo? HebrewCulture()
+    {
+        try
+        {
+            var c = (CultureInfo)CultureInfo.GetCultureInfo("he-IL").Clone();
+            c.DateTimeFormat.Calendar = Hebrew;
+            return c;
+        }
+        catch (Exception ex) when (ex is CultureNotFoundException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The Hebrew calendar can only be shown if the system has Hebrew culture data.</summary>
+    public static bool HebrewAvailable => HebrewCulture() is not null;
+
+    /// <summary>First day of the month that contains <paramref name="date"/>.</summary>
+    public static DateTime MonthStart(DateTime date, bool hebrew) =>
+        hebrew ? date.Date.AddDays(1 - Hebrew.GetDayOfMonth(date)) : new DateTime(date.Year, date.Month, 1);
+
+    public static DateTime NextMonth(DateTime monthStart, bool hebrew) =>
+        hebrew ? monthStart.AddDays(Hebrew.GetDaysInMonth(Hebrew.GetYear(monthStart), Hebrew.GetMonth(monthStart))) : monthStart.AddMonths(1);
+
+    public static DateTime PreviousMonth(DateTime monthStart, bool hebrew) => MonthStart(monthStart.AddDays(-1), hebrew);
+
+    public static string Title(DateTime monthStart, bool hebrew, CultureInfo culture) =>
+        hebrew && HebrewCulture() is { } he ? monthStart.ToString("MMMM yyyy", he) : monthStart.ToString("Y", culture);
+
+    /// <summary>The Hebrew day of the month in letters (for example ט"ו).</summary>
+    public static string HebrewDay(DateTime date) => HebrewCulture() is { } he ? date.ToString("%d", he) : "";
+
+    /// <summary>Six weeks starting on the culture's first day of the week, covering the month.</summary>
+    public static List<CalendarDay> Days(DateTime monthStart, bool hebrew, CultureInfo culture, DateTime today)
+    {
+        var first = culture.DateTimeFormat.FirstDayOfWeek;
+        var offset = ((int)monthStart.DayOfWeek - (int)first + 7) % 7;
+        var start = monthStart.AddDays(-offset);
+        var next = NextMonth(monthStart, hebrew);
+        var days = new List<CalendarDay>(42);
+        for (var i = 0; i < 42; i++)
+        {
+            var d = start.AddDays(i);
+            var gregorian = d.Day.ToString(culture);
+            var hebrewDay = HebrewDay(d);
+            days.Add(new CalendarDay(d,
+                hebrew ? hebrewDay : gregorian,
+                hebrew ? gregorian : hebrewDay,
+                d >= monthStart && d < next,
+                d == today.Date));
+        }
+        return days;
+    }
+
+    /// <summary>Short weekday names in display order.</summary>
+    public static List<string> WeekdayNames(CultureInfo culture)
+    {
+        var first = (int)culture.DateTimeFormat.FirstDayOfWeek;
+        var names = culture.DateTimeFormat.ShortestDayNames;
+        return Enumerable.Range(0, 7).Select(i => names[(first + i) % 7]).ToList();
+    }
+}
