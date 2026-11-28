@@ -155,6 +155,8 @@ public partial class TaskbarWindow : AppBarWindow
     private void OnTrayMouseUp(object sender, MouseButtonEventArgs e)
     {
         if (IconOf(sender) is not { } icon) return;
+        // Diagnostic for icons that ignore clicks: who owns the icon and how it wants to be talked to.
+        Log.Write($"Tray click {e.ChangedButton} on \"{icon.Title}\" path={icon.Path} hwnd=0x{icon.HWnd:X} uid={icon.UID} guid={icon.GUID} version={icon.Version} callback=0x{icon.CallbackMessage:X}");
         icon.Placement = PlacementOf((FrameworkElement)sender);
         icon.IconMouseUp(e.ChangedButton, Input.CursorPositionParam(), Input.DoubleClickTime);
         e.Handled = true;
