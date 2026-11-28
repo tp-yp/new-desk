@@ -45,7 +45,9 @@ internal static class FileSearch
     /// <summary>Asks the index; null if it could not be asked (service off, provider missing).</summary>
     private static List<FoundFile>? QueryIndex(string condition, int limit, CancellationToken cancel)
     {
-        var sql = $"SELECT TOP {limit} System.ItemPathDisplay, System.ItemNameDisplay, System.ItemType " +
+        // System.ItemUrl, not System.ItemPathDisplay: the display path is translated ("C:\משתמשים\...\הורדות")
+        // and is not a path that can be opened.
+        var sql = $"SELECT TOP {limit} System.ItemUrl, System.ItemNameDisplay, System.ItemType " +
                   $"FROM SystemIndex WHERE SCOPE='file:' AND {condition} ORDER BY System.DateModified DESC";
         var found = new List<FoundFile>();
         try
@@ -56,7 +58,7 @@ internal static class FileSearch
             using var reader = command.ExecuteReader();
             while (reader is not null && reader.Read() && !cancel.IsCancellationRequested)
             {
-                if (reader.GetValue(0) is not string path) continue;
+                if (reader.GetValue(0) is not string url || PathFromUrl(url) is not { } path) continue;
                 var name = reader.GetValue(1) as string ?? Path.GetFileName(path);
                 var isFolder = reader.GetValue(2) is string type && type.Equals("Directory", StringComparison.OrdinalIgnoreCase)
                                || Directory.Exists(path);
@@ -111,6 +113,26 @@ internal static class FileSearch
             }
         }
         return found;
+    }
+
+    /// <summary>"file:C:/Users/x/Downloads/a b.txt" to "C:\Users\x\Downloads\a b.txt"; null for non-file items.</summary>
+    internal static string? PathFromUrl(string url)
+    {
+        const string prefix = "file:";
+        if (!url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        var rest = url[prefix.Length..].TrimStart('/');
+        // UNC paths come as file://server/share/...
+        var path = url.StartsWith("file://", StringComparison.OrdinalIgnoreCase) && !(rest.Length > 1 && rest[1] == ':')
+            ? @"\\" + rest
+            : rest;
+        path = path.Replace('/', '\\');
+        // Some Windows builds escape characters in the URL ("a%20b.txt"); use that form only if it is the one that exists.
+        if (!File.Exists(path) && !Directory.Exists(path) && path.Contains('%'))
+        {
+            var unescaped = Uri.UnescapeDataString(path);
+            if (File.Exists(unescaped) || Directory.Exists(unescaped)) return unescaped;
+        }
+        return path;
     }
 
     /// <summary>Opens File Explorer's own search for the text, for everything this menu doesn't list.</summary>

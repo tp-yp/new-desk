@@ -491,11 +491,14 @@ public partial class StartMenuWindow : Window
 
     // ---- Scrolling ----
 
-    /// <summary>A gentler wheel in "All apps": about one and a half rows per notch.</summary>
+    /// <summary>
+    /// A gentler scroll in "All apps": about one and a half rows per wheel notch (120), and in
+    /// proportion for touchpads, which send many small steps instead of whole notches.
+    /// </summary>
     private void OnListWheel(object sender, MouseWheelEventArgs e)
     {
         if (FindScrollViewer((DependencyObject)sender) is not { } viewer) return;
-        viewer.ScrollToVerticalOffset(viewer.VerticalOffset - Math.Sign(e.Delta) * 48);
+        viewer.ScrollToVerticalOffset(viewer.VerticalOffset - e.Delta * 48.0 / 120);
         e.Handled = true;
     }
 
