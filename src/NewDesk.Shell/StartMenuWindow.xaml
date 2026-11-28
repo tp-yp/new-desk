@@ -34,6 +34,7 @@
         <!-- A row in "All apps" and in search results. -->
         <DataTemplate DataType="{x:Type local:AppItem}">
             <StackPanel Orientation="Horizontal" Margin="4,2">
+                <Border Margin="{Binding Indent}" />
                 <Image Source="{Binding Icon}" Width="24" Height="24" RenderOptions.BitmapScalingMode="HighQuality" />
                 <TextBlock Text="{Binding Name}" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </StackPanel>
@@ -46,6 +47,21 @@
                     <TextBlock Text="{Binding Detail}" FontSize="11" TextTrimming="CharacterEllipsis"
                                Foreground="{Binding SubtleBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                 </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type local:FolderItem}">
+            <DockPanel Margin="4,2" Height="24">
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Chevron}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"
+                           VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" Width="24" TextAlignment="Center"
+                           VerticalAlignment="Center" Foreground="#E8B339" />
+                <TextBlock Text="{Binding Name}" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type local:ExplorerSearchItem}">
+            <StackPanel Orientation="Horizontal" Margin="4,6,4,2">
+                <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="24" TextAlignment="Center" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Label}" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </StackPanel>
         </DataTemplate>
         <DataTemplate DataType="{x:Type local:ResultHeader}">
@@ -79,6 +95,8 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <TextBlock x:Name="PinnedTitle" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Margin="8,0,0,0" />
                 <Button x:Name="AllAppsButton" Style="{StaticResource FlatButton}" HorizontalAlignment="Right" Click="OnAllAppsClick">
@@ -112,6 +130,24 @@
                                    Foreground="{Binding SubtleBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                     </Grid>
                 </ScrollViewer>
+
+                <!-- Recent files, like Windows 11's "Recommended" -->
+                <TextBlock x:Name="RecentTitle" Grid.Row="2" FontWeight="SemiBold" FontSize="14" Margin="8,16,0,8" />
+                <ItemsControl x:Name="RecentList" Grid.Row="3" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="2" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource FlatButton}" Height="52" Padding="8,4" HorizontalContentAlignment="Stretch"
+                                    Click="OnItemClick" MouseRightButtonUp="OnItemRightClick" ToolTip="{Binding File.Path}">
+                                <ContentPresenter Content="{Binding}" />
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </Grid>
 
             <!-- All apps -->

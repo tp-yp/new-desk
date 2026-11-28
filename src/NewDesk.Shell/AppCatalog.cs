@@ -29,7 +29,12 @@ public sealed class AppItem(StartApp app) : IconItem
 {
     public StartApp App { get; private set; } = app;
     public string Name => App.Name;
-    public string Group => AppSearch.GroupOf(App.Name);
+
+    /// <summary>The letter heading it is listed under: its own, or its folder's when it is inside an open folder.</summary>
+    public string Group { get; internal set; } = AppSearch.GroupOf(app.Name);
+
+    /// <summary>Indented when shown inside an open folder.</summary>
+    public Thickness Indent { get; internal set; }
 
     internal void Update(StartApp app)
     {
@@ -37,6 +42,24 @@ public sealed class AppItem(StartApp app) : IconItem
         App = app;
         OnChanged(nameof(Name));
     }
+}
+
+/// <summary>A Start menu folder in "All apps" (a vendor's folder, Accessibility...). Click opens it in place.</summary>
+public sealed class FolderItem(string name) : IconItem
+{
+    public string Name { get; } = name;
+    public string Group => AppSearch.GroupOf(Name);
+    public List<AppItem> Apps { get; } = [];
+
+    private bool _isOpen;
+    public bool IsOpen
+    {
+        get => _isOpen;
+        set { _isOpen = value; OnChanged(); OnChanged(nameof(Chevron)); }
+    }
+
+    /// <summary>Segoe Fluent Icons chevron: down when open, up when closed (as in Windows 11).</summary>
+    public string Chevron => IsOpen ? "\uE70E" : "\uE70D";
 }
 
 public sealed class FileItem(FoundFile file) : IconItem
@@ -61,8 +84,16 @@ internal sealed class AppCatalog
     private List<string>? _pinIds;
     private int _refreshing;
 
-    public ObservableCollection<AppItem> All { get; } = [];
+    private List<AppItem> _apps = [];
+    private readonly Dictionary<string, FolderItem> _folders = new(StringComparer.CurrentCultureIgnoreCase);
+
+    /// <summary>Every program, including the ones "All apps" leaves out (search finds those too).</summary>
+    public IReadOnlyList<AppItem> Apps => _apps;
+
+    /// <summary>The rows of "All apps": programs and folders by name, with an open folder's programs under it.</summary>
+    public ObservableCollection<object> All { get; } = [];
     public ObservableCollection<AppItem> Pinned { get; } = [];
+    public ObservableCollection<FileItem> Recent { get; } = [];
     public bool IsLoaded { get; private set; }
     public event Action? Loaded;
 
@@ -92,9 +123,12 @@ internal sealed class AppCatalog
             try
             {
                 var started = DateTime.UtcNow;
-                var apps = AppSearch.Clean(AppsFolder.List());
-                Log.Write($"Start: {apps.Count} apps read in {(DateTime.UtcNow - started).TotalMilliseconds:0} ms.");
-                _ui.BeginInvoke(() => Apply(apps));
+                var links = AppsFolder.StartLinks();
+                var apps = AppSearch.Clean(StartLayout.Assign(AppsFolder.List(), links));
+                var recent = AppsFolder.RecentFiles(6);
+                Log.Write($"Start: {apps.Count} apps ({apps.Count(a => a.Hidden)} only in Windows Tools, {apps.Count(a => a.Folder is not null)} in folders), " +
+                          $"{links.Count} shortcuts, {recent.Count} recent files, read in {(DateTime.UtcNow - started).TotalMilliseconds:0} ms.");
+                _ui.BeginInvoke(() => { Apply(apps); ApplyRecent(recent); });
             }
             finally { Interlocked.Exchange(ref _refreshing, 0); }
         });
@@ -113,10 +147,11 @@ internal sealed class AppCatalog
             }
             items.Add(item);
         }
-        if (!items.Select(i => i.App).SequenceEqual(All.Select(i => i.App)))
+        if (!items.Select(i => i.App).SequenceEqual(_apps.Select(i => i.App)))
         {
-            All.Clear();
-            foreach (var item in items) All.Add(item);
+            _apps = items;
+            BuildFolders();
+            RebuildAll();
         }
 
         if (_pinIds is null)
@@ -145,7 +180,58 @@ internal sealed class AppCatalog
     {
         Pinned.Clear();
         foreach (var id in _pinIds ?? [])
-            if (_byId.TryGetValue(id, out var item) && All.Contains(item)) Pinned.Add(item);
+            if (_byId.TryGetValue(id, out var item) && _apps.Contains(item)) Pinned.Add(item);
+    }
+
+    private void BuildFolders()
+    {
+        var open = _folders.Values.Where(f => f.IsOpen).Select(f => f.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        _folders.Clear();
+        foreach (var app in _apps.Where(a => !a.App.Hidden && a.App.Folder is not null))
+        {
+            if (!_folders.TryGetValue(app.App.Folder!, out var folder))
+                folder = _folders[app.App.Folder!] = new FolderItem(app.App.Folder!) { IsOpen = open.Contains(app.App.Folder!) };
+            folder.Apps.Add(app);
+        }
+    }
+
+    /// <summary>Lays out "All apps" again, keeping open folders open.</summary>
+    private void RebuildAll()
+    {
+        var top = _apps.Where(a => !a.App.Hidden && a.App.Folder is null).Select(a => (Name: a.Name, Row: (object)a))
+            .Concat(_folders.Values.Select(f => (Name: f.Name, Row: (object)f)))
+            .OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase);
+        All.Clear();
+        foreach (var (_, row) in top)
+        {
+            if (row is AppItem app) { app.Group = AppSearch.GroupOf(app.Name); app.Indent = default; }
+            All.Add(row);
+            if (row is FolderItem { IsOpen: true } folder)
+                foreach (var child in folder.Apps)
+                {
+                    child.Group = folder.Group;
+                    child.Indent = new Thickness(24, 0, 0, 0);
+                    All.Add(child);
+                }
+        }
+    }
+
+    public void ToggleFolder(FolderItem folder)
+    {
+        folder.IsOpen = !folder.IsOpen;
+        RebuildAll();
+    }
+
+    private void ApplyRecent(List<string> files)
+    {
+        if (files.SequenceEqual(Recent.Select(r => r.File.Path), StringComparer.OrdinalIgnoreCase)) return;
+        Recent.Clear();
+        foreach (var path in files)
+        {
+            var item = new FileItem(new FoundFile(path, Path.GetFileName(path), false));
+            Recent.Add(item);
+            LoadIcon(item, path);
+        }
     }
 
     public bool IsPinned(AppItem item) => _pinIds?.Contains(item.App.Id, StringComparer.OrdinalIgnoreCase) == true;

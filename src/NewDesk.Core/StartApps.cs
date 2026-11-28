@@ -8,7 +8,11 @@ namespace NewDesk.Core;
 /// <param name="Name">The name Windows shows.</param>
 /// <param name="TargetPath">For desktop programs, the file the shortcut points to (when Windows says).</param>
 /// <param name="AppUserModelId">The program's own ID, if it has one; used to match its windows on the taskbar.</param>
-public sealed record StartApp(string Id, string Name, string? TargetPath, string? AppUserModelId)
+/// <param name="LinkPath">The Start menu shortcut behind a desktop program, if one was found.</param>
+/// <param name="Folder">The Start menu folder it is listed in ("Accessibility", a vendor's folder...), or null.</param>
+/// <param name="Hidden">Windows 11 leaves it out of "All apps" (it lives in Windows Tools); search still finds it.</param>
+public sealed record StartApp(string Id, string Name, string? TargetPath, string? AppUserModelId,
+    string? LinkPath = null, string? Folder = null, bool Hidden = false)
 {
     public string LaunchPath => @"shell:AppsFolder\" + Id;
 
@@ -23,6 +27,65 @@ public sealed record StartApp(string Id, string Name, string? TargetPath, string
         var appId = AppUserModelId ?? (IsStoreApp || !Id.Contains('\\') ? Id : null);
         return new PinnedApp(LaunchPath, appId, target, Name);
     }
+}
+
+/// <summary>A shortcut in one of the Start menu's Programs folders (the user's or everyone's).</summary>
+/// <param name="TopFolder">The folder's name on disk right under Programs, or null for a shortcut directly in Programs.</param>
+/// <param name="FolderName">That folder's name as Windows shows it (translated where Windows has a translation).</param>
+/// <param name="Name">The shortcut's name as Windows shows it.</param>
+public sealed record StartLink(string Path, string? TopFolder, string? FolderName, string Name, string? TargetPath, string? AppUserModelId);
+
+/// <summary>Puts the programs into the Start menu's folders, the way Windows 11's "All apps" does.</summary>
+public static class StartLayout
+{
+    /// <summary>
+    /// Folders Windows 11 no longer shows in Start: their shortcuts (Run, Command Prompt, Control Panel,
+    /// Event Viewer...) are reached through the single "Windows Tools" entry instead.
+    /// </summary>
+    public static readonly HashSet<string> WindowsToolsFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Administrative Tools", "System Tools", "Accessories", "Windows PowerShell",
+        "Windows Accessories", "Windows System", "Windows Administrative Tools",
+    };
+
+    /// <summary>Gives each program the shortcut it comes from, and with it its folder and whether Start hides it.</summary>
+    public static List<StartApp> Assign(IEnumerable<StartApp> apps, IReadOnlyList<StartLink> links)
+    {
+        var byAppId = new Dictionary<string, StartLink>(StringComparer.OrdinalIgnoreCase);
+        var byName = new Dictionary<string, List<StartLink>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var link in links)
+        {
+            if (link.AppUserModelId is { } id) byAppId.TryAdd(id, link);
+            if (!byName.TryGetValue(link.Name, out var list)) byName[link.Name] = list = [];
+            list.Add(link);
+        }
+
+        var result = new List<StartApp>();
+        foreach (var app in apps)
+        {
+            if (app.IsStoreApp) { result.Add(app); continue; }
+            StartLink? match = null;
+            if ((app.AppUserModelId ?? app.Id) is { } appId) byAppId.TryGetValue(appId, out match);
+            if (match is null && byName.TryGetValue(app.Name, out var named))
+                match = named.FirstOrDefault(l => SamePath(l.TargetPath, app.TargetPath))
+                        ?? named.FirstOrDefault(l => l.TargetPath is null || app.TargetPath is null)
+                        ?? (named.Count == 1 ? named[0] : null);
+            if (match is null) { result.Add(app); continue; }
+
+            var hidden = match.TopFolder is { } top && WindowsToolsFolders.Contains(top);
+            result.Add(app with
+            {
+                LinkPath = match.Path,
+                TargetPath = app.TargetPath ?? match.TargetPath,
+                Folder = hidden ? null : match.FolderName,
+                Hidden = hidden,
+            });
+        }
+        return result;
+    }
+
+    private static bool SamePath(string? a, string? b) =>
+        a is not null && b is not null && string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>Finding programs by what the user types, the way Windows' Start search does for names.</summary>

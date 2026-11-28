@@ -17,13 +17,19 @@ Start menu; right-click the Start button for Windows' Start menu, Task Manager, 
 
 - **Pinned** programs at the top (NewDesk's own list, `%LOCALAPPDATA%\NewDesk\start-pins.json`; the first
   time it holds a few common Windows apps that are installed, with Files first if it is installed).
+- **Recent**: the files opened last, from Windows' Recent folder (read-only).
 - **All apps**: everything in Windows' Apps folder (`shell:AppsFolder`), the same list Windows' Start shows,
-  grouped by first letter. It is read again in the background each time Start opens.
+  grouped by first letter, with the Start menu's folders (from the Programs folders' shortcuts) that open in
+  place. Like Windows 11, the old tool folders (Administrative Tools, System Tools, Accessories, Windows
+  PowerShell) are left out, since "Windows Tools" holds them; search still finds those programs.
+  The list is read again in the background each time Start opens.
 - **Search**: type anywhere in the menu. Programs are matched by name (start of the name, start of a word,
-  initials like "vsc", or anywhere); files and folders come from Windows Search's index. Enter opens the
+  initials like "vsc", or anywhere); files and folders come from Windows Search's index, or, if the index
+  can't be asked, from a short look through the user's own folders. The last result runs the same search
+  in File Explorer. Enter opens the
   first result, the arrow keys move through them, Esc clears or closes.
-- Right-click a program: open, run as administrator (Windows asks as usual), pin to Start or the taskbar,
-  open its file location, uninstall (opens Windows' Apps settings).
+- Right-click a program: open, pin to Start or the taskbar, uninstall (opens Windows' Apps settings), and for
+  desktop programs (not Store apps, as in Windows) run as administrator and open its shortcut's location.
 - Bottom row: the user (account settings, lock, sign out), Settings, and power (lock, sleep, shut down, restart).
 - **Windows key**: a standard keyboard hook takes only a Windows key pressed on its own; every shortcut
   with it (Win+E, Win+R, Win+Shift+S...) still goes to Windows. The hook belongs to NewDesk's process, so

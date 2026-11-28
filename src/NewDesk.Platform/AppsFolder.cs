@@ -52,6 +52,78 @@ public static class AppsFolder
         return apps;
     }
 
+    /// <summary>
+    /// The shortcuts in the Start menu's Programs folders (the user's and everyone's), with the folder
+    /// each sits in, so programs can be shown in folders like Windows does. Read-only.
+    /// </summary>
+    public static List<StartLink> StartLinks()
+    {
+        var links = new List<StartLink>();
+        var folderNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms })
+        {
+            var programs = Environment.GetFolderPath(root);
+            if (!Directory.Exists(programs)) continue;
+            IEnumerable<string> files;
+            try { files = Directory.EnumerateFiles(programs, "*.lnk", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).ToList(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write($"Start: could not list {programs}: {ex.Message}"); continue; }
+
+            foreach (var file in files)
+            {
+                var relative = Path.GetRelativePath(programs, file);
+                var parts = relative.Split(Path.DirectorySeparatorChar);
+                var top = parts.Length > 1 ? parts[0] : null;
+                string? folderName = null;
+                if (top is not null && !folderNames.TryGetValue(top, out folderName))
+                    folderName = folderNames[top] = DisplayNameOf(Path.Combine(programs, top)) ?? top;
+
+                ShellLinkInfo? info = null;
+                try { info = ShellLinks.Read(File.ReadAllBytes(file)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                var name = DisplayNameOf(file) ?? Path.GetFileNameWithoutExtension(file);
+                links.Add(new StartLink(file, top, folderName, name, info?.FilePath, info?.AppUserModelId));
+            }
+        }
+        return links;
+    }
+
+    /// <summary>The name Windows shows for a file or folder (translated via desktop.ini where there is a translation).</summary>
+    private static string? DisplayNameOf(string path)
+    {
+        if (SHCreateItemFromParsingName(path, 0, IidShellItem, out var obj) != 0) return null;
+        try { return DisplayName((IShellItem)obj, SigdnNormalDisplay); }
+        finally { Marshal.ReleaseComObject(obj); }
+    }
+
+    /// <summary>
+    /// Files the user opened recently, newest first, from Windows' Recent folder (the same list
+    /// Windows' Start and File Explorer show). Read-only; shortcuts to missing files are skipped.
+    /// </summary>
+    public static List<string> RecentFiles(int limit)
+    {
+        var recent = Environment.GetFolderPath(Environment.SpecialFolder.Recent);
+        var result = new List<string>();
+        if (!Directory.Exists(recent)) return result;
+        try
+        {
+            var links = new DirectoryInfo(recent).EnumerateFiles("*.lnk")
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .Take(limit * 6);
+            foreach (var link in links)
+            {
+                var target = ShellLinks.Read(File.ReadAllBytes(link.FullName))?.FilePath;
+                if (target is null || !File.Exists(target) || result.Contains(target, StringComparer.OrdinalIgnoreCase)) continue;
+                result.Add(target);
+                if (result.Count == limit) break;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"Start: could not read recent files: {ex.Message}");
+        }
+        return result;
+    }
+
     private static StartApp? Read(IShellItem item)
     {
         var id = DisplayName(item, SigdnParentRelativeParsing);

@@ -30,6 +30,10 @@ internal static class Strings
     public const string StartFiles = "קבצים ותיקיות";
     public const string StartNothingFound = "לא נמצאו תוצאות";
     public const string StartOpen = "פתח";
+    public const string StartRecent = "אחרונים";
+    public const string StartSearchExplorer = "חפש \"{0}\" בסייר הקבצים";
+    public const string StartOpenFolder = "פתח תיקייה";
+    public const string StartCloseFolder = "סגור תיקייה";
     public const string StartRunAsAdmin = "הפעל כמנהל";
     public const string StartPin = "הצמד להתחל";
     public const string StartUnpin = "בטל הצמדה מהתחל";

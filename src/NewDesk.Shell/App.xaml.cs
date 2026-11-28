@@ -225,6 +225,9 @@ public partial class App : Application
             start.Close();
             var links = CheckShortcutReading();
             var apps = AppCatalog.CountNow();
+            var startLinks = AppsFolder.StartLinks();
+            var recent = AppsFolder.RecentFiles(6).Count;
+            Log.Write($"Self-check: {startLinks.Count} Start menu shortcut(s), {startLinks.Count(l => l.TopFolder is not null)} in folders, {recent} recent file(s).");
             var files = FileSearch.Find("windows", 3, CancellationToken.None).Count;
             Log.Write($"Self-check passed ({screens.Count} screen(s), {links} shortcut(s) read, {apps} Start app(s), {files} file(s) found by search).");
             return 0;

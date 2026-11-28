@@ -18,6 +18,12 @@ namespace NewDesk.Shell;
 /// <summary>A heading inside the search results ("Apps", "Files and folders").</summary>
 public sealed record ResultHeader(string Text);
 
+/// <summary>The last search result: the same search in File Explorer.</summary>
+public sealed record ExplorerSearchItem(string Text)
+{
+    public string Label => string.Format(CultureInfo.CurrentCulture, Strings.StartSearchExplorer, Text);
+}
+
 /// <summary>
 /// NewDesk's Start menu: pinned programs, all programs, search, and the power and account buttons.
 /// One window serves every monitor; it opens above the taskbar it was called from, and closes as
@@ -70,6 +76,10 @@ public partial class StartMenuWindow : Window
         PowerButton.ToolTip = Strings.StartPower;
 
         PinnedList.ItemsSource = catalog.Pinned;
+        RecentList.ItemsSource = catalog.Recent;
+        RecentTitle.Text = Strings.StartRecent;
+        catalog.Recent.CollectionChanged += (_, _) => UpdateRecentVisible();
+        UpdateRecentVisible();
         var view = (CollectionViewSource)Resources["AllAppsView"];
         view.Source = catalog.All;
         view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(AppItem.Group)));
@@ -103,6 +113,9 @@ public partial class StartMenuWindow : Window
         _handle = new WindowInteropHelper(this).Handle;
         Popups.RoundCorners(_handle);
     }
+
+    private void UpdateRecentVisible() =>
+        RecentTitle.Visibility = RecentList.Visibility = _catalog.Recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     private void UpdatePinnedEmpty()
     {
@@ -275,12 +288,12 @@ public partial class StartMenuWindow : Window
 
     private void ShowAppResults(string text, List<FileItem>? files)
     {
-        var apps = AppSearch.Find(_catalog.All.Select(i => i.App), text);
+        var apps = AppSearch.Find(_catalog.Apps.Select(i => i.App), text);
         var items = new List<object>();
         if (apps.Count > 0)
         {
             items.Add(new ResultHeader(Strings.StartApps));
-            var byId = _catalog.All.ToDictionary(i => i.App.Id, StringComparer.OrdinalIgnoreCase);
+            var byId = _catalog.Apps.ToDictionary(i => i.App.Id, StringComparer.OrdinalIgnoreCase);
             items.AddRange(apps.Select(a => byId[a.Id]));
         }
         if (files is { Count: > 0 })
@@ -288,9 +301,10 @@ public partial class StartMenuWindow : Window
             items.Add(new ResultHeader(Strings.StartFiles));
             items.AddRange(files);
         }
+        if (files is not null) items.Add(new ExplorerSearchItem(text.Trim()));
         ResultsList.ItemsSource = items;
         ResultsList.SelectedItem = FirstOpenable(ResultsList);
-        NothingFound.Visibility = items.Count == 0 && files is not null ? Visibility.Visible : Visibility.Collapsed;
+        NothingFound.Visibility = Visibility.Collapsed;
         ShowPage(ResultsPage);
     }
 
@@ -302,6 +316,7 @@ public partial class StartMenuWindow : Window
         if (text.Length == 0) return;
         Task.Run(() => FileSearch.Find(text, 8, cancel.Token), cancel.Token).ContinueWith(t =>
         {
+            if (t.Exception is { } error) Log.Write($"Start: file search failed: {error.InnerException?.Message ?? error.Message}");
             if (cancel.IsCancellationRequested || t.Status != TaskStatus.RanToCompletion || SearchBox.Text.Trim() != text) return;
             var files = t.Result.Select(f => new FileItem(f)).ToList();
             ShowAppResults(text, files);
@@ -336,6 +351,12 @@ public partial class StartMenuWindow : Window
     private void OpenItem(object item)
     {
         if (item is ResultHeader) return;
+        if (item is FolderItem folder)
+        {
+            _catalog.ToggleFolder(folder);
+            AllAppsList.SelectedItem = folder;
+            return;
+        }
         HideMenu(fromDeactivate: false);
         switch (item)
         {
@@ -345,6 +366,9 @@ public partial class StartMenuWindow : Window
                 break;
             case FileItem file:
                 Launch(file.File.Path);
+                break;
+            case ExplorerSearchItem search:
+                Launch(FileSearch.ExplorerSearchUri(search.Text));
                 break;
         }
     }
@@ -388,9 +412,12 @@ public partial class StartMenuWindow : Window
         if (item is AppItem app)
         {
             menu.Items.Add(MenuItem(Strings.StartOpen, () => OpenItem(app)));
+            // Like Windows: desktop programs can run as administrator and show their shortcut's location;
+            // Store apps can't. The Start menu shortcut is used when there is one, else the program file.
             var exe = app.App.TargetPath is { } t && t.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(t) ? t : null;
-            if (exe is not null)
-                menu.Items.Add(MenuItem(Strings.StartRunAsAdmin, () => { HideMenu(fromDeactivate: false); Launch(exe, "runas"); }));
+            var desktopTarget = app.App.IsStoreApp ? null : app.App.LinkPath is { } link && File.Exists(link) ? link : exe;
+            if (desktopTarget is not null)
+                menu.Items.Add(MenuItem(Strings.StartRunAsAdmin, () => { HideMenu(fromDeactivate: false); Launch(desktopTarget, "runas"); }));
             menu.Items.Add(new Separator());
             if (_catalog.IsPinned(app))
             {
@@ -408,10 +435,18 @@ public partial class StartMenuWindow : Window
                 ? MenuItem(Strings.Unpin, () => PinService.Unpin(onTaskbar))
                 : MenuItem(Strings.Pin, () => PinService.Pin(taskbarPin)));
 
-            if (exe is not null)
-                menu.Items.Add(MenuItem(Strings.StartOpenLocation, () => { HideMenu(fromDeactivate: false); Popups.ShowInFolder(exe); }));
+            if (desktopTarget is not null)
+                menu.Items.Add(MenuItem(Strings.StartOpenLocation, () => { HideMenu(fromDeactivate: false); Popups.ShowInFolder(desktopTarget); }));
             menu.Items.Add(new Separator());
             menu.Items.Add(MenuItem(Strings.StartUninstall, () => { HideMenu(fromDeactivate: false); Launch("ms-settings:appsfeatures"); }));
+        }
+        else if (item is FolderItem folder)
+        {
+            menu.Items.Add(MenuItem(folder.IsOpen ? Strings.StartCloseFolder : Strings.StartOpenFolder, () => _catalog.ToggleFolder(folder)));
+        }
+        else if (item is ExplorerSearchItem search)
+        {
+            menu.Items.Add(MenuItem(Strings.StartOpen, () => OpenItem(search)));
         }
         else if (item is FileItem file)
         {
