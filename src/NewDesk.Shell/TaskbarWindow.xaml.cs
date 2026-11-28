@@ -35,7 +35,7 @@ public partial class TaskbarWindow : AppBarWindow
     public Brush ActiveBrush { get; }
     public Brush FlashingBrush { get; } = Theme.Flashing;
 
-    public TaskbarWindow(ShellManager shell, NetworkStatus network, AppBarScreen screen, string? hotkey)
+    public TaskbarWindow(ShellManager shell, NetworkStatus network, SystemStatus status, AppBarScreen screen, string? hotkey)
         : base(shell.AppBarManager, shell.ExplorerHelper, shell.FullScreenHelper, screen, AppBarEdge.Bottom, AppBarMode.None, BarHeight)
     {
         RequiresScreenEdge = true;
@@ -58,10 +58,22 @@ public partial class TaskbarWindow : AppBarWindow
         }
         if (shell.NotificationArea is { IsFailed: false } tray)
         {
-            AppTrayList.ItemsSource = tray.UnpinnedIcons;
-            SystemTrayList.ItemsSource = SystemIconsWithoutNetwork(tray);
+            AppTrayList.ItemsSource = TrayIcons.BarIcons(tray);
+            IndicatorList.ItemsSource = TrayIcons.IndicatorIcons(tray);
         }
         NetworkIcon.DataContext = network;
+        VolumeIcon.DataContext = status;
+        BatteryGroup.DataContext = status;
+        UiSettings.Changed += UpdateBatteryMode;
+        UpdateBatteryMode();
+        _network = network;
+        _status = status;
+        network.PropertyChanged += OnStatusChanged;
+        status.PropertyChanged += OnStatusChanged;
+        UpdateQuickSettingsTooltip();
+        OverflowButton.ToolTip = Strings.TrayMore;
+        BuildQuickSettingsMenu();
+        NotificationCenter.Changed += UpdateUnread;
 
         BuildStartMenu(hotkey);
 
@@ -75,6 +87,10 @@ public partial class TaskbarWindow : AppBarWindow
 
     protected override void CustomClosing()
     {
+        NotificationCenter.Changed -= UpdateUnread;
+        UiSettings.Changed -= UpdateBatteryMode;
+        _network.PropertyChanged -= OnStatusChanged;
+        _status.PropertyChanged -= OnStatusChanged;
         _clockTimer.Stop();
         _grouper?.Dispose();
     }
@@ -106,8 +122,21 @@ public partial class TaskbarWindow : AppBarWindow
         _foregroundAtPress = Flyouts.Foreground();
         _flyoutWasOpen = Flyouts.IsShellFlyout(_foregroundAtPress);
         if (_flyoutWasOpen) Flyouts.CloseOpen();
+        // A press anywhere on the bar, empty space included, closes NewDesk's open panel. If it was on
+        // the panel's own button, the click that follows does not open it again (the button toggles).
+        _panelAtPress = App.Panels.OpenKind;
+        if (_panelAtPress != PanelKind.None) App.Panels.CloseAll();
         // A click anywhere else on the bar closes NewDesk's Start menu, as on Windows.
         if (!StartButton.IsAncestorOf((DependencyObject)e.OriginalSource) && App.IsStartMenuOpen) App.HideStartMenu();
+    }
+
+    private PanelKind _panelAtPress;
+
+    /// <summary>Opens a panel from its bar button, unless this same click just closed it.</summary>
+    private void TogglePanel(PanelKind kind, FrameworkElement anchor)
+    {
+        if (_flyoutWasOpen || _panelAtPress == kind) return;
+        App.Panels.Open(kind, Handle, anchor);
     }
 
     private static App App => (App)Application.Current;
@@ -330,15 +359,68 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void OnClockMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left && !_flyoutWasOpen) WindowsPanels.OpenCalendar();
+        if (e.ChangedButton == MouseButton.Left) TogglePanel(PanelKind.Calendar, ClockButton);
+        else if (e.ChangedButton == MouseButton.Right) Launch("ms-settings:dateandtime");
     }
 
-    // ---- Network icon ----
+    private void UpdateUnread() => UnreadDot.Visibility = NotificationCenter.HasUnread ? Visibility.Visible : Visibility.Collapsed;
 
-    private void OnNetworkMouseUp(object sender, MouseButtonEventArgs e)
+    // ---- Quick settings button and the hidden icons arrow ----
+
+    private void OnQuickSettingsMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left && !_flyoutWasOpen) WindowsPanels.OpenQuickSettings();
-        else if (e.ChangedButton == MouseButton.Right) Launch("ms-settings:network-status");
+        if (e.ChangedButton == MouseButton.Left) TogglePanel(PanelKind.QuickSettings, QuickSettingsButton);
+    }
+
+    private readonly NetworkStatus _network;
+    private readonly SystemStatus _status;
+
+    private void OnStatusChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => UpdateQuickSettingsTooltip();
+
+    /// <summary>Like Windows 11: one tooltip for the whole button, a line each for network, sound and battery.</summary>
+    private void UpdateQuickSettingsTooltip()
+    {
+        var lines = new List<string> { _network.Tooltip };
+        lines.Add(_status.VolumeTooltip);
+        if (_status.HasBattery) lines.Add(_status.BatteryTooltip);
+        QuickSettingsButton.ToolTip = string.Join(Environment.NewLine, lines);
+    }
+
+    private MenuItem? _percentItem;
+
+    /// <summary>Battery icon, or percentage instead of it (the user's choice in the button's right-click menu).</summary>
+    private void UpdateBatteryMode()
+    {
+        var percent = UiSettings.Current.BatteryPercent;
+        BatteryIcon.Visibility = percent ? Visibility.Collapsed : Visibility.Visible;
+        BatteryPercentView.Visibility = percent ? Visibility.Visible : Visibility.Collapsed;
+        if (_percentItem is not null) _percentItem.IsChecked = percent;
+    }
+
+    private void BuildQuickSettingsMenu()
+    {
+        _percentItem = new MenuItem { Header = Strings.BatteryShowPercent, IsCheckable = true, IsChecked = UiSettings.Current.BatteryPercent };
+        _percentItem.Click += (_, _) =>
+        {
+            UiSettings.Current.BatteryPercent = _percentItem.IsChecked;
+            UiSettings.Save();
+        };
+        QuickSettingsMenu.Items.Add(_percentItem);
+        QuickSettingsMenu.Items.Add(new Separator());
+        QuickSettingsMenu.Items.Add(MenuItem(Strings.QsNetworkSettings, () => Launch("ms-settings:network-status")));
+        QuickSettingsMenu.Items.Add(MenuItem(Strings.QsSoundSettings, () => Launch("ms-settings:sound")));
+        QuickSettingsMenu.Items.Add(MenuItem(Strings.QsBatterySettings, () => Launch("ms-settings:batterysaver")));
+        QuickSettingsMenu.Items.Add(MenuItem(Strings.QsBluetoothSettings, () => Launch("ms-settings:bluetooth")));
+    }
+
+    private void OnOverflowMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left) TogglePanel(PanelKind.TrayOverflow, OverflowButton);
+        else if (e.ChangedButton == MouseButton.Right && !_flyoutWasOpen)
+        {
+            App.Panels.Open(PanelKind.TrayOverflow, Handle, OverflowButton);
+            App.Panels.ShowTrayChoices();
+        }
     }
 
     private void OnHoverEnter(object sender, MouseEventArgs e)
@@ -351,105 +433,23 @@ public partial class TaskbarWindow : AppBarWindow
         if (sender is System.Windows.Controls.Border border) border.Background = Brushes.Transparent;
     }
 
-    /// <summary>
-    /// Windows' pinned icons (volume, battery...) in their order, minus Windows' network icon in case
-    /// a Windows build still sends one: NewDesk shows its own, and two would be confusing.
-    /// </summary>
-    private static System.ComponentModel.ICollectionView SystemIconsWithoutNetwork(NotificationArea tray)
-    {
-        var network = Guid.Parse(NotificationArea.NETWORK_GUID);
-        var view = new ListCollectionView(tray.TrayIcons)
-        {
-            Filter = o => o is NotifyIcon { IsPinned: true, IsHidden: false } icon && icon.GUID != network,
-        };
-        view.SortDescriptions.Add(new System.ComponentModel.SortDescription(nameof(NotifyIcon.PinOrder), System.ComponentModel.ListSortDirection.Ascending));
-        view.IsLiveFiltering = true;
-        view.LiveFilteringProperties.Add(nameof(NotifyIcon.IsHidden));
-        view.LiveFilteringProperties.Add(nameof(NotifyIcon.IsPinned));
-        view.IsLiveSorting = true;
-        view.LiveSortingProperties.Add(nameof(NotifyIcon.PinOrder));
-        return view;
-    }
+    // ---- Tray icons: forward mouse input to the app that owns the icon (shared with the pop-up) ----
 
-    // ---- Tray icons: forward mouse input to the app that owns the icon ----
+    private void OnTrayMouseDown(object sender, MouseButtonEventArgs e) => TrayIcons.MouseDown(sender, e);
 
-    /// <summary>What to open for known tray icons that cannot receive clicks.</summary>
-    private static readonly Dictionary<string, string> Fallbacks = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["SecurityHealthSystray.exe"] = "windowsdefender:",
-    };
-
-    private static NotifyIcon? IconOf(object sender) => (sender as FrameworkElement)?.DataContext as NotifyIcon;
-
-    private void OnTrayMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        if (IconOf(sender) is not { } icon) return;
-        if (SystemIconConverter.IsSystemIcon(icon) || icon.CallbackMessage == 0) { e.Handled = true; return; }
-        icon.Placement = PlacementOf((FrameworkElement)sender);
-        icon.IconMouseDown(e.ChangedButton, Input.CursorPositionParam(), Input.DoubleClickTime);
-        e.Handled = true;
-    }
-
-    private void OnTrayMouseUp(object sender, MouseButtonEventArgs e)
-    {
-        if (IconOf(sender) is not { } icon) return;
-        // Diagnostic for icons that ignore clicks: who owns the icon and how it wants to be talked to.
-        // Windows' own icons (volume, battery...) ignore clicks forwarded from another taskbar on
-        // recent Windows 11 builds, so NewDesk opens the matching Windows panels itself.
-        if (SystemIconConverter.IsSystemIcon(icon))
-        {
-            if (e.ChangedButton == MouseButton.Left && !_flyoutWasOpen) WindowsPanels.OpenQuickSettings();
-            else if (e.ChangedButton == MouseButton.Right) Launch(SystemIconConverter.SettingsPage(icon));
-            e.Handled = true;
-            return;
-        }
-        // Some icons (Windows Security among them) reach NewDesk without a callback message, so
-        // there is no way to send them a click. Open what they stand for instead, where known.
-        if (icon.CallbackMessage == 0)
-        {
-            if (Fallbacks.TryGetValue(System.IO.Path.GetFileName(icon.Path ?? ""), out var target))
-                Launch(target);
-            else
-                Log.Write($"Tray icon \"{icon.Title}\" ({icon.Path}) has no callback message; the click cannot be delivered.");
-            e.Handled = true;
-            return;
-        }
-        Log.Write($"Tray click {e.ChangedButton} on \"{icon.Title}\" path={icon.Path} hwnd=0x{icon.HWnd:X} uid={icon.UID} guid={icon.GUID} version={icon.Version} callback=0x{icon.CallbackMessage:X}");
-        icon.Placement = PlacementOf((FrameworkElement)sender);
-        icon.IconMouseUp(e.ChangedButton, Input.CursorPositionParam(), Input.DoubleClickTime);
-        e.Handled = true;
-    }
+    private void OnTrayMouseUp(object sender, MouseButtonEventArgs e) => TrayIcons.MouseUp(sender, e);
 
     private void OnTrayMouseEnter(object sender, MouseEventArgs e)
     {
         if (sender is System.Windows.Controls.Border border) border.Background = HoverBrush;
-        if (IconOf(sender) is { } icon)
-        {
-            icon.Placement = PlacementOf((FrameworkElement)sender);
-            icon.IconMouseEnter(Input.CursorPositionParam());
-        }
+        TrayIcons.MouseEnter(sender);
     }
 
     private void OnTrayMouseLeave(object sender, MouseEventArgs e)
     {
         if (sender is System.Windows.Controls.Border border) border.Background = Brushes.Transparent;
-        IconOf(sender)?.IconMouseLeave(Input.CursorPositionParam());
+        TrayIcons.MouseLeave(sender);
     }
 
-    private void OnTrayMouseMove(object sender, MouseEventArgs e) =>
-        IconOf(sender)?.IconMouseMove(Input.CursorPositionParam());
-
-    /// <summary>The icon's rectangle on screen, in physical pixels, so apps can place their menus next to it.</summary>
-    private static ManagedShell.Interop.NativeMethods.Rect PlacementOf(FrameworkElement element)
-    {
-        var topLeft = element.PointToScreen(new Point(0, 0));
-        var bottomRight = element.PointToScreen(new Point(element.ActualWidth, element.ActualHeight));
-        return new ManagedShell.Interop.NativeMethods.Rect
-        {
-            Left = (int)Math.Min(topLeft.X, bottomRight.X),
-            Top = (int)Math.Min(topLeft.Y, bottomRight.Y),
-            Right = (int)Math.Max(topLeft.X, bottomRight.X),
-            Bottom = (int)Math.Max(topLeft.Y, bottomRight.Y),
-        };
-    }
+    private void OnTrayMouseMove(object sender, MouseEventArgs e) => TrayIcons.MouseMove(sender);
 }

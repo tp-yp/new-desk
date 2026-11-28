@@ -1,0 +1,186 @@
+<local:PanelWindow x:Class="NewDesk.Shell.QuickSettingsPanel"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:NewDesk.Shell"
+        Title="NewDesk quick settings" Width="360">
+    <local:PanelWindow.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="PanelStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- A Wi-Fi network in the list. -->
+            <DataTemplate DataType="{x:Type local:WifiNetworkItem}">
+                <DockPanel Margin="2,4">
+                    <local:StatusIcon Kind="Wifi" Level="{Binding Arcs}" Width="18" Height="18" Margin="0,0,10,0"
+                                      Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Status}" FontSize="11"
+                                   Foreground="{Binding SubtleBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    </StackPanel>
+                </DockPanel>
+            </DataTemplate>
+
+            <!-- A program in the volume mixer. -->
+            <DataTemplate DataType="{x:Type local:MixerItem}">
+                <DockPanel Margin="0,4">
+                    <Image Source="{Binding Icon}" Width="20" Height="20" Margin="0,0,8,0" DockPanel.Dock="Left" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <Button DockPanel.Dock="Left" Style="{StaticResource FlatButton}" Width="32" Height="32" Padding="0"
+                            Click="OnMixerMuteClick" ToolTip="{x:Static local:Strings.QsMute}">
+                        <local:StatusIcon Kind="Volume" Level="{Binding Waves}" Muted="{Binding Muted}" Width="16" Height="16"
+                                          Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    </Button>
+                    <StackPanel Margin="6,0,0,0">
+                        <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                        <Slider Minimum="0" Maximum="100" Value="{Binding Level, Mode=TwoWay}" IsMoveToPointEnabled="True" />
+                    </StackPanel>
+                </DockPanel>
+            </DataTemplate>
+        </ResourceDictionary>
+    </local:PanelWindow.Resources>
+
+    <StackPanel>
+        <Grid>
+            <!-- ===== Main page ===== -->
+            <StackPanel x:Name="MainPage" Margin="16,16,16,8">
+                <UniformGrid Columns="3">
+                    <!-- Wi-Fi -->
+                    <StackPanel Margin="4,0">
+                        <Grid Height="48">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="1" />
+                                <ColumnDefinition Width="28" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="WifiToggle" Style="{StaticResource TileButton}" Click="OnWifiToggle">
+                                <TextBlock x:Name="WifiGlyph" Style="{StaticResource Glyph}" Text="&#xE701;" />
+                            </Button>
+                            <Button x:Name="WifiMore" Grid.Column="2" Style="{StaticResource TileButton}" Click="OnWifiMore">
+                                <TextBlock x:Name="WifiChevron" Style="{StaticResource Glyph}" FontSize="10" />
+                            </Button>
+                        </Grid>
+                        <TextBlock x:Name="WifiLabel" FontSize="12" Margin="0,6,0,0" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <!-- Bluetooth -->
+                    <StackPanel Margin="4,0">
+                        <Grid Height="48">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="1" />
+                                <ColumnDefinition Width="28" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="BluetoothToggle" Style="{StaticResource TileButton}" Click="OnBluetoothToggle">
+                                <TextBlock x:Name="BluetoothGlyph" Style="{StaticResource Glyph}" Text="&#xE702;" />
+                            </Button>
+                            <Button x:Name="BluetoothMore" Grid.Column="2" Style="{StaticResource TileButton}" Click="OnBluetoothMore">
+                                <TextBlock x:Name="BluetoothChevron" Style="{StaticResource Glyph}" FontSize="10" />
+                            </Button>
+                        </Grid>
+                        <TextBlock x:Name="BluetoothLabel" FontSize="12" Margin="0,6,0,0" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <!-- Energy saver (Windows decides it; the tile opens its settings) -->
+                    <StackPanel x:Name="SaverTile" Margin="4,0">
+                        <Button x:Name="SaverButton" Height="48" Style="{StaticResource TileButton}" Click="OnSaverClick">
+                            <local:StatusIcon x:Name="SaverIcon" Kind="Battery" Width="20" Height="20" Level="{Binding BatteryPercent}" Charging="{Binding Charging}" />
+                        </Button>
+                        <TextBlock x:Name="SaverLabel" FontSize="12" Margin="0,6,0,0" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </UniformGrid>
+
+                <!-- Brightness (only for screens that support it) -->
+                <DockPanel x:Name="BrightnessRow" Margin="0,20,0,0" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE706;" Width="32" />
+                    <Slider x:Name="BrightnessSlider" Minimum="0" Maximum="100" Margin="8,0,8,0" VerticalAlignment="Center"
+                            IsMoveToPointEnabled="True" ValueChanged="OnBrightnessChanged" />
+                </DockPanel>
+
+                <!-- Volume -->
+                <DockPanel Margin="0,12,0,4">
+                    <Button x:Name="MuteButton" DockPanel.Dock="Left" Style="{StaticResource FlatButton}" Width="32" Height="32" Padding="0" Click="OnMuteClick">
+                        <local:StatusIcon x:Name="VolumeIcon" Kind="Volume" Width="16" Height="16"
+                                          Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    </Button>
+                    <Button x:Name="SoundMore" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Width="32" Height="32" Padding="0" Click="OnSoundMore">
+                        <TextBlock x:Name="SoundChevron" Style="{StaticResource Glyph}" FontSize="10" />
+                    </Button>
+                    <TextBlock x:Name="VolumeText" DockPanel.Dock="Right" Width="32" FontSize="12" VerticalAlignment="Center" TextAlignment="Center" />
+                    <Slider x:Name="VolumeSlider" Minimum="0" Maximum="100" Margin="8,0,4,0" VerticalAlignment="Center"
+                            IsMoveToPointEnabled="True" SmallChange="2" LargeChange="10" ValueChanged="OnVolumeChanged" />
+                </DockPanel>
+            </StackPanel>
+
+            <!-- ===== Wi-Fi page ===== -->
+            <DockPanel x:Name="WifiPage" Margin="12" Visibility="Collapsed">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <Button Style="{StaticResource FlatButton}" Click="OnBackClick" Width="32" Height="32" Padding="0" ToolTip="{x:Static local:Strings.Back}">
+                        <TextBlock x:Name="WifiBackGlyph" Style="{StaticResource Glyph}" FontSize="12" />
+                    </Button>
+                    <TextBlock Style="{StaticResource Title}" Margin="8,0,0,0" Text="{x:Static local:Strings.QsWifi}" />
+                </DockPanel>
+                <TextBlock x:Name="WifiMessage" DockPanel.Dock="Top" Style="{StaticResource Subtle}" Margin="4,0,4,8" Visibility="Collapsed" />
+                <!-- What happens with the selected network: connect, disconnect, password. -->
+                <Border x:Name="WifiAction" DockPanel.Dock="Bottom" Style="{StaticResource Card}" Margin="0,8,0,0" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="WifiActionName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <StackPanel x:Name="WifiPasswordArea" Margin="0,8,0,0" Visibility="Collapsed">
+                            <TextBlock Style="{StaticResource Subtle}" Text="{x:Static local:Strings.WifiPassword}" />
+                            <PasswordBox x:Name="WifiPassword" Margin="0,4,0,0" KeyDown="OnPasswordKeyDown" />
+                        </StackPanel>
+                        <TextBlock x:Name="WifiActionStatus" Style="{StaticResource Subtle}" Margin="0,6,0,0" Visibility="Collapsed" />
+                        <Button x:Name="WifiActionButton" Margin="0,8,0,0" HorizontalAlignment="Right" MinWidth="96" Click="OnWifiAction" />
+                    </StackPanel>
+                </Border>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <Button x:Name="LocationSettings" Style="{StaticResource FlatButton}" HorizontalContentAlignment="Left" Click="OnLocationSettings"
+                            Content="{x:Static local:Strings.WifiLocationSettings}" Visibility="Collapsed" FontWeight="SemiBold" />
+                    <Button Style="{StaticResource FlatButton}" HorizontalContentAlignment="Left" Click="OnMoreWifi" Content="{x:Static local:Strings.QsMoreWifi}" />
+                    <Button x:Name="WindowsWifiList" Style="{StaticResource FlatButton}" HorizontalContentAlignment="Left" Click="OnWindowsWifiList"
+                            Content="{x:Static local:Strings.WifiOpenWindowsList}" />
+                </StackPanel>
+                <ListBox x:Name="WifiList" MaxHeight="320" MinHeight="60" BorderThickness="0" Background="Transparent"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnWifiSelected" />
+            </DockPanel>
+
+            <!-- ===== Sound page ===== -->
+            <DockPanel x:Name="SoundPage" Margin="12" Visibility="Collapsed">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <Button Style="{StaticResource FlatButton}" Click="OnBackClick" Width="32" Height="32" Padding="0" ToolTip="{x:Static local:Strings.Back}">
+                        <TextBlock x:Name="SoundBackGlyph" Style="{StaticResource Glyph}" FontSize="12" />
+                    </Button>
+                    <TextBlock Style="{StaticResource Title}" Margin="8,0,0,0" Text="{x:Static local:Strings.QsSoundPage}" />
+                </DockPanel>
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Subtle}" Margin="4,0" Text="{x:Static local:Strings.QsOutput}" />
+                <TextBlock x:Name="DeviceName" DockPanel.Dock="Top" Margin="4,2,4,10" TextTrimming="CharacterEllipsis" />
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Subtle}" Margin="4,0" Text="{x:Static local:Strings.QsApps}" />
+                <Button DockPanel.Dock="Bottom" Style="{StaticResource FlatButton}" HorizontalContentAlignment="Left" Margin="0,8,0,0"
+                        Click="OnSoundSettings" Content="{x:Static local:Strings.QsSoundMore}" />
+                <TextBlock x:Name="NoApps" DockPanel.Dock="Top" Style="{StaticResource Subtle}" Margin="4,6" Text="{x:Static local:Strings.QsNoApps}" />
+                <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" Margin="4,4,4,0">
+                    <ItemsControl x:Name="Mixer" />
+                </ScrollViewer>
+            </DockPanel>
+        </Grid>
+
+        <!-- Footer: battery and all settings, like Windows 11. -->
+        <Border Background="{Binding FooterBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}" BorderThickness="0,1,0,0">
+            <DockPanel Margin="12,6" Height="36">
+                <Button x:Name="SettingsButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Width="36" Height="36" Padding="0"
+                        Click="OnSettingsClick" ToolTip="{x:Static local:Strings.QsSettings}">
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE713;" />
+                </Button>
+                <Button x:Name="BatteryButton" DockPanel.Dock="Left" Style="{StaticResource FlatButton}" HorizontalAlignment="Left"
+                        Click="OnBatteryClick" ToolTip="{Binding BatteryTooltip}">
+                    <StackPanel Orientation="Horizontal">
+                        <local:StatusIcon Kind="Battery" Width="20" Height="20" Level="{Binding BatteryPercent}" Charging="{Binding Charging}" Accent="{Binding BatteryColor}"
+                                          Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                          Knockout="{Binding FooterBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <TextBlock Text="{Binding BatteryText}" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{Binding BatteryTextBrush}" />
+                    </StackPanel>
+                </Button>
+                <Border />
+            </DockPanel>
+        </Border>
+    </StackPanel>
+</local:PanelWindow>

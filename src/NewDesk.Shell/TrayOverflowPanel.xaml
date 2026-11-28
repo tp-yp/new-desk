@@ -1,0 +1,53 @@
+<local:PanelWindow x:Class="NewDesk.Shell.TrayOverflowPanel"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:NewDesk.Shell"
+        Title="NewDesk tray" Width="232">
+    <local:PanelWindow.Resources>
+        <ResourceDictionary Source="PanelStyles.xaml" />
+    </local:PanelWindow.Resources>
+
+    <Grid>
+        <!-- The hidden icons, five per row, like Windows 11. -->
+        <StackPanel x:Name="IconsPage" Margin="8">
+            <ItemsControl x:Name="Icons">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel ItemWidth="40" ItemHeight="40" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="Transparent" CornerRadius="4" ToolTip="{Binding Title}"
+                                MouseDown="OnIconMouseDown" MouseUp="OnIconMouseUp"
+                                MouseEnter="OnIconMouseEnter" MouseLeave="OnIconMouseLeave" MouseMove="OnIconMouseMove">
+                            <Image Source="{Binding Icon}" Width="16" Height="16" RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock x:Name="EmptyText" Style="{StaticResource Subtle}" Margin="8,6" />
+            <Border Height="1" Margin="0,6" Background="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+            <Button x:Name="CustomizeButton" Style="{StaticResource FlatButton}" HorizontalContentAlignment="Stretch" Click="OnCustomizeClick">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE713;" FontSize="14" />
+                    <TextBlock x:Name="CustomizeLabel" Margin="10,0,0,0" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+
+        <!-- Choosing which icons stay on the bar: one check box per icon. -->
+        <DockPanel x:Name="CustomizePage" Margin="8" Visibility="Collapsed">
+            <DockPanel DockPanel.Dock="Top">
+                <Button x:Name="BackButton" Style="{StaticResource FlatButton}" Click="OnBackClick" Width="32" Height="32" Padding="0">
+                    <TextBlock x:Name="BackGlyph" Style="{StaticResource Glyph}" FontSize="12" />
+                </Button>
+                <TextBlock x:Name="CustomizeTitle" Style="{StaticResource Title}" Margin="8,0,0,0" />
+            </DockPanel>
+            <TextBlock x:Name="CustomizeHint" DockPanel.Dock="Top" Style="{StaticResource Subtle}" Margin="4,8,4,8" />
+            <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ChoiceList" />
+            </ScrollViewer>
+        </DockPanel>
+    </Grid>
+</local:PanelWindow>

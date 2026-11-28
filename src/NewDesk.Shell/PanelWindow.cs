@@ -1,0 +1,194 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using NewDesk.Platform;
+
+namespace NewDesk.Shell;
+
+public enum PanelKind
+{
+    None,
+    TrayOverflow,
+    QuickSettings,
+    Calendar,
+}
+
+/// <summary>
+/// Base for NewDesk's pop-up panels above the bar (hidden tray icons, quick settings, clock and
+/// calendar). Like Windows' own pop-ups they take focus when they open and close as soon as anything
+/// else gets it: a click on the desktop, on a window, or Escape. Clicks on the NewDesk bar don't move
+/// focus (the bar never takes it), so the bar closes open panels itself.
+/// </summary>
+public class PanelWindow : Window
+{
+    private const double Gap = 12;
+    private nint _handle;
+    private DateTime _hiddenAt;
+    private int _bottomPx, _anchorXPx;
+    private bool _alignRight, _centered;
+
+    public Brush TextBrush { get; }
+    public Brush SubtleBrush { get; }
+    public Brush HoverBrush { get; }
+    public Brush BorderLineBrush { get; }
+    public Brush FooterBrush { get; }
+    public Brush CardBrush { get; }
+    public Brush PanelBrush { get; }
+    public bool IsRightToLeft { get; }
+
+    public PanelWindow()
+    {
+        var light = Theme.IsLight();
+        TextBrush = Theme.Text(light);
+        SubtleBrush = Theme.SubtleText(light);
+        HoverBrush = Theme.Hover(light);
+        BorderLineBrush = Theme.MenuBorder(light);
+        FooterBrush = Theme.MenuFooter(light);
+        CardBrush = Theme.Card(light);
+        PanelBrush = Theme.MenuBackground(light);
+
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        Topmost = true;
+        ShowActivated = true;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        SizeToContent = SizeToContent.Height;
+        Background = PanelBrush;
+        Foreground = TextBrush;
+        BorderBrush = BorderLineBrush;
+        BorderThickness = new Thickness(1);
+        IsRightToLeft = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft;
+        FlowDirection = IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+
+        Deactivated += (_, _) => HidePanel(fromDeactivate: true);
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && !OnEscape())
+            {
+                e.Handled = true;
+                HidePanel(fromDeactivate: false);
+            }
+        };
+        // Re-anchor after WPF has finished resizing the window (the native size can lag behind the event).
+        SizeChanged += (_, _) =>
+        {
+            KeepAnchored();
+            Dispatcher.BeginInvoke(KeepAnchored, System.Windows.Threading.DispatcherPriority.Loaded);
+        };
+    }
+
+    /// <summary>The panel is reused; it only really closes when NewDesk exits.</summary>
+    public bool AllowClose { get; set; }
+
+    public PanelKind Kind { get; protected init; }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!AllowClose)
+        {
+            e.Cancel = true;
+            HidePanel(fromDeactivate: false);
+        }
+        base.OnClosing(e);
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        _handle = new WindowInteropHelper(this).Handle;
+        Popups.RoundCorners(_handle);
+    }
+
+    /// <summary>True for a moment after the panel closed because it lost focus (see the Start menu).</summary>
+    public bool JustClosed => (DateTime.UtcNow - _hiddenAt).TotalMilliseconds < 300;
+
+    /// <summary>Escape inside the panel: return true when the panel handled it (e.g. went back a page).</summary>
+    protected virtual bool OnEscape() => false;
+
+    /// <summary>Called right before the panel shows, to refresh what it displays.</summary>
+    protected virtual void OnOpening() { }
+
+    /// <summary>Called after the panel hid.</summary>
+    protected virtual void OnHidden() { }
+
+    /// <summary>
+    /// Opens the panel above the bar. Centred on the anchor when <paramref name="centered"/>, else
+    /// against the screen edge on the anchor's side (where Windows puts quick settings and the calendar).
+    /// </summary>
+    public void Open(nint barHandle, FrameworkElement anchor, bool centered)
+    {
+        OnOpening();
+        _handle = new WindowInteropHelper(this).EnsureHandle();
+        var bar = Popups.WindowRect(barHandle);
+        var work = Popups.WorkAreaOf(barHandle);
+        if (bar.Width > 0 && work.Width > 0)
+        {
+            var scale = HwndSource.FromHwnd(barHandle)?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+            var gap = (int)(Gap * scale);
+            var a1 = anchor.PointToScreen(new Point(0, 0));
+            var a2 = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
+            var anchorCenter = (int)((a1.X + a2.X) / 2);
+            _bottomPx = Math.Min(bar.Top, work.Bottom) - gap;
+            _centered = centered;
+            _alignRight = anchorCenter > (bar.Left + bar.Right) / 2;
+            _anchorXPx = centered ? anchorCenter : _alignRight ? work.Right - gap : work.Left + gap;
+
+            if (Content is FrameworkElement content)
+            {
+                content.Measure(new Size(Width, double.PositiveInfinity));
+                var height = (int)((content.DesiredSize.Height + 2) * scale);
+                var width = (int)(Width * scale);
+                Place(width, height, work);
+            }
+        }
+        Show();
+        Activate();
+        if (!Popups.BringToFront(_handle)) Log.Write($"{Kind}: Windows did not let the panel come to the front.");
+        OnOpened();
+    }
+
+    /// <summary>Called once the panel is visible and active (to set keyboard focus).</summary>
+    protected virtual void OnOpened() { }
+
+    private void Place(int width, int height, Popups.PixelRect work)
+    {
+        var x = _centered ? _anchorXPx - width / 2 : _alignRight ? _anchorXPx - width : _anchorXPx;
+        if (work.Width > 0) x = Math.Clamp(x, work.Left + 4, Math.Max(work.Left + 4, work.Right - 4 - width));
+        var top = Math.Max(work.Top + 4, _bottomPx - height);
+        var now = Popups.WindowRect(_handle);
+        if (now.Left == x && now.Top == top && now.Width == width && now.Height == height) return;
+        Popups.Place(_handle, x, top, width, height);
+    }
+
+    /// <summary>When the content grows or shrinks (another page), the panel stays sitting on the bar.</summary>
+    private void KeepAnchored()
+    {
+        if (_handle == 0 || _bottomPx == 0 || !IsVisible) return;
+        // The size WPF wants, in pixels, rather than the window's current native size.
+        var scale = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        var width = (int)Math.Round(ActualWidth * scale);
+        var height = (int)Math.Round(ActualHeight * scale);
+        if (width <= 0 || height <= 0) return;
+        Place(width, height, Popups.WorkAreaOf(_handle));
+    }
+
+    public void HidePanel(bool fromDeactivate)
+    {
+        if (!IsVisible) return;
+        if (fromDeactivate) _hiddenAt = DateTime.UtcNow;
+        Hide();
+        OnHidden();
+    }
+
+    /// <summary>Opens a settings page or program and closes the panel, as Windows does.</summary>
+    protected void OpenAndClose(string target)
+    {
+        Popups.AllowAnyForeground();
+        Shell.Open(target);
+        HidePanel(fromDeactivate: false);
+    }
+}

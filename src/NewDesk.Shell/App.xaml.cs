@@ -20,6 +20,8 @@ public partial class App : Application
     private EmergencyHotkey? _hotkey;
     private ShellManager? _shellManager;
     private NetworkStatus? _network;
+    private SystemStatus? _status;
+    private Panels? _panels;
     private DispatcherTimer? _keepHidden;
     private readonly List<TaskbarWindow> _taskbars = [];
     private AppCatalog? _apps;
@@ -90,6 +92,9 @@ public partial class App : Application
             Log.Write("Tray service failed to start; tray icons stay in Explorer.");
 
         _network = new NetworkStatus(Dispatcher);
+        _status = new SystemStatus(Dispatcher);
+        NotificationCenter.Attach(_shellManager.NotificationArea is { IsFailed: false } tray ? tray : null, Dispatcher);
+        _panels = new Panels(_shellManager.NotificationArea is { IsFailed: false } t ? t : null, _status, _network);
 
         var screens = AppBarScreen.FromAllScreens();
         var used = new HashSet<string>();
@@ -139,9 +144,12 @@ public partial class App : Application
 
     public bool IsStartMenuOpen => _startMenu?.IsVisible == true;
 
+    /// <summary>The pop-up panels (hidden icons, quick settings, calendar).</summary>
+    internal Panels Panels => _panels!;
+
     private void OpenTaskbar(AppBarScreen screen)
     {
-        var bar = new TaskbarWindow(_shellManager!, _network!, screen, _hotkey?.Description);
+        var bar = new TaskbarWindow(_shellManager!, _network!, _status!, screen, _hotkey?.Description);
         bar.Show();
         _taskbars.Add(bar);
         Log.Write($"Taskbar opened on {screen.DeviceName}{(screen.Primary ? " (primary)" : "")}.");
@@ -165,6 +173,9 @@ public partial class App : Application
             }
             _startMenu = null;
         }
+        _panels?.Close();
+        _panels = null;
+        NotificationCenter.Detach();
         foreach (var bar in _taskbars)
         {
             try
@@ -190,6 +201,8 @@ public partial class App : Application
         _shellManager = null;
         _network?.Dispose();
         _network = null;
+        _status?.Dispose();
+        _status = null;
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -218,11 +231,17 @@ public partial class App : Application
             config.EnableTrayService = false;
             using var shell = new ShellManager(config);
             using var network = new NetworkStatus(Dispatcher.CurrentDispatcher);
-            var bar = new TaskbarWindow(shell, network, AppBarScreen.FromPrimaryScreen(), "self-check");
+            using var status = new SystemStatus(Dispatcher.CurrentDispatcher);
+            var bar = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "self-check");
             bar.AllowClose = true;
             bar.Close();
             var start = new StartMenuWindow(new AppCatalog(Dispatcher.CurrentDispatcher)) { AllowClose = true };
             start.Close();
+            // Build every panel (all their XAML) and read what they show, without showing them.
+            new Panels(null, status, network).Close();
+            var toasts = WindowsNotifications.Read();
+            Log.Write($"Self-check: Windows notification store {(WindowsNotifications.Exists ? (toasts is null ? "UNREADABLE" : $"read, {toasts.Count} toast(s)") : "absent")}.");
+            Log.Write($"Self-check: sound={status.HasSound} ({status.Volume}%), battery={status.HasBattery} ({status.BatteryPercent}%), network={network.IconKind}, tray layout keys from Windows: {TraySettings.WindowsPromoted().Count}, Hebrew date: {NewDesk.Core.HebrewDate.Format(DateTime.Today) ?? "-"}.");
             var links = CheckShortcutReading();
             var apps = AppCatalog.CountNow();
             var startLinks = AppsFolder.StartLinks();
