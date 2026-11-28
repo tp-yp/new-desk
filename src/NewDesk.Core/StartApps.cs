@@ -157,7 +157,19 @@ public static class AppSearch
     }
 }
 
-/// <summary>The programs pinned to NewDesk's Start menu: a list of Apps-folder IDs in NewDesk's own file.</summary>
+/// <summary>One place in the pinned area: a program, or a folder of programs the user made.</summary>
+public sealed record StartPin(string? AppId, string? FolderName = null, List<string>? Apps = null)
+{
+    public bool IsFolder => Apps is not null;
+    public static StartPin App(string id) => new(id);
+    public static StartPin Folder(string name, IEnumerable<string> apps) => new(null, name, apps.ToList());
+    public bool Holds(string id) => IsFolder ? Apps!.Contains(id, StringComparer.OrdinalIgnoreCase) : string.Equals(AppId, id, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// The programs pinned to NewDesk's Start menu, in NewDesk's own file. Each entry is a program's
+/// Apps-folder ID, or a folder: {"name": "...", "apps": [IDs]}. Every change returns a new list.
+/// </summary>
 public static class StartPinList
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -178,37 +190,130 @@ public static class StartPinList
     ];
 
     /// <summary>The default pins that exist among the installed apps. Files (the file manager) goes first when installed.</summary>
-    public static List<string> DefaultsFor(IReadOnlyList<StartApp> installed)
+    public static List<StartPin> DefaultsFor(IReadOnlyList<StartApp> installed)
     {
-        var result = new List<string>();
+        var result = new List<StartPin>();
         if (installed.FirstOrDefault(a => a.IsStoreApp && string.Equals(a.Name, "Files", StringComparison.OrdinalIgnoreCase)) is { } files)
-            result.Add(files.Id);
+            result.Add(StartPin.App(files.Id));
         foreach (var id in Defaults)
             if (installed.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) is { } app)
-                result.Add(app.Id);
+                result.Add(StartPin.App(app.Id));
         return result;
     }
 
-    /// <summary>The saved IDs, or null if there is no file yet.</summary>
-    public static List<string>? Load(string file)
+    /// <summary>The saved pins, or null if there is no file yet.</summary>
+    public static List<StartPin>? Load(string file)
     {
         if (!File.Exists(file)) return null;
         try
         {
-            return JsonSerializer.Deserialize<List<string>>(File.ReadAllText(file), Json) ?? [];
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            var pins = new List<StartPin>();
+            foreach (var entry in doc.RootElement.EnumerateArray())
+            {
+                if (entry.ValueKind == JsonValueKind.String) pins.Add(StartPin.App(entry.GetString()!));
+                else if (entry.ValueKind == JsonValueKind.Object)
+                {
+                    var name = entry.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString()! : "";
+                    var apps = entry.TryGetProperty("apps", out var a) && a.ValueKind == JsonValueKind.Array
+                        ? a.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList()
+                        : [];
+                    if (apps.Count > 0) pins.Add(StartPin.Folder(name, apps));
+                }
+            }
+            return pins;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             File.Copy(file, file + ".bad", overwrite: true);
             return [];
         }
     }
 
-    public static void Save(string file, IEnumerable<string> ids)
+    public static void Save(string file, IEnumerable<StartPin> pins)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var json = pins.Select(p => p.IsFolder ? (object)new Dictionary<string, object> { ["name"] = p.FolderName ?? "", ["apps"] = p.Apps! } : p.AppId!).ToList();
         var temp = file + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(ids.ToList(), Json));
+        File.WriteAllText(temp, JsonSerializer.Serialize(json, Json));
         File.Move(temp, file, overwrite: true);
+    }
+
+    public static bool IsPinned(IEnumerable<StartPin> pins, string id) => pins.Any(p => p.Holds(id));
+
+    public static List<StartPin> Pin(List<StartPin> pins, string id) => IsPinned(pins, id) ? pins : [.. pins, StartPin.App(id)];
+
+    /// <summary>Takes the program out wherever it is; a folder left with one program or none turns back into that program.</summary>
+    public static List<StartPin> Unpin(List<StartPin> pins, string id)
+    {
+        var result = new List<StartPin>();
+        foreach (var pin in pins)
+        {
+            if (!pin.IsFolder) { if (!pin.Holds(id)) result.Add(pin); continue; }
+            var rest = pin.Apps!.Where(a => !string.Equals(a, id, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (rest.Count == pin.Apps!.Count) result.Add(pin);
+            else if (rest.Count == 1) result.Add(StartPin.App(rest[0]));
+            else if (rest.Count > 1) result.Add(pin with { Apps = rest });
+        }
+        return result;
+    }
+
+    /// <summary>Moves an entry (a program or a whole folder) to the first place.</summary>
+    public static List<StartPin> MoveToFront(List<StartPin> pins, StartPin entry) => [entry, .. pins.Where(p => p != entry)];
+
+    /// <summary>
+    /// Puts <paramref name="dragged"/> together with <paramref name="target"/>: dropped on a program, the two
+    /// become a new folder where the target was; dropped on a folder, it joins that folder.
+    /// </summary>
+    public static List<StartPin> Group(List<StartPin> pins, string dragged, StartPin target, string newFolderName)
+    {
+        if (target.Holds(dragged)) return pins;
+        var result = Unpin(pins, dragged); // the target itself is untouched, since it doesn't hold the program
+        var at = result.IndexOf(target);
+        if (at < 0) return pins;
+        result[at] = target.IsFolder
+            ? target with { Apps = [.. target.Apps!, dragged] }
+            : StartPin.Folder(newFolderName, [target.AppId!, dragged]);
+        return result;
+    }
+
+    /// <summary>Adds a program to a new folder of its own name at the program's place (it can be filled by dragging later).</summary>
+    public static List<StartPin> NewFolder(List<StartPin> pins, string id, string name)
+    {
+        var at = pins.FindIndex(p => !p.IsFolder && p.Holds(id));
+        var folder = StartPin.Folder(name, [id]);
+        if (at >= 0) { var r = pins.ToList(); r[at] = folder; return r; }
+        return [.. Unpin(pins, id), folder];
+    }
+
+    /// <summary>Takes a program out of its folder and puts it right after the folder.</summary>
+    public static List<StartPin> TakeOut(List<StartPin> pins, string id)
+    {
+        var at = pins.FindIndex(p => p.IsFolder && p.Holds(id));
+        if (at < 0) return pins;
+        var folder = pins[at];
+        var rest = folder.Apps!.Where(a => !string.Equals(a, id, StringComparison.OrdinalIgnoreCase)).ToList();
+        var result = pins.ToList();
+        result.RemoveAt(at);
+        var insert = new List<StartPin>();
+        if (rest.Count == 1) insert.Add(StartPin.App(rest[0]));
+        else if (rest.Count > 1) insert.Add(folder with { Apps = rest });
+        insert.Add(StartPin.App(id));
+        result.InsertRange(at, insert);
+        return result;
+    }
+
+    public static List<StartPin> Rename(List<StartPin> pins, StartPin folder, string name) =>
+        pins.Select(p => p == folder ? p with { FolderName = name } : p).ToList();
+
+    /// <summary>Removes the folder, leaving its programs pinned in its place.</summary>
+    public static List<StartPin> Ungroup(List<StartPin> pins, StartPin folder)
+    {
+        var at = pins.IndexOf(folder);
+        if (at < 0 || !folder.IsFolder) return pins;
+        var result = pins.ToList();
+        result.RemoveAt(at);
+        result.InsertRange(at, folder.Apps!.Select(StartPin.App));
+        return result;
     }
 }

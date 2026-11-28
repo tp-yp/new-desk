@@ -68,7 +68,7 @@ public class StartAppTests
     public void Default_pins_are_the_installed_ones_with_files_first()
     {
         var installed = new[] { App("Calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"), App("Edge", "MSEdge"), App("Files", "Files_abc!App") };
-        Assert.Equal(["Files_abc!App", "MSEdge", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"], StartPinList.DefaultsFor(installed));
+        Assert.Equal(["Files_abc!App", "MSEdge", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"], StartPinList.DefaultsFor(installed).Select(p => p.AppId));
     }
 
     [Fact]
@@ -76,8 +76,14 @@ public class StartAppTests
     {
         var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
         Assert.Null(StartPinList.Load(file));
-        StartPinList.Save(file, ["a", "b"]);
-        Assert.Equal(["a", "b"], StartPinList.Load(file));
+        // The first format was a plain list of IDs; it must still load.
+        File.WriteAllText(file, "[\"a\", \"b\"]");
+        Assert.Equal(["a", "b"], StartPinList.Load(file)!.Select(p => p.AppId));
+        StartPinList.Save(file, [StartPin.App("a"), StartPin.Folder("כלים", ["b", "c"])]);
+        var loaded = StartPinList.Load(file)!;
+        Assert.Equal("a", loaded[0].AppId);
+        Assert.Equal("כלים", loaded[1].FolderName);
+        Assert.Equal(["b", "c"], loaded[1].Apps);
         File.WriteAllText(file, "{broken");
         Assert.Empty(StartPinList.Load(file)!);
         File.Delete(file);
@@ -127,5 +133,46 @@ public class StartLayoutTests
         StartApp[] apps = [new("a", "Help", @"C:\B\help.exe", null)];
         StartLink[] links = [Link("Help", "A", @"C:\A\help.exe"), Link("Help", "B", @"C:\B\help.exe")];
         Assert.Equal("B (shown)", StartLayout.Assign(apps, links).Single().Folder);
+    }
+}
+
+public class StartPinTests
+{
+    private static List<StartPin> Pins(params StartPin[] pins) => [.. pins];
+    private static string Show(List<StartPin> pins) =>
+        string.Join(" ", pins.Select(p => p.IsFolder ? $"{p.FolderName}[{string.Join(",", p.Apps!)}]" : p.AppId));
+
+    [Fact]
+    public void Dropping_on_a_program_makes_a_folder_in_its_place()
+    {
+        var pins = Pins(StartPin.App("a"), StartPin.App("b"), StartPin.App("c"));
+        Assert.Equal("a F[c,b]", Show(StartPinList.Group(pins, "b", pins[2], "F")));
+        Assert.Equal("F[a,c] b", Show(StartPinList.Group(pins, "c", pins[0], "F")));
+    }
+
+    [Fact]
+    public void Dropping_on_a_folder_adds_to_it_and_a_folder_left_with_one_program_dissolves()
+    {
+        var folder = StartPin.Folder("F", ["x", "y"]);
+        var pins = Pins(StartPin.App("a"), folder, StartPin.Folder("G", ["p", "q"]));
+        Assert.Equal("F[x,y,a] G[p,q]", Show(StartPinList.Group(pins, "a", folder, "new")));
+        Assert.Equal("a F[x,y,p] q", Show(StartPinList.Group(pins, "p", folder, "new")));
+        Assert.Same(pins, StartPinList.Group(pins, "x", folder, "new"));
+    }
+
+    [Fact]
+    public void Take_out_unpin_rename_ungroup_and_move()
+    {
+        var folder = StartPin.Folder("F", ["x", "y", "z"]);
+        var pins = Pins(StartPin.App("a"), folder);
+        Assert.Equal("a F[x,z] y", Show(StartPinList.TakeOut(pins, "y")));
+        Assert.Equal("a F[x,y]", Show(StartPinList.Unpin(pins, "z")));
+        Assert.Equal("a", Show(StartPinList.Unpin(StartPinList.Unpin(StartPinList.Unpin(pins, "z"), "y"), "x")));
+        Assert.Equal("a G[x,y,z]", Show(StartPinList.Rename(pins, folder, "G")));
+        Assert.Equal("a x y z", Show(StartPinList.Ungroup(pins, folder)));
+        Assert.Equal("F[x,y,z] a", Show(StartPinList.MoveToFront(pins, folder)));
+        Assert.True(StartPinList.IsPinned(pins, "Y"));
+        Assert.Equal("a F[x,y,z] b", Show(StartPinList.Pin(StartPinList.Pin(pins, "b"), "x")));
+        Assert.Equal("N[a] F[x,y,z]", Show(StartPinList.NewFolder(pins, "a", "N")));
     }
 }

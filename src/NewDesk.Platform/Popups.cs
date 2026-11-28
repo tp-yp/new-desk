@@ -62,6 +62,9 @@ public static partial class Popups
         return Native.GetForegroundWindow() == hwnd;
     }
 
+    /// <summary>Lets whatever NewDesk starts next come to the front (NewDesk is in front when it calls this).</summary>
+    public static void AllowAnyForeground() => AllowSetForegroundWindow(-1 /* ASFW_ANY */);
+
     /// <summary>The user's full name if Windows knows one (Microsoft or domain account), else the account name.</summary>
     public static string UserDisplayName()
     {
@@ -118,6 +121,10 @@ public static partial class Popups
 
     [LibraryImport("kernel32.dll")]
     private static partial uint GetCurrentThreadId();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AllowSetForegroundWindow(int processId);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

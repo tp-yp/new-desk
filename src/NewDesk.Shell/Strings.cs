@@ -31,6 +31,13 @@ internal static class Strings
     public const string StartNothingFound = "לא נמצאו תוצאות";
     public const string StartOpen = "פתח";
     public const string StartRecent = "אחרונים";
+    public const string StartNewFolder = "תיקייה";
+    public const string StartAddToFolder = "הוסף לתיקייה";
+    public const string StartNewFolderItem = "תיקייה חדשה";
+    public const string StartTakeOutOfFolder = "הוצא מהתיקייה";
+    public const string StartRenameFolder = "שנה שם";
+    public const string StartUngroup = "פרק את התיקייה";
+    public const string StartDragHint = "אפשר לגרור אפליקציה על אחרת כדי ליצור תיקייה.";
     public const string StartSearchExplorer = "חפש \"{0}\" בסייר הקבצים";
     public const string StartOpenFolder = "פתח תיקייה";
     public const string StartCloseFolder = "סגור תיקייה";

@@ -17,6 +17,9 @@ Start menu; right-click the Start button for Windows' Start menu, Task Manager, 
 
 - **Pinned** programs at the top (NewDesk's own list, `%LOCALAPPDATA%\NewDesk\start-pins.json`; the first
   time it holds a few common Windows apps that are installed, with Files first if it is installed).
+- **Your own folders** among the pins, like Windows 11: drag a pinned program onto another to make a folder,
+  or onto a folder to add it; or right-click > "Add to folder". Click a folder to open it and rename it;
+  right-click it to rename, move it first, or take it apart.
 - **Recent**: the files opened last, from Windows' Recent folder (read-only).
 - **All apps**: everything in Windows' Apps folder (`shell:AppsFolder`), the same list Windows' Start shows,
   grouped by first letter, with the Start menu's folders (from the Programs folders' shortcuts) that open in

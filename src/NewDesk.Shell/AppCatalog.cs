@@ -62,6 +62,15 @@ public sealed class FolderItem(string name) : IconItem
     public string Chevron => IsOpen ? "\uE70E" : "\uE70D";
 }
 
+/// <summary>A folder the user made in the pinned area, shown as a tile with its first programs' icons.</summary>
+public sealed class PinFolderItem(StartPin pin, List<AppItem> apps)
+{
+    public StartPin Pin { get; } = pin;
+    public string Name => string.IsNullOrWhiteSpace(Pin.FolderName) ? Strings.StartNewFolder : Pin.FolderName;
+    public List<AppItem> Apps { get; } = apps;
+    public IEnumerable<AppItem> Preview => Apps.Take(4);
+}
+
 public sealed class FileItem(FoundFile file) : IconItem
 {
     public FoundFile File { get; } = file;
@@ -81,7 +90,7 @@ internal sealed class AppCatalog
     private readonly Dispatcher _ui;
     private readonly Dictionary<string, AppItem> _byId = new(StringComparer.OrdinalIgnoreCase);
     private readonly BlockingCollection<Action> _work = [];
-    private List<string>? _pinIds;
+    private List<StartPin>? _pins;
     private int _refreshing;
 
     private List<AppItem> _apps = [];
@@ -92,7 +101,8 @@ internal sealed class AppCatalog
 
     /// <summary>The rows of "All apps": programs and folders by name, with an open folder's programs under it.</summary>
     public ObservableCollection<object> All { get; } = [];
-    public ObservableCollection<AppItem> Pinned { get; } = [];
+    /// <summary>The pinned area: programs (<see cref="AppItem"/>) and the user's folders (<see cref="PinFolderItem"/>).</summary>
+    public ObservableCollection<object> Pinned { get; } = [];
     public ObservableCollection<FileItem> Recent { get; } = [];
     public bool IsLoaded { get; private set; }
     public event Action? Loaded;
@@ -154,21 +164,21 @@ internal sealed class AppCatalog
             RebuildAll();
         }
 
-        if (_pinIds is null)
+        if (_pins is null)
         {
             try
             {
-                _pinIds = StartPinList.Load(PinFile);
-                if (_pinIds is null)
+                _pins = StartPinList.Load(PinFile);
+                if (_pins is null)
                 {
-                    _pinIds = StartPinList.DefaultsFor(apps);
-                    StartPinList.Save(PinFile, _pinIds);
+                    _pins = StartPinList.DefaultsFor(apps);
+                    StartPinList.Save(PinFile, _pins);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Log.Write($"Start: could not read or save pins: {ex.Message}");
-                _pinIds ??= [];
+                _pins ??= [];
             }
         }
         RebuildPinned();
@@ -179,8 +189,17 @@ internal sealed class AppCatalog
     private void RebuildPinned()
     {
         Pinned.Clear();
-        foreach (var id in _pinIds ?? [])
-            if (_byId.TryGetValue(id, out var item) && _apps.Contains(item)) Pinned.Add(item);
+        foreach (var pin in _pins ?? [])
+        {
+            if (!pin.IsFolder)
+            {
+                if (Installed(pin.AppId!) is { } item) Pinned.Add(item);
+                continue;
+            }
+            var apps = pin.Apps!.Select(Installed).OfType<AppItem>().ToList();
+            if (apps.Count > 0) Pinned.Add(new PinFolderItem(pin, apps));
+        }
+        PinnedChanged?.Invoke();
     }
 
     private void BuildFolders()
@@ -216,10 +235,25 @@ internal sealed class AppCatalog
         }
     }
 
+    /// <summary>Opens or closes a folder in place: only its programs' rows are added or removed.</summary>
     public void ToggleFolder(FolderItem folder)
     {
+        var at = All.IndexOf(folder);
+        if (at < 0) return;
         folder.IsOpen = !folder.IsOpen;
-        RebuildAll();
+        if (folder.IsOpen)
+        {
+            foreach (var child in folder.Apps)
+            {
+                child.Group = folder.Group;
+                child.Indent = new Thickness(24, 0, 0, 0);
+                All.Insert(++at, child);
+            }
+        }
+        else
+        {
+            foreach (var child in folder.Apps) All.Remove(child);
+        }
     }
 
     private void ApplyRecent(List<string> files)
@@ -234,24 +268,67 @@ internal sealed class AppCatalog
         }
     }
 
-    public bool IsPinned(AppItem item) => _pinIds?.Contains(item.App.Id, StringComparer.OrdinalIgnoreCase) == true;
+    private AppItem? Installed(string id) => _byId.TryGetValue(id, out var item) && _apps.Contains(item) ? item : null;
 
-    public void Pin(AppItem item)
+    public event Action? PinnedChanged;
+
+    public bool IsPinned(AppItem item) => _pins is not null && StartPinList.IsPinned(_pins, item.App.Id);
+
+    /// <summary>The user's folder the program is in, if any.</summary>
+    public PinFolderItem? FolderOf(AppItem item) => Pinned.OfType<PinFolderItem>().FirstOrDefault(f => f.Apps.Contains(item));
+
+    public IEnumerable<PinFolderItem> PinFolders => Pinned.OfType<PinFolderItem>();
+
+    public void Pin(AppItem item) { if (_pins is not null) SavePins(StartPinList.Pin(_pins, item.App.Id)); }
+
+    public void Unpin(AppItem item) { if (_pins is not null) SavePins(StartPinList.Unpin(_pins, item.App.Id)); }
+
+    public void MoveToFront(object entry)
     {
-        if (_pinIds is null || IsPinned(item)) return;
-        SavePins([.. _pinIds, item.App.Id]);
+        if (_pins is null || EntryOf(entry) is not { } pin) return;
+        SavePins(StartPinList.MoveToFront(_pins, pin));
     }
 
-    public void Unpin(AppItem item) =>
-        SavePins((_pinIds ?? []).Where(id => !string.Equals(id, item.App.Id, StringComparison.OrdinalIgnoreCase)).ToList());
-
-    public void MoveToFront(AppItem item) =>
-        SavePins([item.App.Id, .. (_pinIds ?? []).Where(id => !string.Equals(id, item.App.Id, StringComparison.OrdinalIgnoreCase))]);
-
-    private void SavePins(List<string> ids)
+    /// <summary>Drag and drop: the program joins the folder, or makes a new folder with the program it was dropped on.</summary>
+    public void Group(AppItem dragged, object target)
     {
-        _pinIds = ids;
-        try { StartPinList.Save(PinFile, ids); }
+        if (_pins is null || EntryOf(target) is not { } pin || target == dragged) return;
+        var pins = IsPinned(dragged) ? _pins : StartPinList.Pin(_pins, dragged.App.Id);
+        SavePins(StartPinList.Group(pins, dragged.App.Id, pin, Strings.StartNewFolder));
+    }
+
+    public void AddToFolder(AppItem item, PinFolderItem folder)
+    {
+        if (_pins is null) return;
+        var pins = IsPinned(item) ? _pins : StartPinList.Pin(_pins, item.App.Id);
+        SavePins(StartPinList.Group(pins, item.App.Id, folder.Pin, Strings.StartNewFolder));
+    }
+
+    public void NewFolder(AppItem item) { if (_pins is not null) SavePins(StartPinList.NewFolder(_pins, item.App.Id, Strings.StartNewFolder)); }
+
+    public void TakeOutOfFolder(AppItem item) { if (_pins is not null) SavePins(StartPinList.TakeOut(_pins, item.App.Id)); }
+
+    public void RenameFolder(PinFolderItem folder, string name)
+    {
+        name = name.Trim();
+        if (_pins is null || name.Length == 0 || name == folder.Name) return;
+        SavePins(StartPinList.Rename(_pins, folder.Pin, name));
+    }
+
+    public void Ungroup(PinFolderItem folder) { if (_pins is not null) SavePins(StartPinList.Ungroup(_pins, folder.Pin)); }
+
+    private StartPin? EntryOf(object entry) => entry switch
+    {
+        PinFolderItem folder => folder.Pin,
+        AppItem app => _pins?.FirstOrDefault(p => !p.IsFolder && p.Holds(app.App.Id)),
+        _ => null,
+    };
+
+    private void SavePins(List<StartPin> pins)
+    {
+        if (ReferenceEquals(pins, _pins)) return;
+        _pins = pins;
+        try { StartPinList.Save(PinFile, pins); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write($"Start: could not save pins: {ex.Message}"); }
         RebuildPinned();
     }

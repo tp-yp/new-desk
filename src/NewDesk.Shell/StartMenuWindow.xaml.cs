@@ -44,6 +44,12 @@ public partial class StartMenuWindow : Window
     public Brush HoverBrush { get; }
     public Brush FooterBrush { get; }
     public Brush BorderLineBrush { get; }
+    public Brush MenuBrush { get; }
+    public Brush FolderBrush { get; }
+
+    private PinFolderItem? _openFolder;
+    private Point _pressAt;
+    private object? _pressed;
 
     internal StartMenuWindow(AppCatalog catalog)
     {
@@ -54,6 +60,8 @@ public partial class StartMenuWindow : Window
         HoverBrush = Theme.Hover(light);
         FooterBrush = Theme.MenuFooter(light);
         BorderLineBrush = Theme.MenuBorder(light);
+        MenuBrush = Theme.MenuBackground(light);
+        FolderBrush = Theme.Hover(light);
 
         InitializeComponent();
 
@@ -119,7 +127,7 @@ public partial class StartMenuWindow : Window
 
     private void UpdatePinnedEmpty()
     {
-        PinnedEmpty.Text = _catalog.IsLoaded ? Strings.StartNoPins : Strings.StartLoading;
+        PinnedEmpty.Text = _catalog.IsLoaded ? Strings.StartNoPins + " " + Strings.StartDragHint : Strings.StartLoading;
         PinnedEmpty.Visibility = _catalog.Pinned.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -155,6 +163,7 @@ public partial class StartMenuWindow : Window
     {
         if (!IsVisible) return;
         _fileSearch?.Cancel();
+        FolderPopup.IsOpen = false;
         if (fromDeactivate) _hiddenAt = DateTime.UtcNow;
         Hide();
     }
@@ -218,6 +227,7 @@ public partial class StartMenuWindow : Window
     {
         if (e.Key != Key.Escape) return;
         e.Handled = true;
+        if (FolderPopup.IsOpen) { FolderPopup.IsOpen = false; return; }
         if (SearchBox.Text.Length > 0) { SearchBox.Text = ""; SearchBox.Focus(); }
         else if (AllAppsPage.IsVisible) OnBackClick(this, e);
         else HideMenu(fromDeactivate: false);
@@ -353,11 +363,17 @@ public partial class StartMenuWindow : Window
         if (item is ResultHeader) return;
         if (item is FolderItem folder)
         {
-            _catalog.ToggleFolder(folder);
-            AllAppsList.SelectedItem = folder;
+            ToggleFolderKeepingFocus(folder);
             return;
         }
-        HideMenu(fromDeactivate: false);
+        if (item is PinFolderItem pinFolder)
+        {
+            OpenPinFolder(pinFolder);
+            return;
+        }
+        // Start the program while the menu is still in front: Windows lets the program in front hand
+        // the front to what it starts, so the new window comes up on top instead of behind.
+        Popups.AllowAnyForeground();
         switch (item)
         {
             case AppItem app:
@@ -365,12 +381,133 @@ public partial class StartMenuWindow : Window
                 WindowsPins.Launch(new PinnedApp(app.App.LaunchPath, null, null, app.Name));
                 break;
             case FileItem file:
+                Log.Write($"Start: opening file {file.File.Path}.");
                 Launch(file.File.Path);
                 break;
             case ExplorerSearchItem search:
                 Launch(FileSearch.ExplorerSearchUri(search.Text));
                 break;
         }
+        FolderPopup.IsOpen = false;
+        HideMenu(fromDeactivate: false);
+    }
+
+    /// <summary>Opens or closes a folder in "All apps" and keeps the keyboard on it, so the arrows carry on from there.</summary>
+    private void ToggleFolderKeepingFocus(FolderItem folder)
+    {
+        _catalog.ToggleFolder(folder);
+        AllAppsList.SelectedItem = folder;
+        AllAppsList.UpdateLayout();
+        if (AllAppsList.ItemContainerGenerator.ContainerFromItem(folder) is ListBoxItem container) container.Focus();
+    }
+
+    // ---- The user's own folders in the pinned area ----
+
+    private void OpenPinFolder(PinFolderItem folder, bool rename = false)
+    {
+        _openFolder = folder;
+        FolderName.Text = folder.Name;
+        FolderApps.ItemsSource = folder.Apps;
+        FolderPopup.PlacementTarget = PinnedPage;
+        FolderPopup.IsOpen = true;
+        if (rename)
+        {
+            FolderName.Focus();
+            FolderName.SelectAll();
+        }
+    }
+
+    private void OnFolderNameCommit(object sender, KeyboardFocusChangedEventArgs e) => CommitFolderName();
+
+    private void OnFolderNameKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { CommitFolderName(); e.Handled = true; }
+        else if (e.Key == Key.Escape) { FolderPopup.IsOpen = false; e.Handled = true; }
+    }
+
+    private void OnFolderPopupClosed(object? sender, EventArgs e)
+    {
+        CommitFolderName();
+        _openFolder = null;
+        SearchBox.Focus();
+    }
+
+    private void CommitFolderName()
+    {
+        if (_openFolder is { } folder && FolderName.Text.Trim() is { Length: > 0 } name && name != folder.Name)
+        {
+            _catalog.RenameFolder(folder, name);
+            // The rename rebuilt the pinned area; keep the open popup pointing at the new folder entry.
+            _openFolder = _catalog.PinFolders.FirstOrDefault(f => f.Name == name && f.Apps.SequenceEqual(folder.Apps));
+        }
+    }
+
+    // ---- Drag a pinned program onto another, or onto a folder, to group them ----
+
+    private void OnTilePress(object sender, MouseButtonEventArgs e)
+    {
+        _pressAt = e.GetPosition(this);
+        _pressed = (sender as FrameworkElement)?.DataContext;
+    }
+
+    private void OnTileMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _pressed is not AppItem app || sender is not FrameworkElement tile) return;
+        var moved = e.GetPosition(this) - _pressAt;
+        if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        _pressed = null;
+        tile.ReleaseMouseCapture();
+        DragDrop.DoDragDrop(tile, new DataObject(typeof(AppItem), app), DragDropEffects.Move);
+    }
+
+    private static AppItem? Dragged(DragEventArgs e) => e.Data.GetData(typeof(AppItem)) as AppItem;
+
+    private void OnTileDragOver(object sender, DragEventArgs e)
+    {
+        var target = (sender as FrameworkElement)?.DataContext;
+        e.Effects = Dragged(e) is { } app && target != app ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnTileDragEnter(object sender, DragEventArgs e)
+    {
+        if (sender is Control tile && Dragged(e) is { } app && tile.DataContext != app) tile.Background = HoverBrush;
+    }
+
+    private void OnTileDragLeave(object sender, DragEventArgs e)
+    {
+        if (sender is Control tile) tile.ClearValue(BackgroundProperty);
+    }
+
+    private void OnTileDrop(object sender, DragEventArgs e)
+    {
+        if (sender is Control tile) tile.ClearValue(BackgroundProperty);
+        if (Dragged(e) is { } app && (sender as FrameworkElement)?.DataContext is { } target && target != app)
+        {
+            _catalog.Group(app, target);
+            e.Handled = true;
+        }
+    }
+
+    // ---- Scrolling ----
+
+    /// <summary>A gentler wheel in "All apps": about one and a half rows per notch.</summary>
+    private void OnListWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (FindScrollViewer((DependencyObject)sender) is not { } viewer) return;
+        viewer.ScrollToVerticalOffset(viewer.VerticalOffset - Math.Sign(e.Delta) * 48);
+        e.Handled = true;
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is ScrollViewer viewer) return viewer;
+            if (FindScrollViewer(child) is { } found) return found;
+        }
+        return null;
     }
 
     private static void Launch(string target, string? verb = null)
@@ -417,14 +554,33 @@ public partial class StartMenuWindow : Window
             var exe = app.App.TargetPath is { } t && t.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(t) ? t : null;
             var desktopTarget = app.App.IsStoreApp ? null : app.App.LinkPath is { } link && File.Exists(link) ? link : exe;
             if (desktopTarget is not null)
-                menu.Items.Add(MenuItem(Strings.StartRunAsAdmin, () => { HideMenu(fromDeactivate: false); Launch(desktopTarget, "runas"); }));
+                menu.Items.Add(MenuItem(Strings.StartRunAsAdmin, () => { Popups.AllowAnyForeground(); Launch(desktopTarget, "runas"); HideMenu(fromDeactivate: false); }));
             menu.Items.Add(new Separator());
             if (_catalog.IsPinned(app))
             {
-                menu.Items.Add(MenuItem(Strings.StartUnpin, () => _catalog.Unpin(app)));
+                menu.Items.Add(MenuItem(Strings.StartUnpin, () => { _catalog.Unpin(app); FolderPopup.IsOpen = false; }));
                 if (_catalog.Pinned.IndexOf(app) > 0) menu.Items.Add(MenuItem(Strings.StartMoveToFront, () => _catalog.MoveToFront(app)));
             }
             else menu.Items.Add(MenuItem(Strings.StartPin, () => _catalog.Pin(app)));
+
+            // The user's folders in the pinned area.
+            if (_catalog.FolderOf(app) is not null)
+                menu.Items.Add(MenuItem(Strings.StartTakeOutOfFolder, () => { _catalog.TakeOutOfFolder(app); FolderPopup.IsOpen = false; }));
+            else
+            {
+                var folders = new MenuItem { Header = Strings.StartAddToFolder };
+                foreach (var f in _catalog.PinFolders.ToList())
+                    folders.Items.Add(MenuItem(f.Name, () => _catalog.AddToFolder(app, f)));
+                if (folders.Items.Count > 0) folders.Items.Add(new Separator());
+                folders.Items.Add(MenuItem(Strings.StartNewFolderItem, () =>
+                {
+                    if (!_catalog.IsPinned(app)) _catalog.Pin(app);
+                    _catalog.NewFolder(app);
+                    ShowPage(PinnedPage);
+                    if (_catalog.FolderOf(app) is { } made) OpenPinFolder(made, rename: true);
+                }));
+                menu.Items.Add(folders);
+            }
 
             var taskbarPin = app.App.ToPin();
             var onTaskbar = PinService.Pins.FirstOrDefault(p =>
@@ -442,7 +598,15 @@ public partial class StartMenuWindow : Window
         }
         else if (item is FolderItem folder)
         {
-            menu.Items.Add(MenuItem(folder.IsOpen ? Strings.StartCloseFolder : Strings.StartOpenFolder, () => _catalog.ToggleFolder(folder)));
+            menu.Items.Add(MenuItem(folder.IsOpen ? Strings.StartCloseFolder : Strings.StartOpenFolder, () => ToggleFolderKeepingFocus(folder)));
+        }
+        else if (item is PinFolderItem pinFolder)
+        {
+            menu.Items.Add(MenuItem(Strings.StartOpenFolder, () => OpenPinFolder(pinFolder)));
+            menu.Items.Add(MenuItem(Strings.StartRenameFolder, () => OpenPinFolder(pinFolder, rename: true)));
+            if (_catalog.Pinned.IndexOf(pinFolder) > 0) menu.Items.Add(MenuItem(Strings.StartMoveToFront, () => _catalog.MoveToFront(pinFolder)));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(MenuItem(Strings.StartUngroup, () => _catalog.Ungroup(pinFolder)));
         }
         else if (item is ExplorerSearchItem search)
         {
@@ -451,7 +615,7 @@ public partial class StartMenuWindow : Window
         else if (item is FileItem file)
         {
             menu.Items.Add(MenuItem(Strings.StartOpen, () => OpenItem(file)));
-            menu.Items.Add(MenuItem(Strings.StartOpenLocation, () => { HideMenu(fromDeactivate: false); Popups.ShowInFolder(file.File.Path); }));
+            menu.Items.Add(MenuItem(Strings.StartOpenLocation, () => { Popups.AllowAnyForeground(); Popups.ShowInFolder(file.File.Path); HideMenu(fromDeactivate: false); }));
         }
         menu.IsOpen = true;
     }
