@@ -237,6 +237,7 @@ public partial class QuickSettingsPanel : PanelWindow
     {
         ShowPage(WifiPage);
         WifiAction.Visibility = Visibility.Collapsed;
+        LocationSettings.Visibility = Visibility.Collapsed;
         WifiList.ItemsSource = null;
         await RadioSwitch.LoadAsync();
         if (RadioSwitch.HasWifi && !RadioSwitch.WifiOn)
@@ -247,9 +248,11 @@ public partial class QuickSettingsPanel : PanelWindow
         ShowWifiMessage(Strings.WifiScanning);
         var networks = await WifiNetworks.ScanAsync();
         if (!WifiPage.IsVisible) return;
-        if (networks is null)
+        // Without location permission Windows may also just answer with an empty list.
+        if (networks is null || networks.Count == 0)
         {
             ShowWifiMessage(Strings.WifiNoAccess);
+            LocationSettings.Visibility = Visibility.Visible;
             return;
         }
         ShowWifiMessage(null);
@@ -328,6 +331,8 @@ public partial class QuickSettingsPanel : PanelWindow
         WifiActionStatus.Text = text ?? "";
         WifiActionStatus.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private void OnLocationSettings(object sender, RoutedEventArgs e) => OpenAndClose("ms-settings:privacy-location");
 
     private void OnMoreWifi(object sender, RoutedEventArgs e) => OpenAndClose("ms-settings:network-wifi");
 

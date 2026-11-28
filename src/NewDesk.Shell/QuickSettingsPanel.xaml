@@ -132,6 +132,8 @@
                     </StackPanel>
                 </Border>
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <Button x:Name="LocationSettings" Style="{StaticResource FlatButton}" HorizontalContentAlignment="Left" Click="OnLocationSettings"
+                            Content="{x:Static local:Strings.WifiLocationSettings}" Visibility="Collapsed" FontWeight="SemiBold" />
                     <Button Style="{StaticResource FlatButton}" HorizontalContentAlignment="Left" Click="OnMoreWifi" Content="{x:Static local:Strings.QsMoreWifi}" />
                     <Button x:Name="WindowsWifiList" Style="{StaticResource FlatButton}" HorizontalContentAlignment="Left" Click="OnWindowsWifiList"
                             Content="{x:Static local:Strings.WifiOpenWindowsList}" />

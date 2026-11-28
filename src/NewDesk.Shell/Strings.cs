@@ -106,7 +106,8 @@ internal static class Strings
     public const string WifiWrongPassword = "הסיסמה שגויה או שהחיבור נכשל.";
     public const string WifiScanning = "מחפש רשתות...";
     public const string WifiOff = "Wi-Fi כבוי.";
-    public const string WifiNoAccess = "Windows לא מאפשר ל-NewDesk לראות את רשימת הרשתות (בדרך כלל בגלל הרשאת מיקום).";
+    public const string WifiNoAccess = "Windows מציג את רשימת הרשתות לתוכנות רק כשההגדרה \"אפשר לאפליקציות שולחן עבודה לגשת למיקום\" פועלת. מפעילים אותה פעם אחת, ואז הרשימה תופיע כאן.";
+    public const string WifiLocationSettings = "פתח את הגדרת המיקום";
     public const string WifiOpenWindowsList = "פתח את רשימת הרשתות של Windows";
     public const string CalNotifications = "התראות";
     public const string CalClearAll = "נקה הכל";
