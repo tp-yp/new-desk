@@ -22,6 +22,10 @@ frequent items, the program's own lists (such as a browser's "Recently closed") 
 (`%APPDATA%\Microsoft\Windows\Recent\AutomaticDestinations` and `CustomDestinations`); it never
 changes them. If a file can't be read, the menu shows without that part.
 
+Pinned programs: the first time NewDesk runs, it copies the list of programs pinned to Windows'
+taskbar (read-only) into its own file, `%LOCALAPPDATA%\NewDesk\pinned.json`. Pin and unpin from the
+right-click menu change only NewDesk's list; Windows' own pins stay as they were.
+
 | What happens | Result |
 | --- | --- |
 | Start button right-click > "Restore Windows and exit" | Explorer's taskbar and tray icons come back, NewDesk and watchdog close |

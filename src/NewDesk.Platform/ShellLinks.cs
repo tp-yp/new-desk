@@ -9,7 +9,7 @@ namespace NewDesk.Platform;
 /// <param name="IdList">Windows' own address of the target (works for non-file places too).</param>
 public sealed record ShellLinkInfo(
     string? Title, string? Description, string? FilePath, string? Arguments, string? WorkingDirectory,
-    string? IconPath, int IconIndex, byte[]? IdList, bool IsSeparator);
+    string? IconPath, int IconIndex, byte[]? IdList, bool IsSeparator, string? AppUserModelId = null);
 
 /// <summary>
 /// Reads serialized shortcuts with Windows' own shortcut object (CLSID_ShellLink), so every detail of
@@ -20,6 +20,7 @@ public static class ShellLinks
     private static readonly Guid ClsidShellLink = new("00021401-0000-0000-C000-000000000046");
     private static PropertyKey TitleKey = new(new Guid("F29F85E0-4FF9-1068-AB91-08002B27B3D9"), 2);
     private static PropertyKey SeparatorKey = new(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 6);
+    private static PropertyKey AppIdKey = new(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);
 
     public static ShellLinkInfo? Read(byte[] link)
     {
@@ -59,12 +60,13 @@ public static class ShellLinks
                 finally { Marshal.FreeCoTaskMem(pidl); }
             }
 
-            string? title = null;
+            string? title = null, appId = null;
             var separator = false;
             if (obj is IPropertyStore store)
             {
                 title = ReadString(store, ref TitleKey);
                 separator = ReadBool(store, ref SeparatorKey);
+                appId = ReadString(store, ref AppIdKey);
             }
 
             return new ShellLinkInfo(
@@ -76,7 +78,8 @@ public static class ShellLinks
                 IconPath: NullIfEmpty(icon.ToString()),
                 IconIndex: iconIndex,
                 IdList: idList,
-                IsSeparator: separator);
+                IsSeparator: separator,
+                AppUserModelId: NullIfEmpty(appId));
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException or InvalidOperationException)
         {

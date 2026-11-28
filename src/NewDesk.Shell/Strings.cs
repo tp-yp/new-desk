@@ -12,6 +12,8 @@ internal static class Strings
     public const string WindowMaximize = "הגדל";
     public const string WindowClose = "סגור חלון";
     public const string WindowCloseAll = "סגור את כל החלונות";
+    public const string Pin = "הצמד לשורת המשימות";
+    public const string Unpin = "בטל הצמדה משורת המשימות";
     public const string JumpPinned = "מוצמדים";
     public const string JumpRecent = "אחרונים";
     public const string JumpFrequent = "תכופים";

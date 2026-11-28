@@ -208,6 +208,7 @@ public partial class App : Application
                 throw new InvalidOperationException($"Could not read shortcut {file}");
         }
         JumpLists.Read("Microsoft.Windows.Explorer", null);
+        WindowsPins.Import(); // read-only; the result is not saved here
         return files.Count;
     }
 

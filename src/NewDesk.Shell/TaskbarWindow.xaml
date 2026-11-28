@@ -99,7 +99,7 @@
                                        RenderOptions.BitmapScalingMode="HighQuality" />
                                 <!-- Running indicator: a short line, longer and accented when the program is in front.
                                      A second line appears when the program has several windows. -->
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,2">
+                                <StackPanel x:Name="Indicators" Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,2">
                                     <Rectangle x:Name="Indicator" Height="3" Width="6" RadiusX="1.5" RadiusY="1.5"
                                                Fill="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" Opacity="0.6" />
                                     <Rectangle x:Name="Indicator2" Height="3" Width="6" RadiusX="1.5" RadiusY="1.5" Margin="3,0,0,0"
@@ -109,6 +109,10 @@
                             </Grid>
                         </Button>
                         <DataTemplate.Triggers>
+                            <!-- A pinned program that isn't running has no line under it. -->
+                            <DataTrigger Binding="{Binding IsRunning}" Value="False">
+                                <Setter TargetName="Indicators" Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding IsMultiple}" Value="True">
                                 <Setter TargetName="Indicator2" Property="Visibility" Value="Visible" />
                             </DataTrigger>

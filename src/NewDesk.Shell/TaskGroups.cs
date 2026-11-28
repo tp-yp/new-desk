@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows.Media;
 using ManagedShell.WindowsTasks;
+using NewDesk.Core;
 
 namespace NewDesk.Shell;
 
@@ -14,14 +15,18 @@ public sealed class TaskGroup : INotifyPropertyChanged
     public string Key { get; }
     public ObservableCollection<ApplicationWindow> Windows { get; } = [];
 
+    /// <summary>The pin this button belongs to, if the program is pinned.</summary>
+    public PinnedApp? Pin { get; internal set; }
+
     public ApplicationWindow First => Windows[0];
-    public ImageSource? Icon => Windows.Count > 0 ? First.Icon : null;
+    public ImageSource? Icon => Windows.Count > 0 && First.Icon is { } icon ? icon : Pin is null ? null : PinService.IconOf(Pin);
     public int Count => Windows.Count;
+    public bool IsRunning => Windows.Count > 0;
     public bool IsMultiple => Windows.Count > 1;
 
     public string Title => Windows.Count switch
     {
-        0 => "",
+        0 => Pin?.Name ?? "",
         1 => First.Title,
         _ => string.Join(Environment.NewLine, Windows.Select(w => w.Title)),
     };
@@ -36,7 +41,7 @@ public sealed class TaskGroup : INotifyPropertyChanged
 
     internal void NotifyAll()
     {
-        foreach (var name in new[] { nameof(Icon), nameof(Count), nameof(IsMultiple), nameof(Title), nameof(State) })
+        foreach (var name in new[] { nameof(Icon), nameof(Count), nameof(IsRunning), nameof(IsMultiple), nameof(Title), nameof(State) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 }
@@ -54,13 +59,19 @@ public sealed class TaskGrouper : IDisposable
     {
         _windows = windows;
         _windows.CollectionChanged += OnWindowsChanged;
+        PinService.Changed += OnPinsChanged;
         Refresh();
     }
 
+    private void OnPinsChanged(object? sender, EventArgs e) => Refresh();
+
     public ObservableCollection<TaskGroup> Groups { get; } = [];
 
-    private static string KeyOf(ApplicationWindow w) =>
-        !string.IsNullOrEmpty(w.AppUserModelID) ? "aumid:" + w.AppUserModelID
+    private static string PinKey(PinnedApp pin) => "pin:" + pin.LaunchPath.ToUpperInvariant();
+
+    private static string KeyOf(ApplicationWindow w, IReadOnlyList<PinnedApp> pins) =>
+        PinList.IndexOf(pins, w.AppUserModelID, w.WinFileName) is var i and >= 0 ? PinKey(pins[i])
+        : !string.IsNullOrEmpty(w.AppUserModelID) ? "aumid:" + w.AppUserModelID
         : !string.IsNullOrEmpty(w.WinFileName) ? "exe:" + w.WinFileName.ToUpperInvariant()
         : "hwnd:" + w.Handle;
 
@@ -96,19 +107,30 @@ public sealed class TaskGrouper : IDisposable
             _watched.Remove(gone);
         }
 
-        var wanted = new List<(string Key, List<ApplicationWindow> Windows)>();
+        // Pinned programs first, in pin order, whether running or not; then the other running programs.
+        var pins = PinService.Pins;
+        var wanted = pins.Select(p => (Key: PinKey(p), Pin: (PinnedApp?)p, Windows: new List<ApplicationWindow>())).ToList();
         foreach (var w in _windows.Where(w => w.ShowInTaskbar))
         {
-            var key = KeyOf(w);
+            var key = KeyOf(w, pins);
             var slot = wanted.FindIndex(x => x.Key == key);
-            if (slot < 0) wanted.Add((key, [w]));
+            if (slot < 0) wanted.Add((key, null, [w]));
             else wanted[slot].Windows.Add(w);
         }
 
         for (var i = Groups.Count - 1; i >= 0; i--)
             if (!wanted.Any(x => x.Key == Groups[i].Key)) Groups.RemoveAt(i);
 
-        foreach (var (key, windows) in wanted)
+        // Running programs keep the place they had; new ones go to the end.
+        var order = wanted
+            .Select((x, index) => (x.Key, Rank: x.Pin is not null ? index
+                : Groups.FirstOrDefault(g => g.Key == x.Key) is { } existing ? pins.Count + Groups.IndexOf(existing)
+                : pins.Count + Groups.Count + index))
+            .OrderBy(x => x.Rank)
+            .Select(x => x.Key)
+            .ToList();
+
+        foreach (var (key, pin, windows) in wanted)
         {
             var group = Groups.FirstOrDefault(g => g.Key == key);
             if (group is null)
@@ -116,12 +138,19 @@ public sealed class TaskGrouper : IDisposable
                 group = new TaskGroup(key);
                 Groups.Add(group);
             }
+            group.Pin = pin;
             if (!group.Windows.SequenceEqual(windows))
             {
                 group.Windows.Clear();
                 foreach (var w in windows) group.Windows.Add(w);
             }
             group.NotifyAll();
+        }
+
+        for (var target = 0; target < order.Count; target++)
+        {
+            var current = Groups.IndexOf(Groups.First(g => g.Key == order[target]));
+            if (current != target) Groups.Move(current, target);
         }
     }
 
@@ -132,6 +161,7 @@ public sealed class TaskGrouper : IDisposable
     public void Dispose()
     {
         _windows.CollectionChanged -= OnWindowsChanged;
+        PinService.Changed -= OnPinsChanged;
         foreach (var w in _watched) w.PropertyChanged -= OnWindowPropertyChanged;
         _watched.Clear();
     }
