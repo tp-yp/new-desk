@@ -27,6 +27,8 @@ public partial class App : Application
     private AppCatalog? _apps;
     private StartMenuWindow? _startMenu;
     private WinKeyHook? _winKey;
+    private DesktopSet? _desktops;
+    private DesktopWindow? _desktop;
     private bool _restored;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -72,6 +74,7 @@ public partial class App : Application
 
         StartTaskbars();
         StartStartMenu();
+        StartDesktop();
 
         base.OnStartup(e);
     }
@@ -138,6 +141,61 @@ public partial class App : Application
         });
     }
 
+    /// <summary>
+    /// NewDesk's desktop pages, over Explorer's desktop. If anything about it fails, Explorer's desktop
+    /// simply stays in view and the rest of NewDesk carries on.
+    /// </summary>
+    private void StartDesktop()
+    {
+        _desktops = DesktopWindow.LoadSet();
+        if (_desktops.Enabled) OpenDesktop();
+    }
+
+    private void OpenDesktop()
+    {
+        if (_desktop is not null || _desktops is null) return;
+        try
+        {
+            var desktop = new DesktopWindow(_desktops);
+            desktop.TurnOffRequested += () => SetDesktopEnabled(false);
+            desktop.Show();
+            _desktop = desktop;
+            Log.Write($"Desktop opened ({_desktops.Count} page(s)).");
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Desktop failed to open; Explorer's desktop stays: {ex}");
+            CloseDesktop();
+        }
+    }
+
+    private void CloseDesktop()
+    {
+        if (_desktop is null) return;
+        try
+        {
+            _desktop.AllowClose = true;
+            _desktop.Close();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Closing the desktop failed: {ex.Message}");
+        }
+        _desktop = null;
+    }
+
+    public bool IsDesktopEnabled => _desktop is not null;
+
+    /// <summary>Turns NewDesk's desktop on or off (off: Explorer's own desktop shows, exactly as before).</summary>
+    public void SetDesktopEnabled(bool enabled)
+    {
+        if (_desktops is null) return;
+        DesktopWindow.SaveEnabled(_desktops, enabled);
+        if (enabled) OpenDesktop();
+        else CloseDesktop();
+        Log.Write($"Desktop turned {(enabled ? "on" : "off")}.");
+    }
+
     public void ToggleStartMenu(nint barHandle) => _startMenu?.Toggle(barHandle);
 
     public void HideStartMenu() => _startMenu?.Hide();
@@ -157,6 +215,7 @@ public partial class App : Application
 
     private void CloseTaskbars()
     {
+        CloseDesktop();
         _keepHidden?.Stop();
         _winKey?.Dispose();
         _winKey = null;
@@ -248,6 +307,9 @@ public partial class App : Application
             var recent = AppsFolder.RecentFiles(6).Count;
             Log.Write($"Self-check: {startLinks.Count} Start menu shortcut(s), {startLinks.Count(l => l.TopFolder is not null)} in folders, {recent} recent file(s).");
             var files = FileSearch.Find("windows", 3, CancellationToken.None).Count;
+            var desktopSet = DesktopWindow.LoadSet();
+            new DesktopWindow(desktopSet) { AllowClose = true }.Close();
+            Log.Write($"Self-check: desktop pages {desktopSet.Count}, Windows desktop folder has {DesktopWindow.CountDesktopItems()} item(s), wallpaper {(WindowsWallpaper.PicturePath() is null ? "none (colour)" : "found")} ({WindowsWallpaper.Fit()}).");
             Log.Write($"Self-check passed ({screens.Count} screen(s), {links} shortcut(s) read, {apps} Start app(s), {files} file(s) found by search).");
             return 0;
         }

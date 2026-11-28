@@ -1,0 +1,164 @@
+<Window x:Class="NewDesk.Shell.DesktopWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="NewDesk Desktop" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="False"
+        ShowActivated="False" WindowStartupLocation="Manual" AllowDrop="True" Background="Black"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12">
+    <Window.Resources>
+        <DropShadowEffect x:Key="TextShadow" ShadowDepth="1" BlurRadius="3" Opacity="0.9" Color="Black" />
+
+        <Style x:Key="IconItem" TargetType="ListBoxItem">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Margin" Value="2" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="2,4,2,2">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#26FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#4DFFFFFF" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#80FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <EventSetter Event="MouseDoubleClick" Handler="OnItemDoubleClick" />
+        </Style>
+
+        <!-- One icon: picture above, name below (two lines, all of it when selected). -->
+        <DataTemplate x:Key="IconTemplate">
+            <StackPanel Width="{Binding IconCellWidth, RelativeSource={RelativeSource AncestorType=Window}}">
+                <Image Source="{Binding ExtraLargeIcon}" Width="48" Height="48" RenderOptions.BitmapScalingMode="HighQuality" />
+                <TextBlock x:Name="Label" Text="{Binding DisplayName}" Foreground="White" TextAlignment="Center" TextWrapping="Wrap"
+                           TextTrimming="CharacterEllipsis" MaxHeight="34" Margin="0,4,0,0" Effect="{StaticResource TextShadow}" />
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="Label" Property="MaxHeight" Value="200" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <Style x:Key="PageButton" TargetType="Button">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="14">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#33FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#55FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A page dot: filled for the page that shows. -->
+        <Style x:Key="DotButton" TargetType="Button">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Ellipse x:Name="Dot" Width="8" Height="8" Fill="#80FFFFFF" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                <Setter TargetName="Dot" Property="Fill" Value="White" />
+                                <Setter TargetName="Dot" Property="Width" Value="10" />
+                                <Setter TargetName="Dot" Property="Height" Value="10" />
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Dot" Property="Fill" Value="#DDFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <!-- Background: Windows' colour, with the page's picture (or Windows' picture) over it. -->
+        <Border x:Name="Wall" />
+
+        <Grid x:Name="WorkArea">
+            <ListBox x:Name="Icons" Background="Transparent" BorderThickness="0" Padding="6"
+                     SelectionMode="Extended" ItemContainerStyle="{StaticResource IconItem}" ItemTemplate="{StaticResource IconTemplate}"
+                     ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                     VirtualizingPanel.IsVirtualizing="False" FocusVisualStyle="{x:Null}">
+                <ListBox.Template>
+                    <ControlTemplate TargetType="ListBox">
+                        <ScrollViewer Background="Transparent" Padding="{TemplateBinding Padding}" Focusable="False"
+                                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <ItemsPresenter />
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </ListBox.Template>
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Vertical" />
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.RenderTransform>
+                    <TranslateTransform x:Name="Slide" />
+                </ListBox.RenderTransform>
+            </ListBox>
+
+            <!-- Shown when the page's folder is missing (a removed drive, a deleted folder). -->
+            <StackPanel x:Name="MissingPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                <TextBlock x:Name="MissingText" Foreground="White" FontSize="16" TextWrapping="Wrap" MaxWidth="520" TextAlignment="Center"
+                           Effect="{StaticResource TextShadow}" />
+                <Button x:Name="MissingButton" Margin="0,14,0,0" HorizontalAlignment="Center" Padding="14,6" Click="OnChooseFolderClick" />
+            </StackPanel>
+
+            <!-- The page's name, shown for a moment after switching pages. -->
+            <Border x:Name="NameToast" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,64"
+                    Background="#99000000" CornerRadius="16" Padding="16,6" Opacity="0" IsHitTestVisible="False">
+                <TextBlock x:Name="NameToastText" Foreground="White" FontSize="15" />
+            </Border>
+
+            <!-- Page bar: previous, one dot per page, next, add. -->
+            <Border x:Name="PageBar" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14"
+                    Background="#66000000" CornerRadius="16" Padding="4,2">
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="PrevButton" Style="{StaticResource PageButton}" Click="OnPrevClick" />
+                    <ItemsControl x:Name="Dots">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource DotButton}" ToolTip="{Binding Name}" Click="OnDotClick" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button x:Name="NextButton" Style="{StaticResource PageButton}" Click="OnNextClick" />
+                    <Button x:Name="AddButton" Style="{StaticResource PageButton}" Content="&#xE710;" Click="OnAddClick" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

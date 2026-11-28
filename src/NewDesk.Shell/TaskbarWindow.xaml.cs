@@ -150,6 +150,10 @@ public partial class TaskbarWindow : AppBarWindow
     {
         StartMenu.Items.Add(MenuItem(Strings.MenuWindowsStart, Input.TapWindowsKey));
         StartMenu.Items.Add(new Separator());
+        var desktop = new MenuItem { Header = Strings.MenuNewDeskDesktop, IsCheckable = true };
+        desktop.Click += (_, _) => App.SetDesktopEnabled(desktop.IsChecked);
+        StartMenu.Opened += (_, _) => desktop.IsChecked = App.IsDesktopEnabled;
+        StartMenu.Items.Add(desktop);
         StartMenu.Items.Add(MenuItem(Strings.MenuTaskManager, () => Launch("taskmgr.exe")));
         StartMenu.Items.Add(MenuItem(Strings.MenuSettings, () => Launch("ms-settings:")));
         StartMenu.Items.Add(new Separator());

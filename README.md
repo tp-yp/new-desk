@@ -6,7 +6,7 @@ clock and calendar, per-monitor desktops, with [Files](https://github.com/files-
 **Rule one: nothing on the system may break.** NewDesk runs *alongside* `explorer.exe` and only hides
 Explorer's taskbar. Every way out brings it back.
 
-## Status: phase 2, Start menu
+## Status: phase 4, desktop pages
 
 NewDesk puts its own taskbar exactly where Explorer's was, on every monitor that had one, then hides
 Explorer's. It shows open windows (click to switch or minimize, middle-click for a new instance),
@@ -37,6 +37,30 @@ Start menu; right-click the Start button for Windows' Start menu, Task Manager, 
 - **Windows key**: a standard keyboard hook takes only a Windows key pressed on its own; every shortcut
   with it (Win+E, Win+R, Win+Shift+S...) still goes to Windows. The hook belongs to NewDesk's process, so
   when NewDesk exits, crashes or stops responding, the Windows key opens Windows' Start again by itself.
+
+### Desktop pages
+
+Like an Android phone's home screens: NewDesk's desktop shows one **page** at a time, and each page is a
+folder of your choice with its own background picture. The first page shows Windows' own Desktop folder and
+background, so nothing looks different until you add pages.
+
+- **Switch pages**: the arrows and dots at the bottom of the screen, a two-finger sideways swipe on the
+  touchpad, the mouse wheel over the dots, or Page Up / Page Down. The page's name shows for a moment.
+- **Add a page**: the + button, or right-click the desktop > "Add desktop...", then pick its folder.
+- **Right-click the desktop**: Windows' "New" menu, paste, and for this page: choose its folder, choose its
+  background picture (or go back to Windows' background), show the whole picture, rename, move or remove the
+  page (its folder and files stay), open the folder, and "Back to Windows' desktop".
+- **Icons** behave as on Windows' desktop: double-click or Enter opens, right-click gives Windows' own menu,
+  F2 renames, Delete sends to the Recycle Bin, Ctrl+C / Ctrl+X / Ctrl+V, drag files in and out (onto a
+  folder icon to put them in it). Changes in the folder show up at once. Icons are sorted: folders first,
+  then by name.
+- Pages are kept in `%LOCALAPPDATA%\NewDesk\desktops.json`. Windows' own background setting is only read.
+- Main screen only for now.
+
+The desktop is a window of NewDesk's that stays behind all programs, right above Explorer's desktop, and
+covers its icons. Explorer's desktop itself is not changed. Turn NewDesk's desktop off with right-click >
+"Back to Windows' desktop" (or in the Start button's right-click menu, which also turns it back on); when
+NewDesk exits or crashes, Windows' desktop is simply there again.
 
 Tray icons are received through [ManagedShell](https://github.com/cairoshell/ManagedShell). When NewDesk
 closes or crashes, apps are told to put their icons back in Explorer's tray.
