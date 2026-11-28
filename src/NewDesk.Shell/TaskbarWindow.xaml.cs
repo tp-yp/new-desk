@@ -194,6 +194,7 @@ public partial class TaskbarWindow : AppBarWindow
     private void OnTrayMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (IconOf(sender) is not { } icon) return;
+        if (SystemIconConverter.IsSystemIcon(icon)) { e.Handled = true; return; }
         icon.Placement = PlacementOf((FrameworkElement)sender);
         icon.IconMouseDown(e.ChangedButton, Input.CursorPositionParam(), Input.DoubleClickTime);
         e.Handled = true;
@@ -203,6 +204,15 @@ public partial class TaskbarWindow : AppBarWindow
     {
         if (IconOf(sender) is not { } icon) return;
         // Diagnostic for icons that ignore clicks: who owns the icon and how it wants to be talked to.
+        // Windows' own icons (volume, battery...) ignore clicks forwarded from another taskbar on
+        // recent Windows 11 builds, so NewDesk opens the matching Windows panels itself.
+        if (SystemIconConverter.IsSystemIcon(icon))
+        {
+            if (e.ChangedButton == MouseButton.Left) Input.OpenQuickSettings();
+            else if (e.ChangedButton == MouseButton.Right) Launch(SystemIconConverter.SettingsPage(icon));
+            e.Handled = true;
+            return;
+        }
         Log.Write($"Tray click {e.ChangedButton} on \"{icon.Title}\" path={icon.Path} hwnd=0x{icon.HWnd:X} uid={icon.UID} guid={icon.GUID} version={icon.Version} callback=0x{icon.CallbackMessage:X}");
         icon.Placement = PlacementOf((FrameworkElement)sender);
         icon.IconMouseUp(e.ChangedButton, Input.CursorPositionParam(), Input.DoubleClickTime);
