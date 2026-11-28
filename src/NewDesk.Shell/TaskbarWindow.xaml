@@ -156,14 +156,14 @@
                     <ContextMenu x:Name="QuickSettingsMenu" />
                 </Border.ContextMenu>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <local:StatusIcon x:Name="NetworkIcon" Kind="{Binding IconKind}" Level="{Binding Level}" ToolTip="{Binding Tooltip}"
+                    <local:StatusIcon x:Name="NetworkIcon" Kind="{Binding IconKind}" Level="{Binding Level}"
                                       Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                     <local:StatusIcon x:Name="VolumeIcon" Kind="Volume" Margin="10,0,0,0"
-                                      Level="{Binding VolumeWaves}" Muted="{Binding Muted}" ToolTip="{Binding VolumeTooltip}"
+                                      Level="{Binding VolumeWaves}" Muted="{Binding Muted}"
                                       Visibility="{Binding HasSound, Converter={StaticResource Visible}}"
                                       Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                     <local:StatusIcon x:Name="BatteryIcon" Kind="Battery" Margin="10,0,0,0"
-                                      Level="{Binding BatteryPercent}" Charging="{Binding Charging}" ToolTip="{Binding BatteryTooltip}"
+                                      Level="{Binding BatteryPercent}" Charging="{Binding Charging}"
                                       Visibility="{Binding HasBattery, Converter={StaticResource Visible}}"
                                       Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                                       Knockout="{Binding Background, RelativeSource={RelativeSource AncestorType=Window}}" />

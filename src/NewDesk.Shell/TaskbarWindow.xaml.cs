@@ -64,6 +64,11 @@ public partial class TaskbarWindow : AppBarWindow
         NetworkIcon.DataContext = network;
         VolumeIcon.DataContext = status;
         BatteryIcon.DataContext = status;
+        _network = network;
+        _status = status;
+        network.PropertyChanged += OnStatusChanged;
+        status.PropertyChanged += OnStatusChanged;
+        UpdateQuickSettingsTooltip();
         OverflowButton.ToolTip = Strings.TrayMore;
         BuildQuickSettingsMenu();
         NotificationCenter.Changed += UpdateUnread;
@@ -81,6 +86,8 @@ public partial class TaskbarWindow : AppBarWindow
     protected override void CustomClosing()
     {
         NotificationCenter.Changed -= UpdateUnread;
+        _network.PropertyChanged -= OnStatusChanged;
+        _status.PropertyChanged -= OnStatusChanged;
         _clockTimer.Stop();
         _grouper?.Dispose();
     }
@@ -360,6 +367,20 @@ public partial class TaskbarWindow : AppBarWindow
     private void OnQuickSettingsMouseUp(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton == MouseButton.Left) TogglePanel(PanelKind.QuickSettings, QuickSettingsButton);
+    }
+
+    private readonly NetworkStatus _network;
+    private readonly SystemStatus _status;
+
+    private void OnStatusChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => UpdateQuickSettingsTooltip();
+
+    /// <summary>Like Windows 11: one tooltip for the whole button, a line each for network, sound and battery.</summary>
+    private void UpdateQuickSettingsTooltip()
+    {
+        var lines = new List<string> { _network.Tooltip };
+        lines.Add(_status.VolumeTooltip);
+        if (_status.HasBattery) lines.Add(_status.BatteryTooltip);
+        QuickSettingsButton.ToolTip = string.Join(Environment.NewLine, lines);
     }
 
     private void BuildQuickSettingsMenu()

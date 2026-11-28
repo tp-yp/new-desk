@@ -54,6 +54,9 @@ public sealed class StatusIcon : FrameworkElement
         if (size <= 0) return;
         dc.PushTransform(new TranslateTransform((ActualWidth - size) / 2, (ActualHeight - size) / 2));
         dc.PushTransform(new ScaleTransform(size / 16, size / 16));
+        // An invisible square under the drawing, so the whole icon reacts to the mouse (tooltips,
+        // hover), not only the thin lines.
+        dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, 16, 16));
         switch (Kind)
         {
             case StatusIconKind.Wifi: DrawWifi(dc, Math.Clamp(Level, 1, 4), crossed: false); break;
