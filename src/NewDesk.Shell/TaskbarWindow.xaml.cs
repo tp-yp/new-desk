@@ -25,6 +25,10 @@ public partial class TaskbarWindow : AppBarWindow
 
     private readonly DispatcherTimer _clockTimer;
 
+    // Snapshot taken when a mouse button goes down on the bar, before anything changes focus.
+    private nint _foregroundAtPress;
+    private bool _flyoutWasOpen;
+
     public Brush TextBrush { get; }
     public Brush HoverBrush { get; }
     public Brush ActiveBrush { get; }
@@ -56,6 +60,8 @@ public partial class TaskbarWindow : AppBarWindow
 
         BuildStartMenu(hotkey);
 
+        PreviewMouseDown += OnBarPreviewMouseDown;
+
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _clockTimer.Tick += (_, _) => UpdateClock();
         UpdateClock();
@@ -82,7 +88,21 @@ public partial class TaskbarWindow : AppBarWindow
 
     // ---- Start button (phase 1: opens the Windows Start menu; our own comes in phase 2) ----
 
-    private void OnStartClick(object sender, RoutedEventArgs e) => Input.TapWindowsKey();
+    /// <summary>
+    /// Any press on the bar closes an open Windows pop-up, like clicking Windows' own taskbar does.
+    /// If the press was on the button that opens pop-ups, that same click only closes it (a toggle).
+    /// </summary>
+    private void OnBarPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _foregroundAtPress = Flyouts.Foreground();
+        _flyoutWasOpen = Flyouts.IsShellFlyout(_foregroundAtPress);
+        if (_flyoutWasOpen) Flyouts.CloseOpen();
+    }
+
+    private void OnStartClick(object sender, RoutedEventArgs e)
+    {
+        if (!_flyoutWasOpen) Input.TapWindowsKey();
+    }
 
     private void BuildStartMenu(string? hotkey)
     {
@@ -128,7 +148,7 @@ public partial class TaskbarWindow : AppBarWindow
         if ((sender as FrameworkElement)?.DataContext is not ApplicationWindow window) return;
 
         // Like Windows: clicking the window that is in front minimizes it, otherwise it comes to the front.
-        if (NoActivate.IsForeground(window.Handle) && window.CanMinimize)
+        if (_foregroundAtPress == window.Handle && window.CanMinimize)
             window.Minimize();
         else
             window.BringToFront();
@@ -136,6 +156,12 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void OnTaskMouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (e.ChangedButton == MouseButton.Right && (sender as FrameworkElement)?.DataContext is ApplicationWindow target)
+        {
+            ShowWindowMenu((FrameworkElement)sender, target);
+            e.Handled = true;
+            return;
+        }
         if (e.ChangedButton != MouseButton.Middle) return;
         // Middle click opens a new instance of the same program, as on Windows.
         if ((sender as FrameworkElement)?.DataContext is ApplicationWindow { WinFileName: { Length: > 0 } path })
@@ -144,16 +170,32 @@ public partial class TaskbarWindow : AppBarWindow
 
     // ---- Clock: opens Windows' calendar and notifications until NewDesk's own arrive (phase 3) ----
 
+    /// <summary>Right-click menu for a window button.</summary>
+    private void ShowWindowMenu(FrameworkElement anchor, ApplicationWindow window)
+    {
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+        if (window.WinFileName is { Length: > 0 } path)
+            menu.Items.Add(MenuItem(Strings.WindowNew, () => Launch(path)));
+        if (window.IsMinimized)
+            menu.Items.Add(MenuItem(Strings.WindowRestore, window.Restore));
+        else if (window.CanMinimize)
+            menu.Items.Add(MenuItem(Strings.WindowMinimize, window.Minimize));
+        menu.Items.Add(MenuItem(Strings.WindowMaximize, window.Maximize));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuItem(Strings.WindowClose, window.Close));
+        menu.IsOpen = true;
+    }
+
     private void OnClockMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left) Input.OpenNotificationCenter();
+        if (e.ChangedButton == MouseButton.Left && !_flyoutWasOpen) Input.OpenNotificationCenter();
     }
 
     // ---- Network icon ----
 
     private void OnNetworkMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left) Input.OpenQuickSettings();
+        if (e.ChangedButton == MouseButton.Left && !_flyoutWasOpen) Input.OpenQuickSettings();
         else if (e.ChangedButton == MouseButton.Right) Launch("ms-settings:network-status");
     }
 
@@ -208,7 +250,7 @@ public partial class TaskbarWindow : AppBarWindow
         // recent Windows 11 builds, so NewDesk opens the matching Windows panels itself.
         if (SystemIconConverter.IsSystemIcon(icon))
         {
-            if (e.ChangedButton == MouseButton.Left) Input.OpenQuickSettings();
+            if (e.ChangedButton == MouseButton.Left && !_flyoutWasOpen) Input.OpenQuickSettings();
             else if (e.ChangedButton == MouseButton.Right) Launch(SystemIconConverter.SettingsPage(icon));
             e.Handled = true;
             return;

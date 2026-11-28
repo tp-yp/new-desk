@@ -135,12 +135,15 @@
             <ItemsControl x:Name="SystemTrayList" VerticalAlignment="Center" Margin="4,0,0,0"
                           ItemsPanel="{StaticResource Row}" ItemTemplate="{StaticResource TrayIconTemplate}" />
 
-            <StackPanel x:Name="Clock" Margin="8,0,4,0" VerticalAlignment="Center" Background="Transparent" MouseUp="OnClockMouseUp">
+            <Border x:Name="ClockButton" Margin="4,0,0,0" Height="40" Padding="8,0" CornerRadius="4" Background="Transparent"
+                    MouseUp="OnClockMouseUp" MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave">
+            <StackPanel x:Name="Clock" VerticalAlignment="Center">
                 <TextBlock x:Name="ClockTime" HorizontalAlignment="Right" FontSize="12"
                            Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                 <TextBlock x:Name="ClockDate" HorizontalAlignment="Right" FontSize="12"
                            Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
             </StackPanel>
+            </Border>
         </StackPanel>
     </Grid>
 </appbar:AppBarWindow>
