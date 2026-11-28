@@ -55,7 +55,7 @@ internal static class TrayIcons
         }
     }
 
-    private static string? KeyOf(NotifyIcon icon) => TrayLayout.KeyOf(icon.Path, icon.GUID);
+    private static string? KeyOf(NotifyIcon icon) => TrayLayout.KeyOf(icon.Path, icon.GUID, icon.Title);
 
     public static bool IsIndicator(NotifyIcon icon) => Indicators.Contains(icon.GUID);
 
@@ -65,7 +65,12 @@ internal static class TrayIcons
 
     public static void SetOnBar(NotifyIcon icon, bool onBar)
     {
-        if (KeyOf(icon) is not { } key) return;
+        if (KeyOf(icon) is not { } key)
+        {
+            Log.Write($"Tray: icon \"{icon.Title}\" has no program, GUID or title; its place can't be remembered.");
+            return;
+        }
+        Log.Write($"Tray: {(onBar ? "show on bar" : "move to overflow")}: {key}");
         if (onBar ? !OnBar.Add(key) : !OnBar.Remove(key)) return;
         try
         {

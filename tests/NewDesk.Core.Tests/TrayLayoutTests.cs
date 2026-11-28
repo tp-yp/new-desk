@@ -11,6 +11,7 @@ public class TrayLayoutTests
         Assert.Equal(@"c:\apps\tool.exe", TrayLayout.KeyOf(@"C:\Apps\Tool.exe", guid));
         Assert.Equal("7820ae76-23e3-4229-82c1-e41cb67d5b9c", TrayLayout.KeyOf(null, guid));
         Assert.Null(TrayLayout.KeyOf("  ", Guid.Empty));
+        Assert.Equal("title:my tool", TrayLayout.KeyOf(null, Guid.Empty, "My Tool\nrunning"));
     }
 
     [Fact]
@@ -78,5 +79,45 @@ public class TrayLayoutTests
         var text = HebrewDate.Format(new DateTime(2026, 11, 29));
         if (text is null) return; // no ICU culture data on this machine
         Assert.Contains("כסלו", text);
+    }
+}
+
+public class ToastPayloadTests
+{
+    [Fact]
+    public void Reads_title_body_and_protocol_launch()
+    {
+        var xml = """
+            <toast activationType="protocol" launch="https://example.com/mail/1">
+              <visual><binding template="ToastGeneric">
+                <text>Dana</text><text>Lunch?</text><text>Tomorrow at 12</text>
+                <image placement="appLogoOverride" src="x.png"/>
+              </binding></visual>
+              <actions><action content="Reply" arguments="r"/></actions>
+            </toast>
+            """;
+        var t = ToastPayload.Parse(xml)!;
+        Assert.Equal("Dana", t.Title);
+        Assert.Equal("Lunch?" + Environment.NewLine + "Tomorrow at 12", t.Body);
+        Assert.Equal("https://example.com/mail/1", t.LaunchUri);
+    }
+
+    [Fact]
+    public void Foreground_launch_is_not_a_link_and_bad_xml_is_null()
+    {
+        var t = ToastPayload.Parse("<toast launch=\"action=open\"><visual><binding template=\"ToastText01\"><text id=\"1\">Hi</text></binding></visual></toast>")!;
+        Assert.Equal("Hi", t.Title);
+        Assert.Equal("", t.Body);
+        Assert.Null(t.LaunchUri);
+        Assert.Null(ToastPayload.Parse("<tile/>"));
+        Assert.Null(ToastPayload.Parse("not xml"));
+        Assert.Null(ToastPayload.Parse("<toast><visual><binding/></visual></toast>"));
+    }
+
+    [Fact]
+    public void File_time_round_trips()
+    {
+        var when = new DateTime(2026, 11, 29, 1, 0, 0, DateTimeKind.Local);
+        Assert.Equal(when, ToastPayload.FromFileTime(when.ToFileTimeUtc()));
     }
 }

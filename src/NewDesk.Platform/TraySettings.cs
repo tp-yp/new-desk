@@ -36,7 +36,13 @@ public static partial class TraySettings
         return result;
     }
 
-    private static string? KnownFolder(Guid id)
+    private static string? KnownFolder(Guid id) => KnownFolders.Resolve(id);
+}
+
+/// <summary>Windows' special folders by their ID (Program Files, System32...).</summary>
+public static partial class KnownFolders
+{
+    public static string? Resolve(Guid id)
     {
         if (SHGetKnownFolderPath(ref id, 0, 0, out var path) != 0) return null;
         try { return Marshal.PtrToStringUni(path); }

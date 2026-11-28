@@ -10,12 +10,16 @@ using NewDesk.Platform;
 
 namespace NewDesk.Shell;
 
-/// <summary>A notification a tray program sent (a "balloon"). Windows still shows its own pop-up for it.</summary>
+/// <summary>A notification in the clock panel: from Windows' notification centre, or from a tray program.</summary>
 public sealed class NotificationEntry
 {
+    private readonly NotificationBalloon? _balloon;
+    private readonly string? _launchUri;
+    private readonly string? _appId;
+
     internal NotificationEntry(NotificationBalloon balloon)
     {
-        Balloon = balloon;
+        _balloon = balloon;
         Title = balloon.Title ?? "";
         Text = balloon.Info ?? "";
         App = balloon.NotifyIcon?.Title?.Split('\n')[0].Trim() ?? "";
@@ -23,39 +27,164 @@ public sealed class NotificationEntry
         Received = balloon.Received == default ? DateTime.Now : balloon.Received;
     }
 
-    internal NotificationBalloon Balloon { get; }
+    internal NotificationEntry(StoredToast toast, string app, ImageSource? icon)
+    {
+        StoreId = toast.Id;
+        _appId = toast.AppId;
+        _launchUri = toast.Content.LaunchUri;
+        Title = toast.Content.Title;
+        Text = toast.Content.Body;
+        App = app;
+        AppIcon = icon;
+        Received = toast.Arrived;
+    }
+
+    /// <summary>The notification's id in Windows' store, or null for a tray program's notification.</summary>
+    internal long? StoreId { get; }
     public string Title { get; }
     public string Text { get; }
     public string App { get; }
     public ImageSource? AppIcon { get; }
     public DateTime Received { get; }
-    public string Time => Received.ToString("t", CultureInfo.CurrentCulture);
+    public string Time => Received.Date == DateTime.Today
+        ? Received.ToString("t", CultureInfo.CurrentCulture)
+        : Received.ToString("g", CultureInfo.CurrentCulture);
+
+    /// <summary>What a click does: the notification's link if it has one, else the app that sent it.</summary>
+    internal void Activate()
+    {
+        Popups.AllowAnyForeground();
+        if (_balloon is not null)
+        {
+            _balloon.Click();
+            return;
+        }
+        if (_launchUri is not null)
+        {
+            Shell.Open(_launchUri);
+            return;
+        }
+        if (string.IsNullOrEmpty(_appId)) return;
+        // Desktop programs registered by path ("{folder-guid}\\app.exe") open by their file; others through the Apps folder.
+        var path = TrayLayout.ExpandKnownFolder(_appId, KnownFolders.Resolve);
+        if (path is not null && path != _appId && System.IO.File.Exists(path)) Shell.Open(path);
+        else WindowsPins.Launch(new PinnedApp(WindowsPins.StoreAppPath(_appId), _appId, null, App));
+    }
 }
 
-/// <summary>Notifications kept for the clock panel, shared by all bars.</summary>
+/// <summary>
+/// Notifications for the clock panel, shared by all bars. When Windows' notification store can be
+/// read, it shows everything Windows' own notification centre has. Otherwise it keeps the
+/// notifications tray programs send (Windows still shows its own pop-ups for those).
+/// </summary>
 internal static class NotificationCenter
 {
     public static ObservableCollection<NotificationEntry> Entries { get; } = [];
+
+    private static readonly List<NotificationEntry> Balloons = [];
+    private static readonly Dictionary<string, (string Name, ImageSource? Icon)> Apps = new(StringComparer.OrdinalIgnoreCase);
+    private static List<long> _inStore = [];
+    private static bool _storeReadable;
+    private static DateTime _lastOpened = DateTime.Now;
+    private static DispatcherTimer? _debounce;
+    private static System.IO.FileSystemWatcher? _watcher;
+    private static bool _reading;
 
     /// <summary>True when something arrived since the clock panel was last opened (the dot on the clock).</summary>
     public static bool HasUnread { get; private set; }
 
     public static event Action? Changed;
 
-    public static void Attach(NotificationArea tray) =>
-        tray.NotificationBalloonShown += (_, e) =>
+    public static void Attach(NotificationArea? tray, Dispatcher ui)
+    {
+        if (tray is not null)
+            tray.NotificationBalloonShown += (_, e) =>
+            {
+                if (string.IsNullOrWhiteSpace(e.Balloon.Title) && string.IsNullOrWhiteSpace(e.Balloon.Info)) return;
+                // Windows also gets this notification and shows its own pop-up; NewDesk only keeps a copy.
+                e.Handled = true;
+                Balloons.Insert(0, new NotificationEntry(e.Balloon));
+                while (Balloons.Count > 50) Balloons.RemoveAt(Balloons.Count - 1);
+                if (!_storeReadable)
+                {
+                    HasUnread = true;
+                    Publish(Balloons);
+                }
+            };
+
+        _debounce = new DispatcherTimer(TimeSpan.FromSeconds(1.5), DispatcherPriority.Background, (_, _) => { _debounce!.Stop(); Refresh(); }, ui);
+        _debounce.Stop();
+        _watcher = WindowsNotifications.Watch(() => ui.BeginInvoke(() => { _debounce.Stop(); _debounce.Start(); }));
+        Refresh();
+    }
+
+    public static void Detach()
+    {
+        _watcher?.Dispose();
+        _watcher = null;
+        _debounce?.Stop();
+    }
+
+    /// <summary>Reads Windows' store in the background, then updates the list on the UI thread.</summary>
+    public static void Refresh()
+    {
+        if (_reading || _debounce is null) return;
+        _reading = true;
+        var ui = _debounce.Dispatcher;
+        Task.Run(() => WindowsNotifications.Read()).ContinueWith(t =>
         {
-            if (string.IsNullOrWhiteSpace(e.Balloon.Title) && string.IsNullOrWhiteSpace(e.Balloon.Info)) return;
-            // Windows also gets this notification and shows its own pop-up; NewDesk only keeps a copy.
-            e.Handled = true;
-            Entries.Insert(0, new NotificationEntry(e.Balloon));
-            while (Entries.Count > 50) Entries.RemoveAt(Entries.Count - 1);
-            HasUnread = true;
-            Changed?.Invoke();
-        };
+            ui.BeginInvoke(() =>
+            {
+                _reading = false;
+                var toasts = t.IsCompletedSuccessfully ? t.Result : null;
+                _storeReadable = toasts is not null;
+                if (toasts is null)
+                {
+                    Publish(Balloons);
+                    return;
+                }
+                _inStore = toasts.Select(x => x.Id).ToList();
+                if (toasts.Any(x => x.Arrived > _lastOpened)) HasUnread = true;
+                Publish(toasts.Select(x =>
+                {
+                    var (name, icon) = AppOf(x.AppId);
+                    return new NotificationEntry(x, name, icon);
+                }).ToList());
+            });
+        }, TaskScheduler.Default);
+    }
+
+    private static (string Name, ImageSource? Icon) AppOf(string appId)
+    {
+        if (Apps.TryGetValue(appId, out var known)) return known;
+        string name;
+        ImageSource? icon;
+        var path = TrayLayout.ExpandKnownFolder(appId, KnownFolders.Resolve);
+        if (path is not null && path != appId && System.IO.File.Exists(path))
+        {
+            name = System.IO.Path.GetFileNameWithoutExtension(path);
+            try { name = System.Diagnostics.FileVersionInfo.GetVersionInfo(path).FileDescription is { Length: > 0 } d ? d : name; }
+            catch (System.IO.FileNotFoundException) { }
+            icon = PinService.IconOf(new PinnedApp(path, null, path, name));
+        }
+        else
+        {
+            name = WindowsPins.StoreAppName(appId);
+            icon = PinService.IconOfStoreApp(appId);
+        }
+        return Apps[appId] = (name, icon);
+    }
+
+    private static void Publish(IReadOnlyList<NotificationEntry> entries)
+    {
+        Entries.Clear();
+        foreach (var e in entries) Entries.Add(e);
+        Changed?.Invoke();
+    }
 
     public static void MarkRead()
     {
+        _lastOpened = DateTime.Now;
         if (!HasUnread) return;
         HasUnread = false;
         Changed?.Invoke();
@@ -63,12 +192,16 @@ internal static class NotificationCenter
 
     public static void Remove(NotificationEntry entry)
     {
+        if (entry.StoreId is { } id) WindowsNotifications.Dismiss([id], _inStore);
+        Balloons.Remove(entry);
         Entries.Remove(entry);
         Changed?.Invoke();
     }
 
     public static void Clear()
     {
+        WindowsNotifications.Dismiss(Entries.Where(e => e.StoreId is not null).Select(e => e.StoreId!.Value).ToList(), _inStore);
+        Balloons.Clear();
         Entries.Clear();
         HasUnread = false;
         Changed?.Invoke();
@@ -106,6 +239,7 @@ public partial class CalendarPanel : PanelWindow
         UpdateTime();
         ShowToday();
         NotificationCenter.MarkRead();
+        NotificationCenter.Refresh();
         UpdateEmpty();
         _clock.Start();
     }
@@ -143,8 +277,7 @@ public partial class CalendarPanel : PanelWindow
         if ((sender as FrameworkElement)?.DataContext is not NotificationEntry entry) return;
         try
         {
-            Popups.AllowAnyForeground();
-            entry.Balloon.Click();
+            entry.Activate();
         }
         catch (Exception ex)
         {

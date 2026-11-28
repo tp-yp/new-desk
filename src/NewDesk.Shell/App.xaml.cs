@@ -93,7 +93,7 @@ public partial class App : Application
 
         _network = new NetworkStatus(Dispatcher);
         _status = new SystemStatus(Dispatcher);
-        if (_shellManager.NotificationArea is { IsFailed: false } tray) NotificationCenter.Attach(tray);
+        NotificationCenter.Attach(_shellManager.NotificationArea is { IsFailed: false } tray ? tray : null, Dispatcher);
         _panels = new Panels(_shellManager.NotificationArea is { IsFailed: false } t ? t : null, _status, _network);
 
         var screens = AppBarScreen.FromAllScreens();
@@ -175,6 +175,7 @@ public partial class App : Application
         }
         _panels?.Close();
         _panels = null;
+        NotificationCenter.Detach();
         foreach (var bar in _taskbars)
         {
             try
@@ -238,6 +239,8 @@ public partial class App : Application
             start.Close();
             // Build every panel (all their XAML) and read what they show, without showing them.
             new Panels(null, status, network).Close();
+            var toasts = WindowsNotifications.Read();
+            Log.Write($"Self-check: Windows notification store {(WindowsNotifications.Exists ? (toasts is null ? "UNREADABLE" : $"read, {toasts.Count} toast(s)") : "absent")}.");
             Log.Write($"Self-check: sound={status.HasSound} ({status.Volume}%), battery={status.HasBattery} ({status.BatteryPercent}%), network={network.IconKind}, tray layout keys from Windows: {TraySettings.WindowsPromoted().Count}, Hebrew date: {NewDesk.Core.HebrewDate.Format(DateTime.Today) ?? "-"}.");
             var links = CheckShortcutReading();
             var apps = AppCatalog.CountNow();

@@ -16,10 +16,14 @@ public static class TrayLayout
     /// How an icon is remembered: by its program's file when there is one (survives restarts and
     /// title changes), else by the icon's GUID. Lower case, so comparisons are simple.
     /// </summary>
-    public static string? KeyOf(string? programPath, Guid guid)
+    public static string? KeyOf(string? programPath, Guid guid, string? title = null)
     {
         if (!string.IsNullOrWhiteSpace(programPath)) return programPath.Trim().ToLowerInvariant();
-        return guid == Guid.Empty ? null : guid.ToString("D", CultureInfo.InvariantCulture);
+        if (guid != Guid.Empty) return guid.ToString("D", CultureInfo.InvariantCulture);
+        // Some programs (often ones running as administrator) don't let Windows tell which file they
+        // are; their tooltip's first line is then the only stable thing to remember them by.
+        var first = title?.Split('\n')[0].Trim();
+        return string.IsNullOrEmpty(first) ? null : "title:" + first.ToLowerInvariant();
     }
 
     /// <summary>Reads the list of icons kept on the bar; null if there is none yet (so the caller can import).</summary>
@@ -100,4 +104,48 @@ public static class HebrewDate
             return null;
         }
     }
+}
+
+/// <summary>What NewDesk shows of a Windows toast notification, read from its XML.</summary>
+public sealed record ToastContent(string Title, string Body, string? LaunchUri);
+
+public static class ToastPayload
+{
+    /// <summary>
+    /// Reads a toast's XML: the first text line is the title, the others the body. The launch value is
+    /// returned only when the toast opens a link (activationType="protocol"), the only kind NewDesk can
+    /// open itself. Null when the XML is not a toast or has no text.
+    /// </summary>
+    public static ToastContent? Parse(string? xml)
+    {
+        if (string.IsNullOrWhiteSpace(xml)) return null;
+        try
+        {
+            var doc = System.Xml.Linq.XDocument.Parse(xml.Trim('\0', ' ', '\r', '\n', '﻿'));
+            var toast = doc.Root;
+            if (toast is null || toast.Name.LocalName != "toast") return null;
+            var binding = toast.Descendants().FirstOrDefault(e => e.Name.LocalName == "binding");
+            var texts = (binding ?? toast).Descendants()
+                .Where(e => e.Name.LocalName == "text" && e.Parent?.Name.LocalName is "binding" or "group" or "subgroup")
+                .Select(e => e.Value.Trim())
+                .Where(t => t.Length > 0)
+                .ToList();
+            if (texts.Count == 0) return null;
+            string? launch = null;
+            if (string.Equals((string?)toast.Attribute("activationType"), "protocol", StringComparison.OrdinalIgnoreCase)
+                && (string?)toast.Attribute("launch") is { Length: > 0 } uri
+                && Uri.TryCreate(uri, UriKind.Absolute, out var parsed)
+                && parsed.Scheme is not ("file" or "javascript"))
+                launch = uri;
+            return new ToastContent(texts[0], string.Join(Environment.NewLine, texts.Skip(1)), launch);
+        }
+        catch (System.Xml.XmlException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Windows stores times as FILETIME (100 ns ticks since 1601, UTC).</summary>
+    public static DateTime FromFileTime(long fileTime) =>
+        fileTime > 0 && fileTime < DateTime.MaxValue.ToFileTimeUtc() ? DateTime.FromFileTimeUtc(fileTime).ToLocalTime() : DateTime.Now;
 }
