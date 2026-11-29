@@ -166,8 +166,17 @@ public sealed class ThumbnailPreview : Window
     private FrameworkElement Card(ApplicationWindow window, double scale)
     {
         // Each preview keeps its window's shape, fitted into the largest box Windows 11 uses.
-        var thumbnail = window.IsMinimized ? 0 : Thumbnails.Register(_handle, window.Handle);
+        // Minimized windows too: Windows keeps their last picture, and its own taskbar shows it the same way
+        // ("show desktop" minimizes everything, so skipping them left only icons).
+        var thumbnail = Thumbnails.Register(_handle, window.Handle);
         var (pw, ph) = Thumbnails.SourceSize(thumbnail);
+        if (thumbnail != 0 && (pw < 32 || ph < 32))
+        {
+            // Nothing worth showing (an empty or tiny window): the icon stands in.
+            Thumbnails.Unregister(thumbnail);
+            thumbnail = 0;
+            (pw, ph) = (0, 0);
+        }
         double w = MaxThumbWidth, h = MaxThumbHeight * 0.75;
         if (pw > 0 && ph > 0)
         {
@@ -176,7 +185,7 @@ public sealed class ThumbnailPreview : Window
             h = Math.Max(40, ph / scale * fit);
         }
 
-        // A minimized window has nothing to show: its icon stands in, as on Windows.
+        // Under the preview, the program's icon: it shows when Windows has no picture of the window.
         var area = new Border
         {
             Width = w,
