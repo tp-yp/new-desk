@@ -21,9 +21,10 @@ public enum WallpaperFit
 /// <summary>
 /// One desktop page, like one Android home screen: a folder whose contents are shown as icons,
 /// and optionally its own background picture. <see cref="Folder"/> null means Windows' own Desktop.
-/// <see cref="Wallpaper"/> null means Windows' current background.
+/// <see cref="Wallpaper"/> null means Windows' current background. <see cref="Id"/> never changes,
+/// even when the page is renamed or moved; the page's own taskbar pins are kept under it.
 /// </summary>
-public sealed record DesktopPage(string Name, string? Folder = null, string? Wallpaper = null, WallpaperFit Fit = WallpaperFit.Fill)
+public sealed record DesktopPage(string Name, string? Folder = null, string? Wallpaper = null, WallpaperFit Fit = WallpaperFit.Fill, string? Id = null)
 {
     public bool IsWindowsDesktop => string.IsNullOrWhiteSpace(Folder);
 }
@@ -41,13 +42,22 @@ public sealed class DesktopSet
 
     public DesktopSet(IEnumerable<DesktopPage>? pages = null, int current = 0, bool enabled = true)
     {
-        _pages = (pages ?? []).Where(p => p is not null).Select(Clean).ToList();
-        if (_pages.Count == 0) _pages.Add(new DesktopPage(DefaultName));
+        var given = (pages ?? []).Where(p => p is not null).ToList();
+        IdsAdded = given.Any(p => string.IsNullOrWhiteSpace(p.Id));
+        _pages = given.Select(Clean).ToList();
+        if (_pages.Count == 0)
+        {
+            _pages.Add(Clean(new DesktopPage(DefaultName)));
+            IdsAdded = true;
+        }
         Current = Math.Clamp(current, 0, _pages.Count - 1);
         Enabled = enabled;
     }
 
     public IReadOnlyList<DesktopPage> Pages => _pages;
+
+    /// <summary>Some page had no ID yet (an older file, or a new set) and got one: save, so it keeps it.</summary>
+    public bool IdsAdded { get; }
 
     public int Current { get; private set; }
 
@@ -117,6 +127,7 @@ public sealed class DesktopSet
         Folder = string.IsNullOrWhiteSpace(page.Folder) ? null : page.Folder.Trim(),
         Wallpaper = string.IsNullOrWhiteSpace(page.Wallpaper) ? null : page.Wallpaper.Trim(),
         Fit = Enum.IsDefined(page.Fit) ? page.Fit : WallpaperFit.Fill,
+        Id = string.IsNullOrWhiteSpace(page.Id) ? Guid.NewGuid().ToString("N") : page.Id.Trim(),
     };
 
     // ---- File ----

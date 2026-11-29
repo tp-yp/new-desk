@@ -28,6 +28,11 @@ internal static class Strings
     public const string StartLoading = "טוען את רשימת האפליקציות...";
     public const string StartApps = "אפליקציות";
     public const string StartFiles = "קבצים ותיקיות";
+    public const string LanguageHint = "לחיצה: בחירת שפת מקלדת. החלפה מהירה: Alt+Shift או Win+רווח";
+    public const string LanguageSettings = "הגדרות שפה ומקלדת";
+    public const string StartLayoutSuggestion = "התכוונת ל: {0}";
+    public const string StartAppsFor = "אפליקציות עבור \"{0}\"";
+    public const string StartFilesFor = "קבצים ותיקיות עבור \"{0}\"";
     public const string StartNothingFound = "לא נמצאו תוצאות";
     public const string StartOpen = "פתח";
     public const string StartRecent = "אחרונים";

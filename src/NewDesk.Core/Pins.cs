@@ -96,3 +96,28 @@ public static partial class PinList
     [GeneratedRegex(@"[A-Za-z0-9][A-Za-z0-9.\-]*_[a-z0-9]{13}![A-Za-z0-9.\-]+")]
     private static partial Regex StoreAppId();
 }
+
+/// <summary>Where a taskbar button dragged by the user may land.</summary>
+public static class TaskOrder
+{
+    /// <summary>
+    /// The place a dragged button goes. Pinned buttons come first on the bar (their order is saved);
+    /// the other running programs follow them. A button moves only inside its own part.
+    /// </summary>
+    public static int DropIndex(int from, int to, int pinnedCount, int count)
+    {
+        var pinned = from < pinnedCount;
+        var first = pinned ? 0 : pinnedCount;
+        var last = pinned ? pinnedCount - 1 : count - 1;
+        return Math.Clamp(to, first, Math.Max(first, last));
+    }
+
+    public static List<T> Move<T>(IReadOnlyList<T> items, int from, int to)
+    {
+        var list = items.ToList();
+        var item = list[from];
+        list.RemoveAt(from);
+        list.Insert(Math.Clamp(to, 0, list.Count), item);
+        return list;
+    }
+}

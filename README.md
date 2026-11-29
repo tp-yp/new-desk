@@ -13,6 +13,19 @@ Explorer's. It shows open windows (click to switch or minimize, middle-click for
 the tray icons of running apps, and a clock. The Start button and the Windows key open NewDesk's own
 Start menu; right-click the Start button for Windows' Start menu, Task Manager, Settings and the way out.
 
+### Taskbar extras
+
+- **Window previews**: hover a running program's button to see live previews of its windows (drawn by
+  Windows' compositor, like Windows' own taskbar). Click a preview to bring that window to the front, the
+  X or a middle click closes it. A program with several windows opens its previews on click as well.
+- **Drag to reorder**: drag a button sideways. Pinned buttons stay among the pinned ones and their order is
+  saved; other running programs keep their place until they close.
+- **Pins per desktop page**: every desktop page has its own taskbar pins
+  (`%LOCALAPPDATA%\NewDesk\pins\<page id>.json`). A new page starts with what is pinned in Windows; the
+  first page keeps the pins NewDesk had before.
+- **Keyboard language**: "ENG" / "HEB" for the window being typed in (only when more than one language is
+  installed). Click to pick a language for that window, right-click for language settings.
+
 ### Start menu
 
 - **Pinned** programs at the top (NewDesk's own list, `%LOCALAPPDATA%\NewDesk\start-pins.json`; the first
@@ -29,7 +42,9 @@ Start menu; right-click the Start button for Windows' Start menu, Task Manager, 
 - **Search**: type anywhere in the menu. Programs are matched by name (start of the name, start of a word,
   initials like "vsc", or anywhere); files and folders come from Windows Search's index, or, if the index
   can't be asked, from a short look through the user's own folders. The last result runs the same search
-  in File Explorer. Enter opens the
+  in File Explorer. Text typed with the wrong keyboard language ("שדג" meant as "asd", or "akuo" meant as
+  "שלום") is also looked up as the other language's keys, with a "Did you mean" row that fixes the text and
+  switches the keyboard. Enter opens the
   first result, the arrow keys move through them, Esc clears or closes.
 - Right-click a program: open, pin to Start or the taskbar, uninstall (opens Windows' Apps settings), and for
   desktop programs (not Store apps, as in Windows) run as administrator and open its shortcut's location.

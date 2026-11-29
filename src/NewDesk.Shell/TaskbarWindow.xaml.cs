@@ -24,6 +24,8 @@ public partial class TaskbarWindow : AppBarWindow
     public const double BarHeight = 48;
 
     private readonly DispatcherTimer _clockTimer;
+    private readonly DispatcherTimer _languageTimer;
+    private readonly DispatcherTimer _hoverTimer;
     private readonly TaskGrouper? _grouper;
 
     // Snapshot taken when a mouse button goes down on the bar, before anything changes focus.
@@ -83,6 +85,19 @@ public partial class TaskbarWindow : AppBarWindow
         _clockTimer.Tick += (_, _) => UpdateClock();
         UpdateClock();
         _clockTimer.Start();
+
+        LanguageButton.ToolTip = Strings.LanguageHint;
+        _languageTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _languageTimer.Tick += (_, _) => UpdateLanguage();
+        UpdateLanguage();
+        _languageTimer.Start();
+
+        _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _hoverTimer.Tick += (_, _) =>
+        {
+            _hoverTimer.Stop();
+            if (_hovered is { } button && button.IsMouseOver && !_dragging) ShowPreview(button);
+        };
     }
 
     protected override void CustomClosing()
@@ -92,6 +107,8 @@ public partial class TaskbarWindow : AppBarWindow
         _network.PropertyChanged -= OnStatusChanged;
         _status.PropertyChanged -= OnStatusChanged;
         _clockTimer.Stop();
+        _languageTimer.Stop();
+        _hoverTimer.Stop();
         _grouper?.Dispose();
     }
 
@@ -203,10 +220,11 @@ public partial class TaskbarWindow : AppBarWindow
 
         if (group.IsMultiple)
         {
-            // Several windows of one program: let the user pick one (thumbnails come later).
-            ShowWindowList((FrameworkElement)sender, group);
+            // Several windows of one program: their previews open at once, and the user picks one.
+            ShowPreview((FrameworkElement)sender);
             return;
         }
+        App.Previews.HidePreview();
         Toggle(group.First);
     }
 
@@ -219,17 +237,129 @@ public partial class TaskbarWindow : AppBarWindow
             window.BringToFront();
     }
 
-    private void ShowWindowList(FrameworkElement anchor, TaskGroup group)
+    // ---- Window previews: hovering a running program's button shows its windows ----
+
+    private FrameworkElement? _hovered;
+
+    private void OnTaskMouseEnter(object sender, MouseEventArgs e)
     {
-        var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
-        foreach (var window in group.Windows.ToList())
+        if (sender is not FrameworkElement { DataContext: TaskGroup group } button) return;
+        _hovered = button;
+        App.Previews.CancelHide();
+        if (_dragging || !group.IsRunning)
         {
-            var item = MenuItem(window.Title, () => Toggle(window));
-            item.Icon = new Image { Source = window.Icon, Width = 16, Height = 16 };
-            if (_foregroundAtPress == window.Handle) item.FontWeight = FontWeights.SemiBold;
-            menu.Items.Add(item);
+            App.Previews.ScheduleHide();
+            return;
         }
-        menu.IsOpen = true;
+        // Moving from one button to the next while previews are open switches them at once, as on Windows.
+        if (App.Previews.IsVisible) ShowPreview(button);
+        else _hoverTimer.Start();
+    }
+
+    private void OnTaskMouseLeave(object sender, MouseEventArgs e)
+    {
+        if (sender == _hovered) _hovered = null;
+        _hoverTimer.Stop();
+        App.Previews.ScheduleHide();
+    }
+
+    private void ShowPreview(FrameworkElement button)
+    {
+        if (button.DataContext is TaskGroup { IsRunning: true } group)
+            App.Previews.ShowFor(group, Handle, button, Flyouts.Foreground());
+    }
+
+    // ---- Dragging buttons to another place on the bar ----
+
+    private TaskGroup? _dragGroup;
+    private Point _dragStart;
+    private bool _dragging;
+
+    private static TaskGroup? GroupUnder(object source)
+    {
+        for (var d = source as DependencyObject; d is not null; d = VisualTreeHelper.GetParent(d))
+            if (d is FrameworkElement { DataContext: TaskGroup group }) return group;
+        return null;
+    }
+
+    private void OnTaskListPressed(object sender, MouseButtonEventArgs e)
+    {
+        _dragGroup = GroupUnder(e.OriginalSource);
+        _dragStart = e.GetPosition(TaskList);
+        _dragging = false;
+    }
+
+    private void OnTaskListMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragGroup is null || _grouper is null) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            EndDrag();
+            return;
+        }
+        var at = e.GetPosition(TaskList);
+        if (!_dragging)
+        {
+            // A touchpad press wobbles a little; only a real move starts a drag.
+            if (Math.Abs(at.X - _dragStart.X) < Math.Max(8, SystemParameters.MinimumHorizontalDragDistance * 2)) return;
+            _dragging = true;
+            _hoverTimer.Stop();
+            App.Previews.HidePreview();
+            Mouse.Capture(TaskList, CaptureMode.SubTree);
+        }
+
+        // The button follows the pointer: it takes the place of the button under it.
+        var groups = _grouper.Groups;
+        var from = groups.IndexOf(_dragGroup);
+        if (from < 0) return;
+        for (var i = 0; i < groups.Count; i++)
+        {
+            if (TaskList.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement item) continue;
+            var left = item.TranslatePoint(new Point(0, 0), TaskList).X;
+            var right = item.TranslatePoint(new Point(item.ActualWidth, 0), TaskList).X;
+            if (at.X < Math.Min(left, right) || at.X >= Math.Max(left, right)) continue;
+            var to = NewDesk.Core.TaskOrder.DropIndex(from, i, groups.Count(g => g.Pin is not null), groups.Count);
+            if (to != from) groups.Move(from, to);
+            break;
+        }
+        MarkDragged();
+    }
+
+    /// <summary>The button being dragged is drawn faded, like Windows does.</summary>
+    private void MarkDragged()
+    {
+        if (_grouper is null) return;
+        foreach (var g in _grouper.Groups)
+            if (TaskList.ItemContainerGenerator.ContainerFromItem(g) is UIElement item)
+                item.Opacity = _dragging && g == _dragGroup ? 0.6 : 1;
+    }
+
+    private void OnTaskListReleased(object sender, MouseButtonEventArgs e)
+    {
+        if (!_dragging)
+        {
+            _dragGroup = null;
+            return;
+        }
+        // The drop must not also count as a click on the button.
+        e.Handled = true;
+        EndDrag();
+    }
+
+    private void OnTaskListLostCapture(object sender, MouseEventArgs e)
+    {
+        if (_dragging) EndDrag();
+    }
+
+    private void EndDrag()
+    {
+        var wasDragging = _dragging;
+        _dragging = false;
+        _dragGroup = null;
+        if (Mouse.Captured == TaskList) Mouse.Capture(null);
+        MarkDragged();
+        // Pinned programs keep their new order (saved in NewDesk's pin file); others only until they close.
+        if (wasDragging) _grouper?.SaveOrder();
     }
 
     private void OnTaskMouseUp(object sender, MouseButtonEventArgs e)
@@ -238,6 +368,7 @@ public partial class TaskbarWindow : AppBarWindow
 
         if (e.ChangedButton == MouseButton.Right)
         {
+            App.Previews.HidePreview();
             ShowWindowMenu((FrameworkElement)sender, group);
             e.Handled = true;
         }
@@ -368,6 +499,62 @@ public partial class TaskbarWindow : AppBarWindow
     }
 
     private void UpdateUnread() => UnreadDot.Visibility = NotificationCenter.HasUnread ? Visibility.Visible : Visibility.Collapsed;
+
+    // ---- Keyboard language ----
+
+    private string? _languageShown;
+    private int _languageCountCheck;
+    private int _languageCount;
+
+    /// <summary>Follows the language of the window being typed in, like Windows' indicator.</summary>
+    private void UpdateLanguage()
+    {
+        // How many languages are installed changes rarely; check every few seconds.
+        if (_languageCountCheck-- <= 0)
+        {
+            _languageCountCheck = 12;
+            _languageCount = KeyboardLanguage.Installed().Count;
+            LanguageButton.Visibility = _languageCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (_languageCount < 2) return;
+        var current = KeyboardLanguage.Current();
+        if (current is null || current.Short == _languageShown) return;
+        _languageShown = current.Short;
+        LanguageText.Text = current.Short;
+        LanguageButton.ToolTip = current.Name + Environment.NewLine + Strings.LanguageHint;
+    }
+
+    /// <summary>Left click: the installed languages, to pick one for the window in front. Right click: language settings.</summary>
+    private void OnLanguageMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        var target = _foregroundAtPress;
+        if (e.ChangedButton == MouseButton.Right)
+        {
+            var settings = new ContextMenu { PlacementTarget = LanguageButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+            settings.Items.Add(MenuItem(Strings.LanguageSettings, () => Launch("ms-settings:regionlanguage")));
+            settings.IsOpen = true;
+            e.Handled = true;
+            return;
+        }
+        if (e.ChangedButton != MouseButton.Left || _flyoutWasOpen) return;
+        var current = KeyboardLanguage.Current();
+        var menu = new ContextMenu { PlacementTarget = LanguageButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+        foreach (var language in KeyboardLanguage.Installed())
+        {
+            var item = MenuItem($"{language.Short}   {language.Name}", () =>
+            {
+                KeyboardLanguage.Switch(target, language.Layout);
+                // Give the language back to the window the user was typing in.
+                if (target != 0) Popups.BringToFront(target);
+            });
+            item.IsCheckable = false;
+            item.IsChecked = current?.Layout == language.Layout;
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuItem(Strings.LanguageSettings, () => Launch("ms-settings:regionlanguage")));
+        menu.IsOpen = true;
+    }
 
     // ---- Quick settings button and the hidden icons arrow ----
 

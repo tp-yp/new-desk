@@ -95,6 +95,23 @@ public class DesktopTests
     }
 
     [Fact]
+    public void Every_page_keeps_its_own_id()
+    {
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        var old = new DesktopSet([new("A", Id: "keep"), new("B")]);
+        Assert.True(old.IdsAdded);
+        Assert.Equal("keep", old.Pages[0].Id);
+        old.Add(new DesktopPage("C"));
+        old.ReplaceCurrent(old.CurrentPage with { Name = "C2" });
+        Assert.Equal(3, old.Pages.Select(p => p.Id).Distinct().Count());
+        old.Save(file);
+        var loaded = DesktopSet.Load(file)!;
+        Assert.False(loaded.IdsAdded);
+        Assert.Equal(old.Pages.Select(p => p.Id), loaded.Pages.Select(p => p.Id));
+        File.Delete(file);
+    }
+
+    [Fact]
     public void Missing_or_damaged_file_loads_null()
     {
         var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
@@ -110,7 +127,8 @@ public class DesktopTests
         var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
         File.WriteAllText(file, """{ "enabled": true, "pages": [ { "name": "X", "folder": "C:\\X", "fit": "tile" } ] }""");
         var set = DesktopSet.Load(file)!;
-        Assert.Equal(new DesktopPage("X", @"C:\X", null, WallpaperFit.Tile), set.CurrentPage);
+        Assert.Equal(new DesktopPage("X", @"C:\X", null, WallpaperFit.Tile, set.CurrentPage.Id), set.CurrentPage);
+        Assert.True(set.IdsAdded);
         File.Delete(file);
     }
 }
