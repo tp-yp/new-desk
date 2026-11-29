@@ -75,10 +75,35 @@ public sealed class SettingsWindow : Window
         colors.Children.Add(modes);
         colors.Children.Add(Label(Strings.SetAccent, top: 16));
         colors.Children.Add(swatches);
-        if (s.Style != ShellStyle.Material)
-            colors.Children.Add(Toggle(Strings.SetTransparency, Strings.SetTransparencyHint, s.Transparency,
-                on => { UiSettings.Current.Transparency = on; SaveLook(); }, top: 16));
+        colors.Children.Add(Toggle(Strings.SetTransparency,
+            s.Style == ShellStyle.Material ? Strings.SetTransparencyHintMaterial : Strings.SetTransparencyHint, s.Transparency,
+            on => { UiSettings.Current.Transparency = on; SaveLook(); }, top: 16));
         Section(Strings.SetColors, Card(colors));
+
+        // ---- Taskbar ----
+        var bar = new StackPanel();
+        bar.Children.Add(Label(Strings.SetAlignment));
+        bar.Children.Add(Choice(
+            [(NewDesk.Core.AppsAlignment.Center, Strings.SetAlignCenter), (NewDesk.Core.AppsAlignment.Start, Strings.SetAlignStart)],
+            s.AppsAlignment, value => { UiSettings.Current.AppsAlignment = value; UiSettings.Save(); }));
+        bar.Children.Add(Label(Strings.SetHeight, top: 16));
+        bar.Children.Add(Choice(
+            NewDesk.Core.TaskbarLayout.Heights.Select(h => (h, h == 48 ? $"{h} ({Strings.SetHeightNormal})" : h.ToString(CultureInfo.CurrentCulture))).ToArray(),
+            NewDesk.Core.TaskbarLayout.ClampHeight(s.TaskbarHeight), value => { UiSettings.Current.TaskbarHeight = value; UiSettings.Save(); }));
+        bar.Children.Add(Label(Strings.SetBarDate, top: 16));
+        bar.Children.Add(Choice(
+            [(NewDesk.Core.BarDateMode.FollowCalendar, Strings.SetDateFollow), (NewDesk.Core.BarDateMode.Gregorian, Strings.SetDateGregorian),
+             (NewDesk.Core.BarDateMode.Hebrew, Strings.SetDateHebrew), (NewDesk.Core.BarDateMode.Both, Strings.SetDateBoth)],
+            s.TaskbarDate, value => { UiSettings.Current.TaskbarDate = value; UiSettings.Save(); }));
+        bar.Children.Add(new TextBlock { Text = Strings.SetDateHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+        Section(Strings.SetTaskbar, Card(bar));
+
+        var items = new StackPanel();
+        items.Children.Add(new TextBlock { Text = Strings.SetItemsHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
+        items.Children.Add(_itemRows);
+        items.Children.Add(PlainButton(Strings.SetResetLayout, () => SaveLayout(null)));
+        BuildItemRows();
+        Section(Strings.SetItems, Card(items));
 
         // ---- What used to be in right-click menus ----
         var app = (App)Application.Current;
@@ -100,6 +125,115 @@ public sealed class SettingsWindow : Window
         buttons.Children.Add(PlainButton(Strings.RestoreButton, app.RestoreAndExit));
         about.Children.Add(buttons);
         Section(Strings.SetAbout, Card(about));
+    }
+
+    // ---- The taskbar's items ----
+
+    private readonly StackPanel _itemRows = new() { Margin = new Thickness(0, 0, 0, 12) };
+
+    private static string ItemName(NewDesk.Core.BarItem item) => item switch
+    {
+        NewDesk.Core.BarItem.Start => Strings.ItemStart,
+        NewDesk.Core.BarItem.Apps => Strings.ItemApps,
+        NewDesk.Core.BarItem.TrayArrow => Strings.ItemTrayArrow,
+        NewDesk.Core.BarItem.TrayIcons => Strings.ItemTrayIcons,
+        NewDesk.Core.BarItem.Language => Strings.ItemLanguage,
+        NewDesk.Core.BarItem.Network => Strings.ItemNetwork,
+        NewDesk.Core.BarItem.Volume => Strings.ItemVolume,
+        NewDesk.Core.BarItem.Battery => Strings.ItemBattery,
+        NewDesk.Core.BarItem.Time => Strings.ItemTime,
+        _ => Strings.ItemDate,
+    };
+
+    /// <summary>Saves the items' layout; the bars follow at once. Only the list is redrawn, not the window.</summary>
+    private void SaveLayout(List<NewDesk.Core.BarSlot>? layout)
+    {
+        UiSettings.Current.TaskbarItems = layout;
+        UiSettings.Save();
+        BuildItemRows();
+    }
+
+    private void BuildItemRows()
+    {
+        _itemRows.Children.Clear();
+        var layout = UiSettings.Current.Layout;
+        foreach (var zone in new[] { NewDesk.Core.BarZone.Main, NewDesk.Core.BarZone.Corner })
+        {
+            _itemRows.Children.Add(Label(zone == NewDesk.Core.BarZone.Main ? Strings.SetZoneMain : Strings.SetZoneCorner, top: _itemRows.Children.Count == 0 ? 0 : 12));
+            var slots = NewDesk.Core.TaskbarLayout.InZone(layout, zone);
+            for (var i = 0; i < slots.Count; i++)
+                _itemRows.Children.Add(ItemRow(layout, slots[i], first: i == 0, last: i == slots.Count - 1));
+        }
+    }
+
+    private UIElement ItemRow(List<NewDesk.Core.BarSlot> layout, NewDesk.Core.BarSlot slot, bool first, bool last)
+    {
+        var item = slot.Item;
+        var fixedItem = item == NewDesk.Core.BarItem.Apps;
+        var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2), LastChildFill = true };
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        DockPanel.SetDock(buttons, Dock.Right);
+        buttons.Children.Add(IconButton("\uE70E", Strings.SetMoveUp, !first,
+            () => SaveLayout(NewDesk.Core.TaskbarLayout.Move(layout, item, -1))));
+        buttons.Children.Add(IconButton("\uE70D", Strings.SetMoveDown, !last,
+            () => SaveLayout(NewDesk.Core.TaskbarLayout.Move(layout, item, +1))));
+        buttons.Children.Add(IconButton("\uE8AB", Strings.SetSwitchZone, !fixedItem,
+            () => SaveLayout(NewDesk.Core.TaskbarLayout.SwitchZone(layout, item))));
+        row.Children.Add(buttons);
+
+        var box = new CheckBox
+        {
+            IsChecked = slot.Visible,
+            IsEnabled = !fixedItem,
+            VerticalAlignment = VerticalAlignment.Center,
+            Content = new TextBlock { Text = ItemName(item), VerticalAlignment = VerticalAlignment.Center },
+        };
+        box.Click += (_, _) => SaveLayout(NewDesk.Core.TaskbarLayout.SetVisible(layout, item, box.IsChecked == true));
+        row.Children.Add(box);
+        return row;
+    }
+
+    private Button IconButton(string glyph, string tip, bool enabled, Action click)
+    {
+        var button = new Button
+        {
+            Content = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12 },
+            ToolTip = tip,
+            IsEnabled = enabled,
+            Width = 34,
+            Height = 30,
+            Padding = new Thickness(0),
+            Margin = new Thickness(4, 0, 0, 0),
+        };
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    /// <summary>A row of choices of which one is picked (segmented buttons).</summary>
+    private UIElement Choice<T>((T Value, string Text)[] options, T current, Action<T> choose)
+    {
+        var panel = new WrapPanel();
+        var buttons = new List<ToggleButton>();
+        foreach (var (value, text) in options)
+        {
+            var button = new ToggleButton
+            {
+                Content = text,
+                IsChecked = EqualityComparer<T>.Default.Equals(value, current),
+                MinWidth = 72,
+                Padding = new Thickness(12, 6, 12, 6),
+                Margin = new Thickness(0, 0, 6, 6),
+            };
+            button.Click += (_, _) =>
+            {
+                foreach (var other in buttons) other.IsChecked = other == button;
+                choose(value);
+            };
+            buttons.Add(button);
+            panel.Children.Add(button);
+        }
+        return panel;
     }
 
     private void SaveLook()

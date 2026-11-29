@@ -47,6 +47,26 @@ internal static class Screenshots
                 bar.AllowClose = true;
                 bar.Close();
 
+                // The taskbar choices from settings: icons at the side, a low bar, both dates,
+                // the clock moved next to the apps and the volume apart from the network.
+                var saved = (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems);
+                var layout = NewDesk.Core.TaskbarLayout.SwitchZone(NewDesk.Core.TaskbarLayout.Default, NewDesk.Core.BarItem.Time);
+                layout = NewDesk.Core.TaskbarLayout.Move(layout, NewDesk.Core.BarItem.Language, +1);
+                layout = NewDesk.Core.TaskbarLayout.SetVisible(layout, NewDesk.Core.BarItem.TrayArrow, false);
+                foreach (var (height, name) in new[] { (32, "low"), (64, "tall") })
+                {
+                    UiSettings.Current.AppsAlignment = NewDesk.Core.AppsAlignment.Start;
+                    UiSettings.Current.TaskbarHeight = height;
+                    UiSettings.Current.TaskbarDate = NewDesk.Core.BarDateMode.Both;
+                    UiSettings.Current.TaskbarItems = height == 32 ? layout : null;
+                    var custom = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "Ctrl+Alt+Shift+F12");
+                    custom.Show();
+                    Save(custom, Path.Combine(folder, $"{tag}-taskbar-{name}.png"));
+                    custom.AllowClose = true;
+                    custom.Close();
+                }
+                (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems) = saved;
+
                 var start = new StartMenuWindow(catalog) { ShowActivated = false, Left = 0, Top = 0 };
                 start.Width = style == ShellStyle.Material ? 580 : 660;
                 start.Height = style == ShellStyle.Material ? 740 : 730;
@@ -64,7 +84,7 @@ internal static class Screenshots
                     panel.Close();
                 }
 
-                var settings = new SettingsWindow { ShowActivated = false, Left = 0, Top = 0, Height = 1000 };
+                var settings = new SettingsWindow { ShowActivated = false, Left = 0, Top = 0, Height = 2000 };
                 settings.Show();
                 Save(settings, Path.Combine(folder, $"{tag}-settings.png"));
                 settings.Close();
@@ -90,6 +110,8 @@ internal static class Screenshots
                 row.Children.Add(new StatusIcon { Kind = kind, Level = level, Muted = muted, Charging = charging, Accent = accent, Filled = filled, Width = 48, Height = 48, Margin = new Thickness(6), Foreground = Brushes.Black });
             for (var i = 1; i <= 4; i++) Add(StatusIconKind.Wifi, i);
             Add(StatusIconKind.NoNetwork, 0);
+            row.Children.Add(new StatusIcon { Kind = StatusIconKind.Wifi, Level = 4, NoInternet = true, Filled = filled, Width = 48, Height = 48, Margin = new Thickness(6), Foreground = Brushes.Black });
+            row.Children.Add(new StatusIcon { Kind = StatusIconKind.Wired, NoInternet = !filled, Filled = filled, Width = 48, Height = 48, Margin = new Thickness(6), Foreground = Brushes.Black });
             for (var i = 0; i <= 3; i++) Add(StatusIconKind.Volume, i);
             Add(StatusIconKind.Volume, 2, muted: true);
             Add(StatusIconKind.Battery, 15, accent: Brushes.OrangeRed);

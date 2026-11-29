@@ -75,6 +75,10 @@ public partial class App : Application
             return;
         }
 
+        // A work area left moved by an earlier run that could not clean up (both NewDesk and its
+        // watchdog stopped): back to Explorer's before NewDesk reads where Explorer's taskbar is.
+        WorkArea.RestoreSaved();
+
         _hotkey = new EmergencyHotkey();
         ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
         Theme.ApplyToApplication();
@@ -95,6 +99,7 @@ public partial class App : Application
     private void StartTaskbars()
     {
         var explorerBars = ExplorerTaskbar.VisibleRects();
+        TaskbarWindow.ManagesWorkArea = true;
         var config = ShellManager.DefaultShellConfig;
         // 32 px icons, drawn at 24 px: the default 16 px icons look blurry when scaled up.
         config.TaskIconSize = ManagedShell.Common.Enums.IconSize.Large;

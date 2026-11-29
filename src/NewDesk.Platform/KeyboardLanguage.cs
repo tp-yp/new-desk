@@ -5,7 +5,7 @@ namespace NewDesk.Platform;
 
 /// <summary>One keyboard language the user has installed.</summary>
 /// <param name="Layout">Windows' handle for it (HKL).</param>
-/// <param name="Short">Three letters for the bar, like Windows shows: "ENG", "HEB".</param>
+/// <param name="Short">Three letters for the bar, like Windows shows: "ENG", "עבר".</param>
 /// <param name="Name">Its full name, in that language ("English (United States)", "עברית (ישראל)").</param>
 public sealed record KeyboardLanguageInfo(nint Layout, string Short, string Name);
 
@@ -63,7 +63,8 @@ public static partial class KeyboardLanguage
         try
         {
             var culture = CultureInfo.GetCultureInfo(languageId);
-            var shortName = culture.ThreeLetterISOLanguageName.ToUpperInvariant();
+            // Windows writes Hebrew as "עבר" on its indicator; other languages keep the three Latin letters.
+            var shortName = culture.TwoLetterISOLanguageName == "he" ? "עבר" : culture.ThreeLetterISOLanguageName.ToUpperInvariant();
             return new KeyboardLanguageInfo(layout, shortName.Length == 3 ? shortName : culture.TwoLetterISOLanguageName.ToUpperInvariant(), culture.NativeName);
         }
         catch (CultureNotFoundException)

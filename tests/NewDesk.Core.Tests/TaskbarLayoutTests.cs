@@ -1,0 +1,117 @@
+using System.Globalization;
+using NewDesk.Core;
+using Xunit;
+
+namespace NewDesk.Core.Tests;
+
+public class TaskbarLayoutTests
+{
+    [Fact]
+    public void Nothing_saved_gives_windows_order()
+    {
+        var layout = TaskbarLayout.Normalize(null);
+        Assert.Equal(TaskbarLayout.Default, layout);
+    }
+
+    [Fact]
+    public void Apps_are_always_visible_in_main()
+    {
+        var layout = TaskbarLayout.Normalize([new(BarItem.Apps, BarZone.Corner, false)]);
+        Assert.Contains(new BarSlot(BarItem.Apps, BarZone.Main, true), layout);
+        Assert.Equal(TaskbarLayout.Default.Count, layout.Count);
+    }
+
+    [Fact]
+    public void Missing_items_are_added_after_their_windows_neighbour()
+    {
+        var saved = TaskbarLayout.Default.Where(s => s.Item != BarItem.Volume).ToList();
+        var layout = TaskbarLayout.Normalize(saved);
+        var items = layout.Select(s => s.Item).ToList();
+        Assert.Equal(items.IndexOf(BarItem.Network) + 1, items.IndexOf(BarItem.Volume));
+    }
+
+    [Fact]
+    public void Duplicates_are_dropped()
+    {
+        var layout = TaskbarLayout.Normalize([new(BarItem.Time, BarZone.Main, true), new(BarItem.Time, BarZone.Corner, false)]);
+        Assert.Single(layout, s => s.Item == BarItem.Time);
+        Assert.Equal(BarZone.Main, layout.Single(s => s.Item == BarItem.Time).Zone);
+    }
+
+    [Fact]
+    public void Move_stays_inside_its_part()
+    {
+        var layout = TaskbarLayout.Default;
+        // TrayArrow is the first corner item; moving it up must not cross into the main part.
+        Assert.Equal(layout, TaskbarLayout.Move(layout, BarItem.TrayArrow, -1));
+        var moved = TaskbarLayout.Move(layout, BarItem.TrayArrow, +1);
+        Assert.Equal([BarItem.TrayIcons, BarItem.TrayArrow], TaskbarLayout.InZone(moved, BarZone.Corner).Take(2).Select(s => s.Item));
+    }
+
+    [Fact]
+    public void Switch_zone_puts_item_at_the_end_of_the_other_part()
+    {
+        var moved = TaskbarLayout.SwitchZone(TaskbarLayout.Default, BarItem.Time);
+        Assert.Equal(BarItem.Time, TaskbarLayout.InZone(moved, BarZone.Main).Last().Item);
+        Assert.Equal(TaskbarLayout.Default, TaskbarLayout.SwitchZone(TaskbarLayout.Default, BarItem.Apps));
+    }
+
+    [Fact]
+    public void Neighbouring_status_items_share_a_button()
+    {
+        var segments = TaskbarLayout.Segments(TaskbarLayout.Default, BarZone.Corner);
+        Assert.Equal(5, segments.Count);
+        Assert.True(segments[3].IsQuickSettings);
+        Assert.Equal([BarItem.Network, BarItem.Volume, BarItem.Battery], segments[3].Items);
+        Assert.True(segments[4].IsClock);
+        Assert.Equal([BarItem.Time, BarItem.Date], segments[4].Items);
+    }
+
+    [Fact]
+    public void Status_items_apart_get_their_own_buttons()
+    {
+        var layout = TaskbarLayout.Move(TaskbarLayout.Default, BarItem.Language, +1); // Network, Language, Volume...
+        layout = TaskbarLayout.Move(layout, BarItem.Language, +1);
+        var segments = TaskbarLayout.Segments(layout, BarZone.Corner);
+        Assert.Contains(segments, s => s.Items.SequenceEqual([BarItem.Network, BarItem.Volume]));
+        var hidden = TaskbarLayout.SetVisible(TaskbarLayout.Default, BarItem.Volume, false);
+        Assert.Contains(TaskbarLayout.Segments(hidden, BarZone.Corner), s => s.Items.SequenceEqual([BarItem.Network, BarItem.Battery]));
+    }
+
+    [Fact]
+    public void Unavailable_items_do_not_split_a_button()
+    {
+        var layout = TaskbarLayout.Move(TaskbarLayout.Default, BarItem.Language, +1);
+        var segments = TaskbarLayout.Segments(layout, BarZone.Corner, item => item != BarItem.Language);
+        Assert.Contains(segments, s => s.Items.SequenceEqual([BarItem.Network, BarItem.Volume, BarItem.Battery]));
+    }
+
+    [Theory]
+    [InlineData("dd/MM/yyyy", "dd/MM")]
+    [InlineData("M/d/yyyy", "M/d")]
+    [InlineData("d.M.yyyy", "d.M")]
+    [InlineData("yyyy-MM-dd", "MM-dd")]
+    [InlineData("dd/MM/yy", "dd/MM")]
+    public void Short_date_without_year(string pattern, string expected) =>
+        Assert.Equal(expected, BarDate.WithoutYear(pattern));
+
+    [Fact]
+    public void Both_dates_are_short_and_without_year()
+    {
+        var culture = CultureInfo.GetCultureInfo("he-IL");
+        var text = BarDate.Format(new DateTime(2026, 11, 29), BarDateMode.Both, false, culture, longStyle: false);
+        Assert.Matches(@"29[./]11$", text);
+        Assert.DoesNotContain("2026", text);
+        Assert.Contains("כסלו", text);
+        Assert.DoesNotContain("תשפ", text);
+    }
+
+    [Fact]
+    public void Follow_calendar_uses_hebrew_only_when_the_calendar_is_hebrew()
+    {
+        var culture = CultureInfo.GetCultureInfo("he-IL");
+        var day = new DateTime(2026, 11, 29);
+        Assert.Equal(day.ToString("d", culture), BarDate.Format(day, BarDateMode.FollowCalendar, false, culture, false));
+        Assert.Contains("כסלו", BarDate.Format(day, BarDateMode.FollowCalendar, true, culture, false));
+    }
+}

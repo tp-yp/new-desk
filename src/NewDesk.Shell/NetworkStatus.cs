@@ -20,6 +20,9 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
         _dispatcher = dispatcher;
         NetworkChange.NetworkAddressChanged += OnChanged;
         NetworkChange.NetworkAvailabilityChanged += OnChanged;
+        // Windows tells when a network gains or loses its way to the internet.
+        try { Windows.Networking.Connectivity.NetworkInformation.NetworkStatusChanged += OnWindowsStatusChanged; }
+        catch (Exception ex) { Log.Write($"Network: no status events ({ex.Message})."); }
         // Signal strength changes without any network event, so look again now and then.
         _signal = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(10) };
         _signal.Tick += (_, _) => Refresh();
@@ -34,10 +37,14 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
     /// <summary>The Wi-Fi network's name, when connected over Wi-Fi.</summary>
     public string? WifiName { get; private set; }
     public bool IsConnected => IconKind != StatusIconKind.NoNetwork;
+    /// <summary>Connected to a network that has no way to the internet (or only a sign-in page).</summary>
+    public bool NoInternet { get; private set; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private void OnChanged(object? sender, EventArgs e) => _dispatcher.BeginInvoke(Refresh);
+
+    private void OnWindowsStatusChanged(object? sender) => _dispatcher.BeginInvoke(Refresh);
 
     public void Refresh()
     {
@@ -69,6 +76,24 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
 
         WifiName = null;
         Level = 4;
+        NoInternet = false;
+        if (IconKind != StatusIconKind.NoNetwork)
+        {
+            // Like Windows: a network without internet shows "No internet", not "Connected".
+            try
+            {
+                var best = Windows.Networking.Connectivity.NetworkInformation.GetConnectionProfiles()
+                    .Select(p => SafeLevel(p))
+                    .DefaultIfEmpty(Windows.Networking.Connectivity.NetworkConnectivityLevel.None)
+                    .Max();
+                NoInternet = best != Windows.Networking.Connectivity.NetworkConnectivityLevel.InternetAccess;
+                if (name is not null && NoInternet) Log.Write($"Network: connected without internet (best level {best}).");
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"Reading internet access failed: {ex.Message}");
+            }
+        }
         if (IconKind == StatusIconKind.Wifi)
         {
             // Windows' own connection information: signal bars and the network's name.
@@ -89,9 +114,15 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
 
         Tooltip = IconKind == StatusIconKind.NoNetwork
             ? Strings.NetworkNone
-            : string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.NetworkConnected, WifiName ?? name);
-        foreach (var p in new[] { nameof(IconKind), nameof(Level), nameof(Tooltip), nameof(WifiName), nameof(IsConnected) })
+            : string.Format(System.Globalization.CultureInfo.CurrentCulture, NoInternet ? Strings.NetworkNoInternet : Strings.NetworkConnected, WifiName ?? name);
+        foreach (var p in new[] { nameof(IconKind), nameof(Level), nameof(Tooltip), nameof(WifiName), nameof(IsConnected), nameof(NoInternet) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(p));
+    }
+
+    private static Windows.Networking.Connectivity.NetworkConnectivityLevel SafeLevel(Windows.Networking.Connectivity.ConnectionProfile profile)
+    {
+        try { return profile.GetNetworkConnectivityLevel(); }
+        catch (Exception) { return Windows.Networking.Connectivity.NetworkConnectivityLevel.None; }
     }
 
     private static bool SafeHasGateway(NetworkInterface n)
@@ -103,6 +134,8 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
     public void Dispose()
     {
         _signal.Stop();
+        try { Windows.Networking.Connectivity.NetworkInformation.NetworkStatusChanged -= OnWindowsStatusChanged; }
+        catch (Exception) { }
         NetworkChange.NetworkAddressChanged -= OnChanged;
         NetworkChange.NetworkAvailabilityChanged -= OnChanged;
     }
