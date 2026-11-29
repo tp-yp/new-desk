@@ -7,9 +7,13 @@ namespace NewDesk.Platform;
 /// Explorer's own desktop (whose icons it covers). Nothing of Explorer's is changed, moved or
 /// re-parented; NewDesk's window only places itself. Close it and Explorer's desktop is there as before.
 ///
-/// Explorer's desktop is not always at the very bottom: "Show desktop" (Win+D) raises it above the
-/// programs. A standard out-of-process event hook (no code goes into Explorer) tells NewDesk when
-/// something new comes to the front, so its desktop follows Explorer's up and down.
+/// Explorer's desktop is not always at the very bottom: "Show desktop" (Win+D, the touchpad gesture)
+/// raises it above the programs. So NewDesk's window names Explorer's desktop window (Progman) as its
+/// owner, the way desktop widget programs do: Windows then keeps it right above the desktop wherever
+/// the desktop goes, and never minimizes it with the programs. Only NewDesk's own window is changed.
+/// If Explorer stops responding, the window lets go of its owner (so NewDesk is not held up), and
+/// takes the new one when Explorer restarts. A standard out-of-process event hook (no code goes into
+/// Explorer) also tells NewDesk when something new comes to the front, to keep its place.
 /// </summary>
 public sealed partial class DesktopLayer : IDisposable
 {
@@ -28,6 +32,10 @@ public sealed partial class DesktopLayer : IDisposable
     private readonly WinEventProc _onEvent; // kept alive while the hook exists
     private readonly nint _foregroundHook, _restoreHook;
     private bool _placing;
+    private readonly nint _originalOwner;
+    private nint _owner;
+    private int _logged;
+    private const int GWLP_HWNDPARENT = -8;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WINDOWPOS
@@ -45,7 +53,9 @@ public sealed partial class DesktopLayer : IDisposable
         _hwnd = hwnd;
         var style = (long)Native.GetWindowLongPtr(hwnd, GWL_EXSTYLE);
         Native.SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)((style | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW));
-        _onEvent = (_, _, _, _, _, _, _) => Check();
+        _originalOwner = Native.GetWindowLongPtr(hwnd, GWLP_HWNDPARENT);
+        Watch();
+        _onEvent = (_, ev, _, _, _, _, _) => Check(ev);
         _foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0, _onEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
         _restoreHook = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, 0, _onEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
         Sink();
@@ -98,8 +108,31 @@ public sealed partial class DesktopLayer : IDisposable
 
     private bool _loggedMinimize, _loggedCloak;
 
-    private void Check()
+    /// <summary>
+    /// Call every few seconds: keeps Explorer's desktop as the owner while it responds, lets go of it
+    /// while it hangs, and follows a restarted Explorer to its new desktop window.
+    /// </summary>
+    public void Watch()
     {
+        var progman = Native.FindWindowEx(0, 0, "Progman", null);
+        var wanted = progman != 0 && !IsHungAppWindow(progman) ? progman : 0;
+        if (wanted == _owner) return;
+        Native.SetWindowLongPtr(_hwnd, GWLP_HWNDPARENT, wanted != 0 ? wanted : _originalOwner);
+        Log.Write(wanted != 0
+            ? $"Desktop: kept above Explorer's desktop window 0x{wanted:X}."
+            : progman != 0 ? "Desktop: Explorer's desktop is not responding; let go of it for now." : "Desktop: Explorer's desktop window is gone.");
+        _owner = wanted;
+        Sink();
+    }
+
+    private void Check(uint ev)
+    {
+        // The first few events are logged with where things stand, to see on a test PC what Windows does.
+        if (ev == EVENT_SYSTEM_FOREGROUND && _logged < 6)
+        {
+            _logged++;
+            Log.Write($"Desktop: front window {ClassOf(Native.GetForegroundWindow())}; Explorer's desktop top {ClassOf(ExplorerDesktopTop())}; ours {(IsIconic(_hwnd) ? "minimized" : Native.IsWindowVisible(_hwnd) ? "visible" : "hidden")}, {StackPlace()}.");
+        }
         if (IsIconic(_hwnd)) ShowWindowAsync(_hwnd, SW_SHOWNOACTIVATE);
         // Windows can also hide a window by "cloaking" it, which no program may undo for another. Logged
         // once, so a test run tells whether that is what happened.
@@ -156,6 +189,26 @@ public sealed partial class DesktopLayer : IDisposable
         return progman;
     }
 
+    /// <summary>"above/below Explorer's desktop", by walking the window stack.</summary>
+    private string StackPlace()
+    {
+        var desktop = ExplorerDesktopTop();
+        for (var w = GetTopWindow(0); w != 0; w = GetWindow(w, GW_HWNDNEXT))
+        {
+            if (w == _hwnd) return "above Explorer's desktop";
+            if (w == desktop) return "BELOW Explorer's desktop";
+        }
+        return "not in the stack";
+    }
+
+    private static unsafe string ClassOf(nint hwnd)
+    {
+        if (hwnd == 0) return "(none)";
+        var buffer = stackalloc char[64];
+        var length = GetClassName(hwnd, buffer, 64);
+        return length > 0 ? new string(buffer, 0, length) : "?";
+    }
+
     private static unsafe bool ClassIs(nint hwnd, string name)
     {
         var buffer = stackalloc char[32];
@@ -165,6 +218,9 @@ public sealed partial class DesktopLayer : IDisposable
 
     public void Dispose()
     {
+        // Let go of Explorer's window first, so closing NewDesk's desktop never touches Explorer's.
+        if (_owner != 0) Native.SetWindowLongPtr(_hwnd, GWLP_HWNDPARENT, _originalOwner);
+        _owner = 0;
         if (_foregroundHook != 0) UnhookWinEvent(_foregroundHook);
         if (_restoreHook != 0) UnhookWinEvent(_restoreHook);
         GC.KeepAlive(_onEvent);
@@ -176,6 +232,10 @@ public sealed partial class DesktopLayer : IDisposable
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool IsIconic(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsHungAppWindow(nint hwnd);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

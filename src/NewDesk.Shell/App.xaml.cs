@@ -158,6 +158,19 @@ public partial class App : Application
         {
             var desktop = new DesktopWindow(_desktops);
             desktop.TurnOffRequested += () => SetDesktopEnabled(false);
+            desktop.Lost += () =>
+            {
+                // Explorer restarted and took the window with it: open it again once Explorer is back.
+                Log.Write("Desktop window was closed from outside; opening it again.");
+                _desktop = null;
+                var again = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                again.Tick += (_, _) =>
+                {
+                    again.Stop();
+                    if (!IsExiting && _desktops is { Enabled: true }) OpenDesktop();
+                };
+                again.Start();
+            };
             desktop.Show();
             _desktop = desktop;
             Log.Write($"Desktop opened ({_desktops.Count} page(s)).");

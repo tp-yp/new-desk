@@ -55,7 +55,8 @@ background, so nothing looks different until you add pages.
   be shown by other programs, so NewDesk draws its own, as Files does.
 - **Icons** behave as on Windows' desktop: double-click or Enter opens, F2 or a slow second click on a
   selected icon renames it in place (Enter keeps, Esc cancels), Delete sends to the Recycle Bin, Ctrl+C /
-  Ctrl+X / Ctrl+V. **Drag** icons to any place on the grid; drop them on a folder icon to put them in it;
+  Ctrl+X / Ctrl+V. Select several icons by drawing a rectangle on empty space (Ctrl adds), or with
+  Ctrl+click; their menu acts on all of them and can move them to another page. **Drag** icons to any place on the grid; drop them on a folder icon to put them in it;
   hold them at the left or right edge of the screen to flip pages, or drop them on a page dot, to move
   them to another page's folder. Changes in the folder show up at once.
 - On the page that shows Windows' Desktop folder, only what Explorer's desktop shows appears: the files of
@@ -63,7 +64,9 @@ background, so nothing looks different until you add pages.
   (by default the Recycle Bin). Libraries, Control Panel and the like stay hidden.
 - Pages are kept in `%LOCALAPPDATA%\NewDesk\desktops.json` and icon places in `desktop-icons.json`.
   Windows' own background and desktop icon settings are only read.
-- "Show desktop" (Win+D, the touchpad gesture) does not take NewDesk's desktop away.
+- "Show desktop" (Win+D, the touchpad gesture) does not take NewDesk's desktop away: its window names
+  Explorer's desktop window as its owner (as desktop widget programs do), so Windows keeps it with the
+  desktop. If Explorer stops responding NewDesk lets go of it, and it follows a restarted Explorer.
 - Main screen only for now.
 
 The desktop is a window of NewDesk's that stays behind all programs, right above Explorer's desktop, and

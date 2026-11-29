@@ -162,6 +162,10 @@ internal static class Strings
     public const string MenuMoreOptions = "הצג אפשרויות נוספות";
     public const string MenuNew = "חדש";
     public const string MenuNewFolder = "תיקייה";
+    public const string MenuSelectedCount = "{0} פריטים נבחרו";
+    public const string MenuOpenAll = "פתח את כולם";
+    public const string MenuCopyPaths = "העתק כנתיבים";
+    public const string MenuMoveToDesktop = "העבר לשולחן עבודה";
     public const string MenuNewDeskDesktop = "שולחנות העבודה של NewDesk";
     public const string MenuWindowsStart = "תפריט התחל של Windows";
     public const string HotkeyHint = "מקש חירום: {0} מחזיר את Windows וסוגר.";

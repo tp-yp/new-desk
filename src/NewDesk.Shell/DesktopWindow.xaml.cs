@@ -58,6 +58,11 @@ public partial class DesktopWindow : Window
     /// <summary>The user chose "Back to Windows' desktop" from the menu.</summary>
     public event Action? TurnOffRequested;
 
+    /// <summary>The window was closed by something other than NewDesk (Explorer restarting took it along).</summary>
+    public event Action? Lost;
+
+    private DispatcherTimer? _watch;
+
     public DesktopWindow(DesktopSet set)
     {
         _set = set;
@@ -111,7 +116,11 @@ public partial class DesktopWindow : Window
         DragLeave += OnDragLeave;
         Drop += OnDrop;
         Closing += OnClosing;
-        Closed += (_, _) => Cleanup();
+        Closed += (_, _) =>
+        {
+            Cleanup();
+            if (!AllowClose) Lost?.Invoke();
+        };
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(PlaceOnScreen, DispatcherPriority.Background);
         ContentRendered += (_, _) => _layer?.Sink();
     }
@@ -125,6 +134,9 @@ public partial class DesktopWindow : Window
         _source = HwndSource.FromHwnd(_handle);
         _source?.AddHook(WndProc);
         _layer = new DesktopLayer(_handle);
+        _watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _watch.Tick += (_, _) => _layer?.Watch();
+        _watch.Start();
         PlaceOnScreen();
         ShowPage(0);
     }
@@ -184,7 +196,11 @@ public partial class DesktopWindow : Window
     {
         if (AllowClose)
         {
+            _watch?.Stop();
             if (_layer is not null) _layer.AllowHide = true;
+            // Let go of Explorer's desktop window before closing.
+            _layer?.Dispose();
+            _layer = null;
             return;
         }
         e.Cancel = true;
@@ -203,6 +219,7 @@ public partial class DesktopWindow : Window
     private void Cleanup()
     {
         _toastTimer.Stop();
+        _watch?.Stop();
         CleanupIcons();
         _source?.RemoveHook(WndProc);
         _layer?.Dispose();

@@ -40,10 +40,16 @@ public partial class DesktopWindow
 
     private Renaming? _renaming;
 
+    // Selecting with a rectangle drawn on empty space.
+    private Point? _bandStart;
+    private HashSet<ShellItem> _bandBase = [];
+    private bool _bandToggles;
+
     private sealed record Renaming(ShellItem Item, TextBox Editor, TextBlock Label, string Extension, string Folder);
 
     private void InitIcons()
     {
+        Icons.LostMouseCapture += (_, _) => { if (_bandStart is not null) EndBand(); };
         _savedGrids = IconGridFile.Load(IconsFile);
         _saveIcons = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _saveIcons.Tick += (_, _) => SaveIcons();
@@ -195,8 +201,17 @@ public partial class DesktopWindow
         _deferredSelect = null;
         if (item is null)
         {
-            // A press on empty space clears the selection, as on Explorer's desktop.
-            if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) Icons.UnselectAll();
+            // A press on empty space clears the selection (Ctrl keeps it) and starts a selection rectangle.
+            var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+            if (!ctrl) Icons.UnselectAll();
+            if (_panel is not null && e.ClickCount == 1)
+            {
+                _bandStart = e.GetPosition(_panel);
+                _bandToggles = ctrl;
+                _bandBase = ctrl ? Selected().ToHashSet() : [];
+                Icons.CaptureMouse();
+                e.Handled = true;
+            }
         }
         else if (plain && e.ClickCount == 1 && Icons.SelectedItems.Count > 1 && Icons.SelectedItems.Contains(item))
         {
@@ -209,6 +224,12 @@ public partial class DesktopWindow
 
     private void OnIconsMouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (_bandStart is not null)
+        {
+            EndBand();
+            e.Handled = true;
+            return;
+        }
         if (_dragged) return;
         if (_deferredSelect is { } only)
         {
@@ -435,8 +456,42 @@ public partial class DesktopWindow
 
     // ---- Drag and drop ----
 
+    private void EndBand()
+    {
+        _bandStart = null;
+        _bandBase = [];
+        if (_panel is not null) _panel.Band = null;
+        if (Icons.IsMouseCaptured) Icons.ReleaseMouseCapture();
+    }
+
+    /// <summary>Selects the icons the rectangle touches (with Ctrl: flips them, keeping the rest).</summary>
+    private void UpdateBand(Point to)
+    {
+        if (_bandStart is not { } from || _panel is null) return;
+        var band = new Rect(from, to);
+        if (band.Width < 3 && band.Height < 3) return;
+        _panel.Band = band;
+        foreach (var data in Icons.Items)
+        {
+            if (data is not ShellItem item || Icons.ItemContainerGenerator.ContainerFromItem(item) is not ListBoxItem container) continue;
+            bool hit;
+            try { hit = band.IntersectsWith(container.TransformToAncestor(_panel).TransformBounds(new Rect(container.RenderSize))); }
+            catch (InvalidOperationException) { continue; }
+            var wanted = _bandToggles ? _bandBase.Contains(item) ^ hit : hit;
+            var selected = Icons.SelectedItems.Contains(item);
+            if (wanted && !selected) Icons.SelectedItems.Add(item);
+            else if (!wanted && selected) Icons.SelectedItems.Remove(item);
+        }
+    }
+
     private void OnIconsMouseMove(object sender, MouseEventArgs e)
     {
+        if (_bandStart is not null)
+        {
+            if (e.LeftButton != MouseButtonState.Pressed) EndBand();
+            else if (_panel is not null) UpdateBand(e.GetPosition(_panel));
+            return;
+        }
         if (e.LeftButton != MouseButtonState.Pressed || _pressItem is null || _ownDrag is not null || _renaming is not null) return;
         var moved = e.GetPosition(this) - _pressPoint;
         if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance) return;

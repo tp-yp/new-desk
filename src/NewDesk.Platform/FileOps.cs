@@ -52,6 +52,30 @@ public static partial class FileOps
         if (!SHObjectProperties(0, 2 /* SHOP_FILEPATH */, path, null)) Log.Write($"Could not show properties of {path}.");
     }
 
+    /// <summary>Windows' Properties window for several items together (their shell item IDs, from the desktop).</summary>
+    public static void ShowProperties(nint[] absoluteIds)
+    {
+        if (absoluteIds.Length == 0) return;
+        var iid = new Guid("0000010e-0000-0000-C000-000000000046"); // IDataObject
+        if (SHCreateDataObject(0, (uint)absoluteIds.Length, absoluteIds, 0, in iid, out var data) != 0 || data == 0)
+        {
+            Log.Write("Could not show properties of the selection.");
+            return;
+        }
+        try
+        {
+            var result = SHMultiFileProperties(data, 0);
+            if (result != 0) Log.Write($"Properties of the selection failed: 0x{result:X}.");
+        }
+        finally { Marshal.Release(data); }
+    }
+
+    [LibraryImport("shell32.dll")]
+    private static partial int SHCreateDataObject(nint folder, uint count, nint[] ids, nint inner, in Guid iid, out nint data);
+
+    [LibraryImport("shell32.dll")]
+    private static partial int SHMultiFileProperties(nint data, uint flags);
+
     [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SHObjectProperties(nint hwnd, uint type, string name, string? page);

@@ -21,6 +21,9 @@ public sealed class IconPanel : Panel
     private static readonly Pen MarkerPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0xA0, 0xFF, 0xFF, 0xFF)), 1));
 
     private Cell? _marker;
+    private Rect? _band;
+    private static readonly Brush BandFill = Frozen(new SolidColorBrush(Color.FromArgb(0x40, 0x3A, 0x96, 0xDD)));
+    private static readonly Pen BandPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0xE0, 0x3A, 0x96, 0xDD)), 1));
 
     public IconPanel() => Background = Brushes.Transparent;
 
@@ -38,6 +41,18 @@ public sealed class IconPanel : Panel
         {
             if (_marker == value) return;
             _marker = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>The selection rectangle being drawn with the mouse (null: none).</summary>
+    public Rect? Band
+    {
+        get => _band;
+        set
+        {
+            if (_band == value) return;
+            _band = value;
             InvalidateVisual();
         }
     }
@@ -80,6 +95,7 @@ public sealed class IconPanel : Panel
             rect.Inflate(-3, -3);
             dc.DrawRoundedRectangle(MarkerFill, MarkerPen, rect, 6, 6);
         }
+        if (_band is { } band) dc.DrawRectangle(BandFill, BandPen, band);
     }
 
     private static T Frozen<T>(T freezable) where T : Freezable

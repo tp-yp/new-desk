@@ -69,21 +69,47 @@ public partial class DesktopWindow
         }
         var single = items.Count == 1 ? items[0] : null;
         var menu = NewMenu();
+        if (single is null)
+        {
+            menu.Items.Add(new MenuItem
+            {
+                Header = string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.MenuSelectedCount, items.Count),
+                IsEnabled = false,
+                FontWeight = FontWeights.SemiBold,
+            });
+        }
         menu.Items.Add(ButtonRow(menu,
-            ("", Strings.MenuCut, true, () => ToClipboard(items, cut: true)),
-            ("", Strings.MenuCopy, true, () => ToClipboard(items, cut: false)),
-            ("", Strings.MenuRename, single is not null, () => { if (single is not null) BeginRename(single); }),
-            ("", Strings.MenuDelete, true, () => DeleteItems(items, permanently: false))));
+            ("\uE8C6", Strings.MenuCut, true, () => ToClipboard(items, cut: true)),
+            ("\uE8C8", Strings.MenuCopy, true, () => ToClipboard(items, cut: false)),
+            ("\uE8AC", Strings.MenuRename, single is not null, () => { if (single is not null) BeginRename(single); }),
+            ("\uE74D", Strings.MenuDelete, true, () => DeleteItems(items, permanently: false))));
         menu.Items.Add(new Separator());
-        var open = Item(Strings.MenuOpen, "", () => Open(items));
+        var open = Item(single is null ? Strings.MenuOpenAll : Strings.MenuOpen, "\uE8E5", () => Open(items));
         open.FontWeight = FontWeights.SemiBold;
         menu.Items.Add(open);
         if (single is { IsFolder: false })
-            menu.Items.Add(Item(Strings.MenuOpenWith, "", () => ShellVerb(single.Path, "openas")));
-        menu.Items.Add(Item(Strings.MenuCopyPath, "", () => CopyPaths(items)));
-        menu.Items.Add(Item(Strings.MenuProperties, "", () => FileOps.ShowProperties(items[0].Path)));
+            menu.Items.Add(Item(Strings.MenuOpenWith, "\uE7AC", () => ShellVerb(single.Path, "openas")));
+        // Move the selection to another desktop page (its folder), like dragging it onto that page.
+        var others = _set.Pages.Select((p, i) => (Page: p, Index: i))
+            .Where(p => p.Index != _set.Current && Directory.Exists(FolderOf(p.Page)) && !FileOps.SameFolder(FolderOf(p.Page), _folder.Path)).ToList();
+        if (others.Count > 0)
+        {
+            var move = Item(Strings.MenuMoveToDesktop, "\uE8DE", null);
+            foreach (var (page, _) in others)
+            {
+                var target = FolderOf(page);
+                move.Items.Add(Item(page.Name, "\uE7F4", () => FileOps.Move(items.Select(i => i.Path).ToList(), target)));
+            }
+            menu.Items.Add(move);
+        }
+        menu.Items.Add(Item(single is null ? Strings.MenuCopyPaths : Strings.MenuCopyPath, "\uE62F", () => CopyPaths(items)));
+        menu.Items.Add(Item(Strings.MenuProperties, "\uE946", () =>
+        {
+            if (single is not null) FileOps.ShowProperties(single.Path);
+            else FileOps.ShowProperties(items.Select(i => i.AbsolutePidl).Where(p => p != 0).ToArray());
+        }));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item(Strings.MenuMoreOptions, "", () => Dispatcher.BeginInvoke(() => ShowClassicItemMenu(items))));
+        menu.Items.Add(Item(Strings.MenuMoreOptions, "\uE712", () => Dispatcher.BeginInvoke(() => ShowClassicItemMenu(items))));
         menu.IsOpen = true;
     }
 
