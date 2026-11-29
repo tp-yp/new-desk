@@ -63,7 +63,7 @@ internal static class Strings
     public const string SetCheckBoxesHint = "תיבת סימון מופיעה על סמל כשמצביעים עליו או כשהוא נבחר. לחיצה עליה מוסיפה את הפריט לבחירה או מוציאה אותו, בלי לבטל את השאר.";
     public const string SetAlignGrid = "יישור סמלים לרשת";
     public const string SetAlignGridHint = "כבוי: סמל נשאר בדיוק במקום שבו שחררתם אותו. הדלקה מחדש מחזירה את הסמלים לרשת.";
-    public const string SetPageBarSize = "גודל מחוון הדפים (הנקודות והחצים בתחתית)";
+    public const string SetPageBarSize = "גודל מחוון הדפים - הנקודות והחצים בתחתית";
     public const string SetDesktop = "שולחן העבודה של NewDesk";
     public const string SetDesktopHint = "דפי שולחן עבודה עם החלקה. כבוי: שולחן העבודה של Windows.";
     public const string SetBatteryPercent = "אחוז סוללה בשורת המשימות במקום סמל";
