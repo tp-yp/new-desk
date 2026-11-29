@@ -36,10 +36,11 @@ internal static class WindowLook
             BorderBrush = border,
             BorderThickness = new Thickness(1),
             CornerRadius = theme.PanelRadius,
+            Padding = new Thickness(4),
             Child = content,
         };
         sheet.SizeChanged += (_, e) =>
-            content.Clip = new RectangleGeometry(new Rect(0, 0, Math.Max(0, e.NewSize.Width - 2), Math.Max(0, e.NewSize.Height - 2)), radius - 1, radius - 1);
+            content.Clip = new RectangleGeometry(new Rect(0, 0, Math.Max(0, e.NewSize.Width - 10), Math.Max(0, e.NewSize.Height - 10)), radius - 5, radius - 5);
         return sheet;
     }
 

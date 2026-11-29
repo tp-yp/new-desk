@@ -180,7 +180,7 @@ public partial class QuickSettingsPanel : PanelWindow
         if (!Look.IsMaterial) return;
         SetMaterialTile(MWifiTile, wifiOn, _network.WifiName ?? (wifiOn ? Strings.QsOn : Strings.QsOff), MWifiGlyph, MWifiLabel, MWifiState, MWifiChevron);
         SetMaterialTile(MBluetoothTile, btOn, btOn ? Strings.QsOn : Strings.QsOff, MBluetoothGlyph, MBluetoothLabel, MBluetoothState, MBluetoothChevron);
-        MSaverTile.Visibility = _status.HasBattery ? Visibility.Visible : Visibility.Hidden;
+        MSaverTile.Visibility = MBatteryChip.Visibility = _status.HasBattery ? Visibility.Visible : Visibility.Collapsed;
         SetMaterialTile(MSaverTile, _status.BatterySaver, _status.BatterySaver ? Strings.QsOn : Strings.QsOff, null, MSaverLabel, MSaverState, null);
         MSaverIcon.Foreground = _status.BatterySaver ? _onAccent : TextBrush;
         MSaverIcon.Knockout = _status.BatterySaver ? _accent : TileOffBrush;

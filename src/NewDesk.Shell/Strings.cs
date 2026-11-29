@@ -16,7 +16,7 @@ internal static class Strings
     public const string SetStyleMacHint = "בקרוב.";
     public const string SetColors = "צבעים";
     public const string SetMode = "מצב";
-    public const string SetModeSystem = "כמו ב-Windows";
+    public const string SetModeSystem = "לפי Windows";
     public const string SetModeLight = "בהיר";
     public const string SetModeDark = "כהה";
     public const string SetAccent = "צבע הדגשה";

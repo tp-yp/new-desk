@@ -50,6 +50,7 @@ internal static class Screenshots
                 var start = new StartMenuWindow(catalog) { ShowActivated = false, Left = 0, Top = 0 };
                 start.Width = style == ShellStyle.Material ? 580 : 660;
                 start.Height = style == ShellStyle.Material ? 740 : 730;
+                start.PrepareForScreenshot();
                 start.Show();
                 Save(start, Path.Combine(folder, $"{tag}-start.png"));
                 start.AllowClose = true;

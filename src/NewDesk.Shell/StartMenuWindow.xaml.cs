@@ -235,6 +235,9 @@ public partial class StartMenuWindow : Window
         UpdatePinnedEmpty();
     }
 
+    /// <summary>For the screenshot check in CI: the menu as it looks when it opens.</summary>
+    internal void PrepareForScreenshot() => ResetView();
+
     private void HideMenu(bool fromDeactivate)
     {
         if (!IsVisible) return;
