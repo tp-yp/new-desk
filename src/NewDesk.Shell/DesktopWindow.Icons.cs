@@ -707,7 +707,7 @@ public partial class DesktopWindow
         var key = KeyOf(item);
         if (!_snap && grid.FreeOf(key) is { } spot) return new Point(spot.X, spot.Y);
         var cell = grid.CellOf(key);
-        return new Point(IconPanel.Pad + cell.Col * IconPanel.CellWidth, IconPanel.Pad + cell.Row * IconPanel.CellHeight);
+        return _panel?.RectOf(cell).TopLeft ?? default;
     }
 
     /// <summary>Whether the press was on an icon's check box.</summary>
@@ -727,7 +727,8 @@ public partial class DesktopWindow
         var scale = s.PageBarScale;
         PageBar.LayoutTransform = scale == 1 ? Transform.Identity : new ScaleTransform(scale, scale);
         NameToast.Margin = new Thickness(0, 0, 0, 12 + 28 * scale);
-        Icons.Tag = s.DesktopCheckBoxes;
+        // A plain text mark the icon template's triggers compare against (see DesktopWindow.xaml).
+        Icons.Tag = s.DesktopCheckBoxes ? "checks" : null;
         var snapChanged = _snap != s.DesktopAlignToGrid;
         _snap = s.DesktopAlignToGrid;
         if (_panel is null) return;

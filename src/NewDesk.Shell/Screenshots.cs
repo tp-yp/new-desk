@@ -34,6 +34,7 @@ internal static class Screenshots
             Pump(() => false, TimeSpan.FromSeconds(2)); // icons
 
             Icons(Path.Combine(folder, "icons.png"));
+            DesktopIcons(Path.Combine(folder, "desktop-checkboxes.png"));
             foreach (var style in new[] { ShellStyle.Windows11, ShellStyle.Material })
             foreach (var light in new[] { true, false })
             {
@@ -128,6 +129,34 @@ internal static class Screenshots
         rows.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         rows.Arrange(new Rect(rows.DesiredSize));
         Write(rows, (int)rows.DesiredSize.Width, (int)rows.DesiredSize.Height, file);
+    }
+
+    /// <summary>A sample item for the desktop icon picture.</summary>
+    private sealed record SampleIcon(string DisplayName, ImageSource? ExtraLargeIcon);
+
+    /// <summary>Desktop icons with check boxes on: the second is selected (its box is checked).</summary>
+    private static void DesktopIcons(string file)
+    {
+        var desktop = new DesktopWindow(DesktopWindow.LoadSet()) { AllowClose = true };
+        try
+        {
+            var list = new ListBox
+            {
+                ItemContainerStyle = (Style)desktop.FindResource("IconItem"),
+                ItemTemplate = (DataTemplate)desktop.FindResource("IconTemplate"),
+                SelectionMode = SelectionMode.Extended,
+                Background = new SolidColorBrush(Color.FromRgb(0x2D, 0x4F, 0x7C)),
+                Tag = "checks",
+                ItemsPanel = new ItemsPanelTemplate(new FrameworkElementFactory(typeof(WrapPanel))),
+                ItemsSource = new[] { new SampleIcon("Report.docx", null), new SampleIcon("Photos", null), new SampleIcon("Notes.txt", null) },
+            };
+            var window = new Window { Content = list, Width = 320, Height = 160, WindowStyle = WindowStyle.None, ShowActivated = false, Left = 0, Top = 0 };
+            window.Show();
+            list.SelectedIndex = 1;
+            Save(window, file);
+            window.Close();
+        }
+        finally { desktop.Close(); }
     }
 
     private static void Save(Window window, string file)
