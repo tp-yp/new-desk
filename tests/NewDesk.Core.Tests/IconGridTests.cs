@@ -96,4 +96,41 @@ public class IconGridTests
         Assert.Empty(IconGridFile.Load(file));
         File.Delete(file);
     }
+
+    [Fact]
+    public void Free_spots_keep_a_cell_and_never_push_others()
+    {
+        var grid = Grid(3, ("a", 0, 0), ("b", 0, 1));
+        grid.MoveFree([("c", new Cell(0, 0), new FreeSpot(10, 20))]);
+        Assert.Equal(new Cell(0, 0), grid.CellOf("a"));
+        Assert.Equal(new FreeSpot(10, 20), grid.FreeOf("c"));
+        Assert.NotEqual(new Cell(0, 0), grid.CellOf("c"));
+        Assert.NotEqual(grid.CellOf("b"), grid.CellOf("c"));
+        // A new icon does not land in the cell the free icon reserved.
+        var reserved = grid.CellOf("c");
+        Assert.NotEqual(reserved, grid.CellOf("d"));
+    }
+
+    [Fact]
+    public void Snapped_move_puts_a_free_icon_back_on_the_grid()
+    {
+        var grid = Grid(3);
+        grid.MoveFree([("a", new Cell(2, 2), new FreeSpot(300, 250))]);
+        grid.Move([("a", new Cell(1, 1))]);
+        Assert.Null(grid.FreeOf("a"));
+        Assert.Equal(new Cell(1, 1), grid.CellOf("a"));
+    }
+
+    [Fact]
+    public void Free_spot_follows_rename_and_goes_with_forget()
+    {
+        var grid = new IconGrid(null, new Dictionary<string, FreeSpot> { ["old.txt"] = new(5, 6), ["bad"] = new(-1, 3) });
+        grid.SetRows(3);
+        Assert.Null(grid.FreeOf("bad"));
+        grid.CellOf("old.txt");
+        grid.Rename("old.txt", "new.txt");
+        Assert.Equal(new FreeSpot(5, 6), grid.FreeOf("new.txt"));
+        grid.Forget("new.txt");
+        Assert.Null(grid.FreeOf("new.txt"));
+    }
 }

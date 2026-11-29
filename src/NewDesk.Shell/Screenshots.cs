@@ -88,7 +88,7 @@ internal static class Screenshots
                 settings.Show();
                 Save(settings, Path.Combine(folder, $"{tag}-settings.png"));
                 // The rest of the page (the screen is not tall enough for all of it).
-                for (var page = 2; page <= 3; page++)
+                for (var page = 2; page <= 4; page++)
                 {
                     ((ScrollViewer)settings.Content).ScrollToVerticalOffset((page - 1) * 650);
                     Save(settings, Path.Combine(folder, $"{tag}-settings{page}.png"));

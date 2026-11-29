@@ -471,6 +471,8 @@ public partial class App : Application
             var desktopSet = DesktopWindow.LoadSet();
             new DesktopWindow(desktopSet) { AllowClose = true }.Close();
             Log.Write($"Self-check: desktop pages {desktopSet.Count}, Windows desktop folder has {DesktopWindow.CountDesktopItems()} item(s), wallpaper {(WindowsWallpaper.PicturePath() is null ? "none (colour)" : "found")} ({WindowsWallpaper.Fit()}).");
+            var openWith = ShellVerbs.OpenWithApps(Path.Combine(Path.GetTempPath(), "newdesk-check.txt"));
+            Log.Write($"Self-check: \"Open with\" for .txt offers {openWith.Count} program(s): {string.Join(", ", openWith.Select(a => a.Name))}.");
             Log.Write($"Self-check passed ({screens.Count} screen(s), {links} shortcut(s) read, {apps} Start app(s), {files} file(s) found by search).");
             return 0;
         }

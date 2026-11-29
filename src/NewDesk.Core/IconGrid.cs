@@ -6,6 +6,12 @@ namespace NewDesk.Core;
 public readonly record struct Cell(int Col, int Row);
 
 /// <summary>
+/// Where an icon sits when "align icons to grid" is off: its top-left corner, in device-independent
+/// pixels from the reading-start side and the top of the icon area.
+/// </summary>
+public readonly record struct FreeSpot(int X, int Y);
+
+/// <summary>
 /// Where each icon of one folder sits on the desktop grid. Icons the user placed keep their cell;
 /// others take the first free cell, going down each column and then to the next column, as on
 /// Windows' desktop. Two icons never share a cell.
@@ -14,11 +20,15 @@ public sealed class IconGrid
 {
     private readonly Dictionary<string, Cell> _cells;
     private readonly Dictionary<Cell, string> _taken = [];
+    private readonly Dictionary<string, FreeSpot> _free = new(StringComparer.OrdinalIgnoreCase);
     private int _rows = 1;
 
-    public IconGrid(IReadOnlyDictionary<string, Cell>? saved = null)
+    public IconGrid(IReadOnlyDictionary<string, Cell>? saved = null, IReadOnlyDictionary<string, FreeSpot>? free = null)
     {
         _cells = new Dictionary<string, Cell>(StringComparer.OrdinalIgnoreCase);
+        if (free is not null)
+            foreach (var (key, spot) in free)
+                if (spot.X >= 0 && spot.Y >= 0) _free[key] = spot;
         if (saved is null) return;
         foreach (var (key, cell) in saved)
         {
@@ -35,6 +45,35 @@ public sealed class IconGrid
 
     /// <summary>Every icon's cell, for saving.</summary>
     public IReadOnlyDictionary<string, Cell> Cells => _cells;
+
+    /// <summary>Icons placed freely (grid alignment off), for saving. Every such icon also keeps a cell.</summary>
+    public IReadOnlyDictionary<string, FreeSpot> FreeSpots => _free;
+
+    /// <summary>Where the icon was put freely, or null when it sits in its cell.</summary>
+    public FreeSpot? FreeOf(string key) => _free.TryGetValue(key, out var spot) ? spot : null;
+
+    /// <summary>Puts an icon at a free spot (grid alignment off). Its cell stays reserved, so new icons don't land under it.</summary>
+    public void SetFree(string key, FreeSpot spot)
+    {
+        _free[key] = new FreeSpot(Math.Max(0, spot.X), Math.Max(0, spot.Y));
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Moves icons freely (grid alignment off): each keeps its exact spot and reserves the free cell nearest to
+    /// the cell under it. Other icons are never pushed aside; on a free desktop icons may overlap, as on Windows.
+    /// </summary>
+    public void MoveFree(IReadOnlyList<(string Key, Cell Cell, FreeSpot Spot)> moves)
+    {
+        if (moves.Count == 0) return;
+        foreach (var (key, _, _) in moves) Remove(key);
+        foreach (var (key, cell, spot) in moves)
+        {
+            Set(key, NearestFree(cell));
+            _free[key] = new FreeSpot(Math.Max(0, spot.X), Math.Max(0, spot.Y));
+        }
+        Changed?.Invoke();
+    }
 
     /// <summary>
     /// Sets how many rows fit on the screen. Icons below the last row (the screen got smaller) move to
@@ -72,7 +111,11 @@ public sealed class IconGrid
     {
         if (moves.Count == 0) return;
         var moving = moves.Select(m => m.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var key in moving) Remove(key);
+        foreach (var key in moving)
+        {
+            Remove(key);
+            _free.Remove(key); // put back on the grid
+        }
         var displaced = new List<(string Key, Cell Was)>();
         foreach (var (key, target) in moves)
         {
@@ -95,7 +138,8 @@ public sealed class IconGrid
     /// <summary>The icon is gone (deleted, renamed or moved away): its cell is free again.</summary>
     public void Forget(string key)
     {
-        if (Remove(key)) Changed?.Invoke();
+        var free = _free.Remove(key);
+        if (Remove(key) || free) Changed?.Invoke();
     }
 
     /// <summary>Gives the cell of an icon to its new name (after a rename).</summary>
@@ -104,6 +148,7 @@ public sealed class IconGrid
         if (!_cells.TryGetValue(oldKey, out var cell) || _cells.ContainsKey(newKey)) return;
         Remove(oldKey);
         Set(newKey, cell);
+        if (_free.Remove(oldKey, out var spot)) _free[newKey] = spot;
         Changed?.Invoke();
     }
 
@@ -150,7 +195,7 @@ public sealed class IconGrid
     }
 }
 
-/// <summary>The icon cells of every desktop folder, in NewDesk's own file.</summary>
+/// <summary>The icon cells of every desktop folder, in NewDesk's own file. Free spots use the same [x, y] format in a file of their own.</summary>
 public static class IconGridFile
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };

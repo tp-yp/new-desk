@@ -105,6 +105,19 @@ public sealed class SettingsWindow : Window
         BuildItemRows();
         Section(Strings.SetItems, Card(items));
 
+        // ---- Desktop ----
+        var desk = new StackPanel();
+        desk.Children.Add(Toggle(Strings.SetCheckBoxes, Strings.SetCheckBoxesHint, s.DesktopCheckBoxes,
+            on => { UiSettings.Current.DesktopCheckBoxes = on; UiSettings.Save(); }));
+        desk.Children.Add(Toggle(Strings.SetAlignGrid, Strings.SetAlignGridHint, s.DesktopAlignToGrid,
+            on => { UiSettings.Current.DesktopAlignToGrid = on; UiSettings.Save(); }, top: 12));
+        desk.Children.Add(Label(Strings.SetPageBarSize, top: 16));
+        desk.Children.Add(Choice(
+            UiSettings.PageBarSizes.Select(p => (p, p == 100 ? $"{p}% ({Strings.SetHeightNormal})" : $"{p}%")).ToArray(),
+            UiSettings.PageBarSizes.Contains(s.PageBarSize) ? s.PageBarSize : 100,
+            value => { UiSettings.Current.PageBarSize = value; UiSettings.Save(); }));
+        Section(Strings.SetDesktopSection, Card(desk));
+
         // ---- What used to be in right-click menus ----
         var app = (App)Application.Current;
         var more = new StackPanel();
