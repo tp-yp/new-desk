@@ -1,0 +1,44 @@
+name: screenshots
+
+# Pictures of every NewDesk window in every look, for checking the design without a Windows PC.
+# Runs on Claude's work branches only; the pictures go to a separate branch "shots/<branch>".
+on:
+  push:
+    branches: ['claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  shots:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build
+        run: dotnet build src/NewDesk.Shell -c Release -o out/shell
+
+      - name: Take screenshots
+        run: |
+          $p = Start-Process out/shell/NewDesk.Shell.exe -ArgumentList '--screenshots', "$pwd/shots" -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "screenshots timed out" }
+          Get-Content "$env:LOCALAPPDATA/NewDesk/logs/shell.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
+          if ($p.ExitCode -ne 0) { throw "screenshots failed with exit code $($p.ExitCode)" }
+
+      - name: Publish to the shots branch
+        shell: bash
+        run: |
+          branch="shots/${GITHUB_REF_NAME}"
+          cd shots
+          git init -q
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git checkout -q -b "$branch"
+          git add .
+          git commit -q -m "Screenshots of ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" "$branch"

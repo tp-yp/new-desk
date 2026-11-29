@@ -31,6 +31,8 @@ public sealed class StatusIcon : FrameworkElement
     /// <summary>Colour of the battery fill and bolt (charging green, low orange/red); the frame keeps the foreground.</summary>
     public static readonly DependencyProperty AccentProperty = Register<Brush?>(nameof(Accent), null);
     public static readonly DependencyProperty KnockoutProperty = Register<Brush>(nameof(Knockout), Brushes.White);
+    /// <summary>Android (Material) icons: a filled Wi-Fi fan, a filled speaker, an upright battery.</summary>
+    public static readonly DependencyProperty FilledProperty = Register(nameof(Filled), false);
 
     private static DependencyProperty Register<T>(string name, T value) =>
         DependencyProperty.Register(name, typeof(T), typeof(StatusIcon), new FrameworkPropertyMetadata(value, FrameworkPropertyMetadataOptions.AffectsRender));
@@ -42,6 +44,7 @@ public sealed class StatusIcon : FrameworkElement
     public Brush Foreground { get => (Brush)GetValue(ForegroundProperty); set => SetValue(ForegroundProperty, value); }
     public Brush? Accent { get => (Brush?)GetValue(AccentProperty); set => SetValue(AccentProperty, value); }
     public Brush Knockout { get => (Brush)GetValue(KnockoutProperty); set => SetValue(KnockoutProperty, value); }
+    public bool Filled { get => (bool)GetValue(FilledProperty); set => SetValue(FilledProperty, value); }
 
 
     public StatusIcon()
@@ -61,6 +64,19 @@ public sealed class StatusIcon : FrameworkElement
         // An invisible square under the drawing, so the whole icon reacts to the mouse (tooltips,
         // hover), not only the thin lines.
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, 16, 16));
+        if (Filled && Kind is StatusIconKind.Wifi or StatusIconKind.NoNetwork or StatusIconKind.Volume or StatusIconKind.Battery)
+        {
+            switch (Kind)
+            {
+                case StatusIconKind.Wifi: DrawFilledWifi(dc, Math.Clamp(Level, 1, 4), crossed: false); break;
+                case StatusIconKind.NoNetwork: DrawFilledWifi(dc, 0, crossed: true); break;
+                case StatusIconKind.Volume: DrawFilledVolume(dc); break;
+                case StatusIconKind.Battery: DrawUprightBattery(dc); break;
+            }
+            dc.Pop();
+            dc.Pop();
+            return;
+        }
         switch (Kind)
         {
             case StatusIconKind.Wifi: DrawWifi(dc, Math.Clamp(Level, 1, 4), crossed: false); break;
@@ -151,6 +167,80 @@ public sealed class StatusIcon : FrameworkElement
             dc.DrawGeometry(fill, new Pen(Knockout, 0.9) { LineJoin = PenLineJoin.Round }, bolt);
             dc.Pop();
         }
+    }
+
+    // ---- Material (Android) icons ----
+
+    /// <summary>A filled fan, like Android's Wi-Fi icon: the lit part solid, the rest faint.</summary>
+    private void DrawFilledWifi(DrawingContext dc, int lit, bool crossed)
+    {
+        var apex = new Point(8, 14.2);
+        const double full = 13.2;
+        var faint = Foreground.Clone();
+        faint.Opacity = 0.3;
+        dc.DrawGeometry(faint, null, Sector(apex, full, 225, 315));
+        if (lit > 0)
+            dc.DrawGeometry(Foreground, null, Sector(apex, full * (lit + 1) / 5.0, 225, 315));
+        if (crossed)
+        {
+            var x = Stroke(1.6);
+            dc.DrawLine(x, new Point(11, 10), new Point(15, 14));
+            dc.DrawLine(x, new Point(15, 10), new Point(11, 14));
+        }
+    }
+
+    private void DrawFilledVolume(DrawingContext dc)
+    {
+        dc.DrawGeometry(Foreground, null, Geometry.Parse("M 1.5,5.6 L 4.6,5.6 L 8.4,2.2 L 8.4,13.8 L 4.6,10.4 L 1.5,10.4 Z"));
+        if (Muted)
+        {
+            var x = Stroke(1.5);
+            dc.DrawLine(x, new Point(10.8, 5.8), new Point(15, 10.2));
+            dc.DrawLine(x, new Point(15, 5.8), new Point(10.8, 10.2));
+            return;
+        }
+        var center = new Point(8.4, 8);
+        double[] radii = [2.8, 5.2];
+        var waves = Math.Clamp(Level, 0, 3);
+        for (var i = 0; i < radii.Length; i++)
+            dc.DrawGeometry(null, i < Math.Min(waves, 2) || (i == 1 && waves == 3) ? Stroke(1.5) : Stroke(1.5, 0.3), Arc(center, radii[i], -50, 50));
+    }
+
+    /// <summary>Android's upright battery: filled from the bottom.</summary>
+    private void DrawUprightBattery(DrawingContext dc)
+    {
+        var percent = Math.Clamp(Level, 0, 100);
+        var fill = Accent ?? Foreground;
+        var body = new Rect(4.4, 2.6, 7.2, 12.4);
+        var faint = Foreground.Clone();
+        faint.Opacity = 0.3;
+        dc.DrawRoundedRectangle(faint, null, body, 1.6, 1.6);
+        dc.DrawRoundedRectangle(faint, null, new Rect(6.4, 1, 3.2, 2), 0.6, 0.6);
+        var height = body.Height * percent / 100.0;
+        if (height > 0.3)
+        {
+            dc.PushClip(new RectangleGeometry(body, 1.6, 1.6));
+            dc.DrawRectangle(fill, null, new Rect(body.X, body.Bottom - height, body.Width, height));
+            dc.Pop();
+        }
+        if (Charging)
+        {
+            var bolt = Geometry.Parse("M 8.9,4.4 L 5.8,9.2 L 7.8,9.2 L 7.1,13.2 L 10.2,8.2 L 8.2,8.2 Z");
+            dc.DrawGeometry(Foreground, new Pen(Knockout, 0.8) { LineJoin = PenLineJoin.Round }, bolt);
+        }
+    }
+
+    /// <summary>A filled pie slice (angles as in <see cref="Arc"/>).</summary>
+    private static Geometry Sector(Point center, double radius, double fromDegrees, double toDegrees)
+    {
+        static Point At(Point c, double r, double deg) =>
+            new(c.X + r * Math.Cos(deg * Math.PI / 180), c.Y + r * Math.Sin(deg * Math.PI / 180));
+        var figure = new PathFigure { StartPoint = center, IsClosed = true, IsFilled = true };
+        figure.Segments.Add(new LineSegment(At(center, radius, fromDegrees), true));
+        figure.Segments.Add(new ArcSegment(At(center, radius, toDegrees), new Size(radius, radius), 0, false, SweepDirection.Clockwise, true));
+        var geometry = new PathGeometry([figure]);
+        geometry.Freeze();
+        return geometry;
     }
 
     /// <summary>An arc around a centre, angles in degrees (0 = right, clockwise, as on screen).</summary>

@@ -62,8 +62,8 @@ public partial class QuickSettingsPanel : PanelWindow
 {
     private readonly SystemStatus _status;
     private readonly NetworkStatus _network;
-    private readonly Brush _accent = SystemColors.HighlightBrush;
-    private readonly Brush _onAccent = Brushes.White;
+    private readonly Brush _accent;
+    private readonly Brush _onAccent;
     private bool _updating;
     private WifiNetworkItem? _selected;
     private bool _wantPassword;
@@ -73,6 +73,8 @@ public partial class QuickSettingsPanel : PanelWindow
         Kind = PanelKind.QuickSettings;
         _status = status;
         _network = network;
+        _accent = AccentBrush;
+        _onAccent = OnAccentBrush;
         InitializeComponent();
         DataContext = status;
 
@@ -80,6 +82,26 @@ public partial class QuickSettingsPanel : PanelWindow
         var back = IsRightToLeft ? "" : "";
         WifiChevron.Text = BluetoothChevron.Text = SoundChevron.Text = forward;
         WifiBackGlyph.Text = SoundBackGlyph.Text = back;
+        MWifiChevron.Text = MBluetoothChevron.Text = MSoundChevron.Text = forward;
+        if (Look.IsMaterial)
+        {
+            // Android's shade: wider, its own main page, no footer (battery and settings are in the header).
+            Width = 412;
+            Footer.Visibility = Visibility.Collapsed;
+            WindowLook.ClipToRadius(MBrightnessSlider, 24);
+            WindowLook.ClipToRadius(MVolumeSlider, 24);
+            MWifiLabel.Text = Strings.QsWifi;
+            MBluetoothLabel.Text = Strings.QsBluetooth;
+            MSaverLabel.Text = Strings.QsEnergySaver;
+            MSoundLabel.Text = Strings.QsSound;
+            MSettingsButton.ToolTip = Strings.QsSettings;
+            MNewDeskButton.ToolTip = Strings.NewDeskSettings;
+            MPowerButton.ToolTip = Strings.StartPower;
+            MSoundMore.ToolTip = Strings.QsSoundPage;
+            MWifiMore.ToolTip = Strings.QsMoreWifi;
+            MBluetoothMore.ToolTip = Strings.QsBluetoothSettings;
+            MSoundToggle.ToolTip = Strings.QsMute;
+        }
         SoundMore.ToolTip = Strings.QsSoundPage;
         MuteButton.ToolTip = Strings.QsMute;
         BluetoothMore.ToolTip = Strings.QsBluetoothSettings;
@@ -92,9 +114,14 @@ public partial class QuickSettingsPanel : PanelWindow
 
     // ---- Opening ----
 
+    private FrameworkElement Home => Look.IsMaterial ? MaterialPage : MainPage;
+
     protected override void OnOpening()
     {
-        ShowPage(MainPage);
+        ShowPage(Home);
+        var now = DateTime.Now;
+        MTime.Text = now.ToString("t", CultureInfo.CurrentCulture);
+        MDate.Text = now.ToString("dddd, d MMMM", CultureInfo.CurrentCulture);
         _status.RefreshSound();
         _status.RefreshPower();
         UpdateFromStatus();
@@ -108,25 +135,25 @@ public partial class QuickSettingsPanel : PanelWindow
         UpdateTiles();
         var brightness = await Brightness.ReadAsync();
         _updating = true;
-        BrightnessRow.Visibility = brightness is null ? Visibility.Collapsed : Visibility.Visible;
-        if (brightness is { } b) BrightnessSlider.Value = b;
+        BrightnessRow.Visibility = MBrightnessRow.Visibility = brightness is null ? Visibility.Collapsed : Visibility.Visible;
+        if (brightness is { } b) BrightnessSlider.Value = MBrightnessSlider.Value = b;
         _updating = false;
     }
 
     protected override bool OnEscape()
     {
-        if (MainPage.IsVisible) return false;
-        ShowPage(MainPage);
+        if (Home.IsVisible) return false;
+        ShowPage(Home);
         return true;
     }
 
     private void ShowPage(FrameworkElement page)
     {
-        foreach (var p in new FrameworkElement[] { MainPage, WifiPage, SoundPage })
+        foreach (var p in new FrameworkElement[] { MainPage, MaterialPage, WifiPage, SoundPage })
             p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnBackClick(object sender, RoutedEventArgs e) => ShowPage(MainPage);
+    private void OnBackClick(object sender, RoutedEventArgs e) => ShowPage(Home);
 
     // ---- Tiles ----
 
@@ -149,6 +176,33 @@ public partial class QuickSettingsPanel : PanelWindow
         SaverIcon.Knockout = _status.BatterySaver ? _accent : CardBrush;
         SaverLabel.Text = Strings.QsEnergySaver;
         SaverButton.ToolTip = $"{Strings.QsEnergySaver}: {(_status.BatterySaver ? Strings.QsOn : Strings.QsOff)}";
+
+        if (!Look.IsMaterial) return;
+        SetMaterialTile(MWifiTile, wifiOn, _network.WifiName ?? (wifiOn ? Strings.QsOn : Strings.QsOff), MWifiGlyph, MWifiLabel, MWifiState, MWifiChevron);
+        SetMaterialTile(MBluetoothTile, btOn, btOn ? Strings.QsOn : Strings.QsOff, MBluetoothGlyph, MBluetoothLabel, MBluetoothState, MBluetoothChevron);
+        MSaverTile.Visibility = MBatteryChip.Visibility = _status.HasBattery ? Visibility.Visible : Visibility.Collapsed;
+        SetMaterialTile(MSaverTile, _status.BatterySaver, _status.BatterySaver ? Strings.QsOn : Strings.QsOff, null, MSaverLabel, MSaverState, null);
+        MSaverIcon.Foreground = _status.BatterySaver ? _onAccent : TextBrush;
+        MSaverIcon.Knockout = _status.BatterySaver ? _accent : TileOffBrush;
+        var soundOn = _status.HasSound && !_status.Muted;
+        SetMaterialTile(MSoundTile, soundOn, !_status.HasSound ? Strings.SoundNone : _status.Muted ? Strings.QsMuted
+            : _status.Volume.ToString("0", CultureInfo.CurrentCulture) + "%", null, MSoundLabel, MSoundState, MSoundChevron);
+        MSoundIcon.Foreground = soundOn ? _onAccent : TextBrush;
+        MSoundIcon.Level = _status.VolumeWaves;
+        MSoundIcon.Muted = _status.Muted;
+    }
+
+    /// <summary>An Android tile: the whole rounded tile in the accent colour when on.</summary>
+    private void SetMaterialTile(Border tile, bool on, string state, TextBlock? glyph, TextBlock label, TextBlock stateText, TextBlock? chevron)
+    {
+        tile.Background = on ? _accent : TileOffBrush;
+        var fore = on ? _onAccent : TextBrush;
+        label.Foreground = fore;
+        stateText.Foreground = on ? _onAccent : SubtleBrush;
+        stateText.Text = state;
+        tile.ToolTip = $"{label.Text}: {state}";
+        if (glyph is not null) glyph.Foreground = fore;
+        if (chevron is not null) chevron.Foreground = fore;
     }
 
     private void SetTile(Button toggle, Button more, TextBlock glyph, bool on)
@@ -188,6 +242,29 @@ public partial class QuickSettingsPanel : PanelWindow
 
     private void OnSettingsClick(object sender, RoutedEventArgs e) => OpenAndClose("ms-settings:");
 
+    private void OnNewDeskSettingsClick(object sender, RoutedEventArgs e)
+    {
+        HidePanel(fromDeactivate: false);
+        ((App)Application.Current).OpenSettings();
+    }
+
+    /// <summary>Android's power button in the shade: lock, sleep, restart, shut down.</summary>
+    private void OnPowerClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        void Add(string text, Action action)
+        {
+            var item = new MenuItem { Header = text };
+            item.Click += (_, _) => { HidePanel(fromDeactivate: false); action(); };
+            menu.Items.Add(item);
+        }
+        Add(Strings.PowerLock, Power.Lock);
+        Add(Strings.PowerSleep, Power.Sleep);
+        Add(Strings.PowerRestart, Power.Restart);
+        Add(Strings.PowerShutDown, Power.ShutDown);
+        menu.IsOpen = true;
+    }
+
     // ---- Brightness and volume ----
 
     private void OnBrightnessChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -200,7 +277,13 @@ public partial class QuickSettingsPanel : PanelWindow
         _updating = true;
         // Don't fight the user's finger: while the slider is being dragged, it wins.
         if (!VolumeSlider.IsMouseCaptureWithin) VolumeSlider.Value = _status.Volume;
+        if (!MVolumeSlider.IsMouseCaptureWithin) MVolumeSlider.Value = _status.Volume;
         _updating = false;
+        MVolumeSlider.IsEnabled = _status.HasSound;
+        MVolumeText.Text = _status.Volume.ToString("0", CultureInfo.CurrentCulture);
+        MVolumeText.Foreground = _status.Volume > 85 ? _onAccent : TextBrush;
+        MVolumeIcon.Level = _status.VolumeWaves;
+        MVolumeIcon.Muted = _status.Muted;
         VolumeSlider.IsEnabled = MuteButton.IsEnabled = _status.HasSound;
         VolumeText.Text = _status.Volume.ToString("0", CultureInfo.CurrentCulture);
         VolumeIcon.Level = _status.VolumeWaves;
@@ -310,7 +393,7 @@ public partial class QuickSettingsPanel : PanelWindow
             case WifiNetworks.ConnectResult.Connected:
                 SetActionStatus(null);
                 _network.Refresh();
-                ShowPage(MainPage);
+                ShowPage(Home);
                 UpdateTiles();
                 break;
             case WifiNetworks.ConnectResult.NeedsPassword:

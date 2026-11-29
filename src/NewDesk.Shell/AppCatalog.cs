@@ -104,6 +104,8 @@ internal sealed class AppCatalog
     /// <summary>The pinned area: programs (<see cref="AppItem"/>) and the user's folders (<see cref="PinFolderItem"/>).</summary>
     public ObservableCollection<object> Pinned { get; } = [];
     public ObservableCollection<FileItem> Recent { get; } = [];
+    /// <summary>The Material app drawer: every program (folders opened up), by name.</summary>
+    public ObservableCollection<AppItem> Drawer { get; } = [];
     public bool IsLoaded { get; private set; }
     public event Action? Loaded;
 
@@ -217,6 +219,9 @@ internal sealed class AppCatalog
     /// <summary>Lays out "All apps" again, keeping open folders open.</summary>
     private void RebuildAll()
     {
+        Drawer.Clear();
+        foreach (var app in _apps.Where(a => !a.App.Hidden).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase))
+            Drawer.Add(app);
         var top = _apps.Where(a => !a.App.Hidden && a.App.Folder is null).Select(a => (Name: a.Name, Row: (object)a))
             .Concat(_folders.Values.Select(f => (Name: f.Name, Row: (object)f)))
             .OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase);

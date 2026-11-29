@@ -44,6 +44,12 @@ public partial class App : Application
             return;
         }
 
+        if (Array.IndexOf(e.Args, ScreenshotsFlag) is var at and >= 0)
+        {
+            Shutdown(Screenshots.Run(at + 1 < e.Args.Length ? e.Args[at + 1] : "screenshots"));
+            return;
+        }
+
         if (e.Args.Contains(SelfCheckFlag))
         {
             Shutdown(RunSelfCheck());
@@ -71,6 +77,9 @@ public partial class App : Application
 
         _hotkey = new EmergencyHotkey();
         ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
+        Theme.ApplyToApplication();
+        Theme.Changed += RebuildLook;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnWindowsPreferenceChanged;
 
         StartTaskbars();
         StartStartMenu();
@@ -211,6 +220,107 @@ public partial class App : Application
         Log.Write($"Desktop turned {(enabled ? "on" : "off")}.");
     }
 
+    // ---- NewDesk's settings and the look ----
+
+    private SettingsWindow? _settings;
+
+    /// <summary>Opens NewDesk's settings window (or brings it to the front).</summary>
+    public void OpenSettings()
+    {
+        if (_settings is null)
+        {
+            _settings = new SettingsWindow();
+            _settings.Closed += (_, _) => _settings = null;
+            _settings.Show();
+        }
+        Popups.AllowAnyForeground();
+        _settings.Activate();
+    }
+
+    /// <summary>
+    /// The look changed: builds every NewDesk window again in the new style. New taskbars come up
+    /// before the old ones close, so there is never a moment without one.
+    /// </summary>
+    private void RebuildLook()
+    {
+        if (IsExiting || _shellManager is null || _apps is null) return;
+        Log.Write($"Look changed: {Theme.Current.Style}, {(Theme.Current.IsLight ? "light" : "dark")}; rebuilding windows.");
+        _status?.ApplyTheme();
+
+        var oldStart = _startMenu;
+        _startMenu = new StartMenuWindow(_apps);
+        CloseQuietly(oldStart, "Start menu");
+
+        _panels?.Close();
+        _panels = new Panels(_shellManager.NotificationArea is { IsFailed: false } tray ? tray : null, _status!, _network!);
+
+        if (_previews is not null)
+        {
+            _previews.AllowClose = true;
+            _previews.HidePreview();
+            CloseQuietly(_previews, "window previews");
+            _previews = null;
+        }
+
+        var oldBars = _taskbars.ToList();
+        _taskbars.Clear();
+        foreach (var bar in oldBars)
+        {
+            try
+            {
+                OpenTaskbar(bar.Screen);
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"Rebuilding a taskbar failed; keeping the old one: {ex}");
+                _taskbars.Add(bar);
+                continue;
+            }
+            bar.AllowClose = true;
+            CloseQuietly(bar, "old taskbar");
+        }
+
+        if (_settings is { } settings)
+        {
+            var (left, top) = (settings.Left, settings.Top);
+            _settings = null;
+            settings.Close();
+            OpenSettings();
+            _settings!.WindowStartupLocation = WindowStartupLocation.Manual;
+            _settings.Left = left;
+            _settings.Top = top;
+        }
+    }
+
+    private static void CloseQuietly(Window? window, string what)
+    {
+        if (window is null) return;
+        try
+        {
+            if (window is StartMenuWindow start) start.AllowClose = true;
+            window.Close();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Closing the {what} failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>Windows switched light/dark or its accent colour: follow it when NewDesk is set to.</summary>
+    private void OnWindowsPreferenceChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category != Microsoft.Win32.UserPreferenceCategory.General) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            var s = UiSettings.Current;
+            if (s.ColorMode != ColorMode.System && s.Accent is not null) return;
+            var now = Theme.Current;
+            var wantLight = s.ColorMode switch { ColorMode.Light => true, ColorMode.Dark => false, _ => Theme.WindowsIsLight() };
+            var probe = new ShellTheme(s.Style, wantLight, Theme.ParseColor(s.Accent), s.Transparency);
+            if (probe.IsLight != now.IsLight || probe.AccentColor != now.AccentColor) Theme.Reload();
+        });
+    }
+
     public void ToggleStartMenu(nint barHandle) => _startMenu?.Toggle(barHandle);
 
     public void HideStartMenu() => _startMenu?.Hide();
@@ -300,6 +410,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnWindowsPreferenceChanged;
         ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage;
         _hotkey?.Dispose();
         RestoreWindows($"exit code {e.ApplicationExitCode}");
@@ -308,6 +419,7 @@ public partial class App : Application
     }
 
     public const string SelfCheckFlag = "--self-check";
+    public const string ScreenshotsFlag = "--screenshots";
 
     /// <summary>
     /// Builds everything the shell needs (all assemblies, the taskbar XAML) without showing anything,
@@ -325,14 +437,21 @@ public partial class App : Application
             using var shell = new ShellManager(config);
             using var network = new NetworkStatus(Dispatcher.CurrentDispatcher);
             using var status = new SystemStatus(Dispatcher.CurrentDispatcher);
-            var bar = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "self-check");
-            bar.AllowClose = true;
-            bar.Close();
-            var start = new StartMenuWindow(new AppCatalog(Dispatcher.CurrentDispatcher)) { AllowClose = true };
-            start.Close();
-            // Build every panel (all their XAML) and read what they show, without showing them.
-            new Panels(null, status, network).Close();
-            new ThumbnailPreview { AllowClose = true }.Close();
+            // Every window in every look, light and dark (all their XAML), without showing them.
+            foreach (var style in new[] { ShellStyle.Windows11, ShellStyle.Material })
+            foreach (var light in new[] { true, false })
+            {
+                Theme.Use(new ShellTheme(style, light, null, transparency: true));
+                var bar = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "self-check");
+                bar.AllowClose = true;
+                bar.Close();
+                var start = new StartMenuWindow(new AppCatalog(Dispatcher.CurrentDispatcher)) { AllowClose = true };
+                start.Close();
+                new Panels(null, status, network).Close();
+                new ThumbnailPreview { AllowClose = true }.Close();
+                new SettingsWindow().Close();
+                Log.Write($"Self-check: {style} {(light ? "light" : "dark")} windows built.");
+            }
             var languages = KeyboardLanguage.Installed();
             Log.Write($"Self-check: keyboard languages {string.Join(", ", languages.Select(l => l.Short))}; current {KeyboardLanguage.Current()?.Short ?? "-"}; layout fix example \"שדג\" -> \"{NewDesk.Core.KeyboardLayouts.OtherLayout("שדג")}\".");
             var toasts = WindowsNotifications.Read();

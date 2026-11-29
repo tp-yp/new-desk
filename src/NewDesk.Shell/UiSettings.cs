@@ -18,6 +18,20 @@ internal sealed class UiSettings
     /// <summary>The bar shows the battery percentage instead of the battery icon.</summary>
     public bool BatteryPercent { get; set; }
 
+    /// <summary>The overall look: Windows 11 or Material (Android). Mac is reserved for later.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<ShellStyle>))]
+    public ShellStyle Style { get; set; } = ShellStyle.Windows11;
+
+    /// <summary>Light, dark, or as Windows.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<ColorMode>))]
+    public ColorMode ColorMode { get; set; } = ColorMode.System;
+
+    /// <summary>The accent colour as "#RRGGBB", or null for Windows' accent colour.</summary>
+    public string? Accent { get; set; }
+
+    /// <summary>See-through (acrylic) Start and panels in the Windows 11 look.</summary>
+    public bool Transparency { get; set; } = true;
+
     /// <summary>Raised after a choice was saved, so every bar can update.</summary>
     public static event Action? Changed;
 

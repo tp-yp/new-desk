@@ -12,7 +12,6 @@ internal sealed class InputDialog : Window
 
     private InputDialog(string title, string prompt, string text, bool selectStemOnly)
     {
-        var light = Theme.IsLight();
         Title = title;
         Width = 400;
         SizeToContent = SizeToContent.Height;
@@ -21,8 +20,8 @@ internal sealed class InputDialog : Window
         ShowInTaskbar = false;
         // Always on top: it may be opened from the desktop, which stays behind every other window.
         Topmost = true;
-        Background = Theme.MenuBackground(light);
-        Foreground = Theme.Text(light);
+        Background = Theme.Current.SolidMenu;
+        Foreground = Theme.Current.Text;
         FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
 
         _box = new TextBox { Text = text, Margin = new Thickness(0, 8, 0, 16), Padding = new Thickness(4) };

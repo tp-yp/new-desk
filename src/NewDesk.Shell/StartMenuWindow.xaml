@@ -15,7 +15,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                                CornerRadius="{Binding Look.ControlRadius, RelativeSource={RelativeSource AncestorType=Window}}">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -67,7 +68,7 @@
         <DataTemplate DataType="{x:Type local:LayoutSuggestion}">
             <StackPanel Orientation="Horizontal" Margin="4,4,4,2">
                 <TextBlock Text="&#xE8C1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="24" TextAlignment="Center" VerticalAlignment="Center"
-                           Foreground="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+                           Foreground="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                 <TextBlock Text="{Binding Label}" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </StackPanel>
         </DataTemplate>
@@ -76,25 +77,124 @@
         </DataTemplate>
 
         <CollectionViewSource x:Key="AllAppsView" />
+
+        <!-- The search box: only the text, the rounded pill around it is drawn by the window. -->
+        <Style x:Key="BareTextBox" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+            <Setter Property="CaretBrush" Value="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center"
+                                      HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A round icon button (Material drawer: account, settings, power). -->
+        <Style x:Key="RoundButton" TargetType="Button">
+            <Setter Property="Width" Value="44" />
+            <Setter Property="Height" Value="44" />
+            <Setter Property="Foreground" Value="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+            <Setter Property="Background" Value="{Binding ChipBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Ellipse Fill="{TemplateBinding Background}" />
+                            <Ellipse x:Name="Hover" Fill="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="Collapsed" />
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hover" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A program in the Material drawer: its icon on a round tinted plate, the name under it. -->
+        <DataTemplate x:Key="DrawerTile">
+            <Button Style="{StaticResource FlatButton}" Width="96" Height="100" Padding="2" Click="OnItemClick"
+                    MouseRightButtonUp="OnItemRightClick" ToolTip="{Binding Name}">
+                <StackPanel>
+                    <Grid Width="56" Height="56" Margin="0,2,0,6">
+                        <Ellipse Fill="{Binding ChipBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <Image Source="{Binding Icon}" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" />
+                    </Grid>
+                    <TextBlock Text="{Binding Name}" FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="88" />
+                </StackPanel>
+            </Button>
+        </DataTemplate>
     </Window.Resources>
 
-    <Border BorderThickness="1" BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}">
-        <Grid>
+    <Border x:Name="Root" BorderThickness="1" BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+        <Grid x:Name="RootGrid">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="64" />
             </Grid.RowDefinitions>
 
-            <!-- Search -->
-            <Grid Margin="32,24,32,8">
-                <TextBox x:Name="SearchBox" Height="36" Padding="36,0,8,0" VerticalContentAlignment="Center"
-                         TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown" />
-                <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" IsHitTestVisible="False"
-                           HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"
-                           Foreground="{Binding SubtleBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                <TextBlock x:Name="SearchHint" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="38,0,0,0"
-                           Foreground="{Binding SubtleBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+            <!-- Search: a rounded box (Windows 11) or Android's search pill with the account and power buttons. -->
+            <DockPanel x:Name="SearchRow" Margin="32,24,32,8">
+                <StackPanel x:Name="DrawerActions" DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0" Visibility="Collapsed">
+                    <Button x:Name="DrawerNewDeskButton" Style="{StaticResource RoundButton}" Margin="4,0,0,0" Click="OnNewDeskSettingsClick">
+                        <TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" />
+                    </Button>
+                    <Button x:Name="DrawerSettingsButton" Style="{StaticResource RoundButton}" Margin="4,0,0,0" Click="OnSettingsClick">
+                        <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" />
+                    </Button>
+                    <Button x:Name="DrawerPowerButton" Style="{StaticResource RoundButton}" Margin="4,0,0,0" Click="OnPowerClick">
+                        <TextBlock Text="&#xE7E8;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" />
+                    </Button>
+                </StackPanel>
+                <Border x:Name="SearchPill" Height="40" BorderThickness="1"
+                        CornerRadius="{Binding Look.SearchRadius, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Background="{Binding ChipBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                        BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+                    <Grid>
+                        <TextBox x:Name="SearchBox" Style="{StaticResource BareTextBox}" Margin="40,0,16,0" VerticalContentAlignment="Center"
+                                 TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown" />
+                        <TextBlock x:Name="SearchGlyph" Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" IsHitTestVisible="False"
+                                   HorizontalAlignment="Left" VerticalAlignment="Center" Margin="15,0,0,0"
+                                   Foreground="{Binding SubtleBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <TextBlock x:Name="SearchHint" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="42,0,0,0"
+                                   Foreground="{Binding SubtleBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    </Grid>
+                </Border>
+            </DockPanel>
+
+            <!-- Material: Android's app drawer. Pinned apps as a row of suggestions, then every app by name. -->
+            <Grid x:Name="DrawerPage" Grid.Row="1" Grid.RowSpan="2" Margin="20,8,20,16" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <ItemsControl x:Name="SuggestedList" Focusable="False" ItemTemplate="{StaticResource DrawerTile}" HorizontalAlignment="Center">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+                <Border x:Name="DrawerDivider" Grid.Row="1" Height="1" Margin="24,6,24,10"
+                        Background="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                <ScrollViewer x:Name="DrawerScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Focusable="False" PreviewMouseWheel="OnDrawerWheel">
+                    <ItemsControl x:Name="DrawerList" Focusable="False" ItemTemplate="{StaticResource DrawerTile}" HorizontalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" ItemWidth="100" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                </ScrollViewer>
             </Grid>
 
             <!-- Pinned -->
@@ -106,7 +206,8 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <TextBlock x:Name="PinnedTitle" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Margin="8,0,0,0" />
-                <Button x:Name="AllAppsButton" Style="{StaticResource FlatButton}" HorizontalAlignment="Right" Click="OnAllAppsClick">
+                <Button x:Name="AllAppsButton" Style="{StaticResource FlatButton}" HorizontalAlignment="Right" Click="OnAllAppsClick" Padding="10,4"
+                        Background="{Binding ChipBrush, RelativeSource={RelativeSource AncestorType=Window}}" FontSize="12">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock x:Name="AllAppsLabel" VerticalAlignment="Center" />
                         <TextBlock x:Name="AllAppsArrow" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Margin="8,0,0,0" VerticalAlignment="Center" />
@@ -141,7 +242,7 @@
                                             PreviewMouseLeftButtonDown="OnTilePress" PreviewMouseMove="OnTileMove"
                                             DragEnter="OnTileDragEnter" DragLeave="OnTileDragLeave" DragOver="OnTileDragOver" Drop="OnTileDrop">
                                         <StackPanel>
-                                            <Border Width="40" Height="40" Margin="0,0,0,2" CornerRadius="6" Padding="3"
+                                            <Border Width="40" Height="40" Margin="0,0,0,2" CornerRadius="{Binding Look.TileRadius, RelativeSource={RelativeSource AncestorType=Window}}" Padding="3"
                                                     Background="{Binding FolderBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     BorderThickness="1" BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}">
                                                 <ItemsControl ItemsSource="{Binding Preview}" Focusable="False">
@@ -190,7 +291,7 @@
                 <!-- An open folder of the user's: its name (click to rename) and its programs. -->
                 <Popup x:Name="FolderPopup" Grid.RowSpan="4" Placement="Center" StaysOpen="False" AllowsTransparency="True"
                        PopupAnimation="Fade" Closed="OnFolderPopupClosed">
-                    <Border Width="440" CornerRadius="8" Padding="20,16" BorderThickness="1"
+                    <Border Width="440" CornerRadius="{Binding Look.CardRadius, RelativeSource={RelativeSource AncestorType=Window}}" Padding="20,16" BorderThickness="1"
                             Background="{Binding MenuBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                             BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                             TextElement.Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}">
@@ -262,12 +363,12 @@
             </Grid>
 
             <!-- Footer: user on one side, power on the other -->
-            <Border Grid.Row="2" Background="{Binding FooterBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+            <Border x:Name="Footer" Grid.Row="2" Background="{Binding FooterBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                     BorderThickness="0,1,0,0" BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}">
                 <Grid Margin="40,0">
                     <Button x:Name="UserButton" Style="{StaticResource FlatButton}" HorizontalAlignment="Left" Click="OnUserClick" Padding="8,6">
                         <StackPanel Orientation="Horizontal">
-                            <Border Width="32" Height="32" CornerRadius="16" Background="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+                            <Border Width="32" Height="32" CornerRadius="16" Background="{Binding AccentSoftBrush, RelativeSource={RelativeSource AncestorType=Window}}">
                                 <TextBlock Text="&#xE77B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
@@ -275,6 +376,9 @@
                         </StackPanel>
                     </Button>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="NewDeskSettingsButton" Style="{StaticResource FlatButton}" Width="40" Height="40" Margin="0,0,4,0" Click="OnNewDeskSettingsClick">
+                            <TextBlock Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" />
+                        </Button>
                         <Button x:Name="SettingsButton" Style="{StaticResource FlatButton}" Width="40" Height="40" Click="OnSettingsClick">
                             <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" />
                         </Button>
