@@ -14,10 +14,38 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="2,4,2,2"
-                                HorizontalAlignment="Center" VerticalAlignment="Top">
-                            <ContentPresenter />
-                        </Border>
+                        <Grid HorizontalAlignment="Center" VerticalAlignment="Top">
+                            <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="2,4,2,2">
+                                <ContentPresenter />
+                            </Border>
+                            <!-- Item check box (settings): shows on hover and when selected; a click adds or removes the icon. -->
+                            <Border x:Name="Check" Width="18" Height="18" Margin="3" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                    CornerRadius="3" BorderThickness="1" BorderBrush="#E6FFFFFF" Background="#66000000" Cursor="Hand">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="checks" />
+                                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </MultiDataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="checks" />
+                                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock x:Name="CheckMark" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
+                                           Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden" />
+                            </Border>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#26FFFFFF" />
@@ -25,6 +53,9 @@
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#4DFFFFFF" />
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="#80FFFFFF" />
+                                <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="Check" Property="Background" Value="#FF2B7BD0" />
+                                <Setter TargetName="Check" Property="BorderBrush" Value="#FF2B7BD0" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

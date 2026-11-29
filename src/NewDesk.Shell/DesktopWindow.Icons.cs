@@ -23,20 +23,28 @@ public partial class DesktopWindow
     private Dictionary<string, Dictionary<string, Cell>> _savedGrids = [];
     private readonly Dictionary<string, IconGrid> _grids = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(string Folder, string Key), Cell> _pending = [];
+    private readonly Dictionary<(string Folder, string Key), FreeSpot> _pendingFree = [];
+    private Dictionary<string, Dictionary<string, Cell>> _savedFree = [];
+
+    private static readonly string FreeIconsFile =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NewDesk", "desktop-icons-free.json");
+
+    /// <summary>Icons snap to the grid (settings: "align icons to grid"). Off: they stay where they are dropped.</summary>
+    private bool _snap = true;
     private (string Folder, string Key)? _renameWhenAppears;
     private DispatcherTimer _saveIcons = null!, _renameTimer = null!, _flipTimer = null!;
     private IconPanel? _panel;
     private int _rows = 0;
 
     // Pressing and dragging.
-    private Point _pressPoint;
+    private Point _pressPoint, _pressPanelPoint;
     private ShellItem? _pressItem, _deferredSelect, _renameCandidate;
     private bool _dragged;
     private int _flipDirection;
     private OwnDrag? _ownDrag;
 
-    /// <summary>Icons being dragged by the user from this desktop: their folder and grid cells.</summary>
-    private sealed record OwnDrag(string Folder, Cell Primary, List<(string Key, Cell Cell)> Items);
+    /// <summary>Icons being dragged by the user from this desktop: their folder, grid cells and where they showed.</summary>
+    private sealed record OwnDrag(string Folder, Cell Primary, Point Press, List<(string Key, Cell Cell, Point TopLeft)> Items);
 
     private Renaming? _renaming;
 
@@ -51,6 +59,7 @@ public partial class DesktopWindow
     {
         Icons.LostMouseCapture += (_, _) => { if (_bandStart is not null) EndBand(); };
         _savedGrids = IconGridFile.Load(IconsFile);
+        _savedFree = IconGridFile.Load(FreeIconsFile);
         _saveIcons = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _saveIcons.Tick += (_, _) => SaveIcons();
         _renameTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(System.Windows.Forms.SystemInformation.DoubleClickTime + 60) };
@@ -80,7 +89,8 @@ public partial class DesktopWindow
     private IconGrid GridFor(string folder)
     {
         if (_grids.TryGetValue(folder, out var grid)) return grid;
-        grid = new IconGrid(_savedGrids.TryGetValue(folder, out var saved) ? saved : null);
+        grid = new IconGrid(_savedGrids.TryGetValue(folder, out var saved) ? saved : null,
+            _savedFree.TryGetValue(folder, out var free) ? free.ToDictionary(f => f.Key, f => new FreeSpot(f.Value.Col, f.Value.Row), StringComparer.OrdinalIgnoreCase) : null);
         grid.SetRows(Math.Max(1, _rows));
         grid.Changed += () => { _saveIcons.Stop(); _saveIcons.Start(); };
         _grids[folder] = grid;
@@ -93,7 +103,15 @@ public partial class DesktopWindow
         var all = new Dictionary<string, IReadOnlyDictionary<string, Cell>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (folder, cells) in _savedGrids) all[folder] = cells;
         foreach (var (folder, grid) in _grids) all[folder] = grid.Cells.ToDictionary(c => c.Key, c => c.Value, StringComparer.OrdinalIgnoreCase);
-        try { IconGridFile.Save(IconsFile, all); }
+        // Free spots ([x, y]) go to a file of their own, in the same format.
+        var free = new Dictionary<string, IReadOnlyDictionary<string, Cell>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (folder, spots) in _savedFree) free[folder] = spots;
+        foreach (var (folder, grid) in _grids) free[folder] = grid.FreeSpots.ToDictionary(f => f.Key, f => new Cell(f.Value.X, f.Value.Y), StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            IconGridFile.Save(IconsFile, all);
+            IconGridFile.Save(FreeIconsFile, free);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Log.Write($"Desktop: could not save icon places: {ex.Message}");
@@ -114,8 +132,16 @@ public partial class DesktopWindow
             if (item is not ShellItem shellItem || _folder is null || _rows == 0) return default;
             var key = KeyOf(shellItem);
             var grid = GridFor(_folder.Path);
-            return _pending.Remove((_folder.Path, key), out var wanted) ? grid.CellOf(key, wanted) : grid.CellOf(key);
+            var cell = _pending.Remove((_folder.Path, key), out var wanted) ? grid.CellOf(key, wanted) : grid.CellOf(key);
+            if (_pendingFree.Remove((_folder.Path, key), out var spot)) grid.SetFree(key, spot);
+            return cell;
         };
+        _panel.FreeOf = item =>
+        {
+            if (_snap || item is not ShellItem shellItem || _folder is null || _rows == 0) return null;
+            return GridFor(_folder.Path).FreeOf(KeyOf(shellItem));
+        };
+        ApplyDesktopSettings();
         _panel.InvalidateArrange();
     }
 
@@ -191,8 +217,21 @@ public partial class DesktopWindow
         }
         _renameTimer.Stop();
         _pressPoint = e.GetPosition(this);
+        _pressPanelPoint = _panel is not null ? e.GetPosition(_panel) : default;
         _dragged = false;
         var item = ItemAt(e.OriginalSource as DependencyObject);
+        if (item is not null && IsCheckBox(e.OriginalSource as DependencyObject))
+        {
+            // The icon's check box adds it to the selection or takes it out, keeping the others (like Ctrl+click).
+            if (Icons.SelectedItems.Contains(item)) Icons.SelectedItems.Remove(item);
+            else Icons.SelectedItems.Add(item);
+            _pressItem = null;
+            _renameCandidate = null;
+            _deferredSelect = null;
+            e.Handled = true;
+            Keyboard.Focus(Icons);
+            return;
+        }
         _pressItem = item;
         var plain = Keyboard.Modifiers == ModifierKeys.None;
         // A second, slow click on the one selected icon renames it, as on Windows.
@@ -374,13 +413,19 @@ public partial class DesktopWindow
         FileOps.Rename(r.Item.Path, newName);
     }
 
-    private void CreateFolder(Cell? at)
+    private void CreateFolder(Cell? at, Point? point)
     {
         if (_folder?.Path is not { } folder || !Directory.Exists(folder)) return;
         var name = FileOps.FreeName(folder, Strings.DesktopNewFolderName);
         try
         {
             if (at is { } cell) _pending[(folder, name)] = cell;
+            if (!_snap && point is { } p && _panel is not null)
+            {
+                var spot = _panel.ClampSpot(new Point(p.X - IconPanel.CellWidth / 2, p.Y - 24));
+                _pending[(folder, name)] = _panel.CellOfSpot(spot);
+                _pendingFree[(folder, name)] = spot;
+            }
             _renameWhenAppears = (folder, name);
             Directory.CreateDirectory(Path.Combine(folder, name));
         }
@@ -508,7 +553,8 @@ public partial class DesktopWindow
         var items = Selected().Where(i => i.IsFileSystem).ToList();
         if (items.Count == 0 || _folder is null) return;
         var grid = GridFor(_folder.Path);
-        _ownDrag = new OwnDrag(_folder.Path, grid.CellOf(KeyOf(pressed)), items.Select(i => (KeyOf(i), grid.CellOf(KeyOf(i)))).ToList());
+        _ownDrag = new OwnDrag(_folder.Path, grid.CellOf(KeyOf(pressed)), _pressPanelPoint,
+            items.Select(i => (KeyOf(i), grid.CellOf(KeyOf(i)), TopLeftOf(i))).ToList());
         try
         {
             var data = new DataObject(DataFormats.FileDrop, items.Select(i => i.Path).ToArray());
@@ -540,7 +586,7 @@ public partial class DesktopWindow
         var over = ItemAt(hit);
         if (over is { IsFolder: true, IsFileSystem: true } && !files.Contains(over.Path, StringComparer.OrdinalIgnoreCase)) return (over.Path, null);
         if (_folder?.Path is not { } path || !Directory.Exists(path) || _panel is null) return null;
-        return (path, IconPanel.CellAt(e.GetPosition(_panel)));
+        return (path, _panel.CellAt(e.GetPosition(_panel)));
     }
 
     private static DragDropEffects ChooseEffect(DragEventArgs e, string[] files, string target)
@@ -569,7 +615,8 @@ public partial class DesktopWindow
             return;
         }
         e.Effects = ChooseEffect(e, files, target.Folder);
-        if (_panel is not null) _panel.Marker = e.Effects != DragDropEffects.None ? target.Cell : null;
+        // Without grid alignment the icons land right under the mouse, so no cell is marked.
+        if (_panel is not null) _panel.Marker = e.Effects != DragDropEffects.None && _snap ? target.Cell : null;
     }
 
     private void OnDragLeave(object sender, DragEventArgs e) => StopDragFeedback();
@@ -614,16 +661,85 @@ public partial class DesktopWindow
                 : files.Select(f => (Path.GetFileName(Path.TrimEndingDirectorySeparator(f)), at)).ToList();
         }
 
+        // Without grid alignment: the exact spots, keeping the dragged group's shape.
+        List<(string Key, Cell Cell, FreeSpot Spot)> spots = [];
+        if (!_snap && target.Cell is not null && _panel is not null)
+        {
+            var drop = e.GetPosition(_panel);
+            if (own is not null)
+            {
+                var shift = drop - own.Press;
+                spots = own.Items.Select(i => (i.Key, Spot: _panel.ClampSpot(i.TopLeft + shift)))
+                    .Select(i => (i.Key, _panel.CellOfSpot(i.Spot), i.Spot)).ToList();
+            }
+            else
+            {
+                // Files from elsewhere: centred under the mouse, several fanned out a little, as on Windows.
+                spots = files.Select((f, n) => (Key: Path.GetFileName(Path.TrimEndingDirectorySeparator(f)),
+                        Spot: _panel.ClampSpot(new Point(drop.X - IconPanel.CellWidth / 2 + n * 16, drop.Y - 32 + n * 16))))
+                    .Select(i => (i.Key, _panel.CellOfSpot(i.Spot), i.Spot)).ToList();
+            }
+        }
+
         if (files.All(f => FileOps.SameFolder(Path.GetDirectoryName(f), target.Folder)))
         {
             // Moved within the page: only the places change.
-            if (places.Count > 0) GridFor(target.Folder).Move(places);
+            if (spots.Count > 0) GridFor(target.Folder).MoveFree(spots);
+            else if (places.Count > 0) GridFor(target.Folder).Move(places);
             _panel?.InvalidateArrange();
             return;
         }
         foreach (var (key, cell) in places) _pending[(target.Folder, key)] = cell;
+        foreach (var (key, cell, spot) in spots)
+        {
+            _pending[(target.Folder, key)] = cell;
+            _pendingFree[(target.Folder, key)] = spot;
+        }
         if (effect == DragDropEffects.Move) FileOps.Move(files, target.Folder);
         else FileOps.Copy(files, target.Folder);
+    }
+
+    /// <summary>Where the icon shows now (its top-left corner in the icon panel).</summary>
+    private Point TopLeftOf(ShellItem item)
+    {
+        if (_folder is null) return default;
+        var grid = GridFor(_folder.Path);
+        var key = KeyOf(item);
+        if (!_snap && grid.FreeOf(key) is { } spot) return new Point(spot.X, spot.Y);
+        var cell = grid.CellOf(key);
+        return _panel?.RectOf(cell).TopLeft ?? default;
+    }
+
+    /// <summary>Whether the press was on an icon's check box.</summary>
+    private static bool IsCheckBox(DependencyObject? source)
+    {
+        for (var d = source; d is not null and not ListBoxItem; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is FrameworkElement { Name: "Check" }) return true;
+        return false;
+    }
+
+    // ---- Settings ----
+
+    /// <summary>Check boxes, grid alignment and the page bar's size, from NewDesk's settings.</summary>
+    private void ApplyDesktopSettings()
+    {
+        var s = UiSettings.Current;
+        var scale = s.PageBarScale;
+        PageBar.LayoutTransform = scale == 1 ? Transform.Identity : new ScaleTransform(scale, scale);
+        NameToast.Margin = new Thickness(0, 0, 0, 12 + 28 * scale);
+        // A plain text mark the icon template's triggers compare against (see DesktopWindow.xaml).
+        Icons.Tag = s.DesktopCheckBoxes ? "checks" : null;
+        var snapChanged = _snap != s.DesktopAlignToGrid;
+        _snap = s.DesktopAlignToGrid;
+        if (_panel is null) return;
+        // The page bar is 20 high and 8 above the bottom; a little room is kept above it.
+        var reserve = 8 + 20 * scale + 6;
+        if (snapChanged || Math.Abs(_panel.BottomReserve - reserve) > 0.1)
+        {
+            _panel.BottomReserve = reserve;
+            _panel.InvalidateMeasure();
+            _panel.InvalidateArrange();
+        }
     }
 
     // ---- Self-check ----

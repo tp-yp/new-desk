@@ -14,8 +14,22 @@ public sealed class IconPanel : Panel
 {
     public const double CellWidth = 84, CellHeight = 102, Pad = 4;
 
-    /// <summary>Room kept free at the bottom for the page dots.</summary>
-    public const double BottomReserve = 34;
+    /// <summary>The smallest row height an icon still fits in (picture, two lines of name, padding).</summary>
+    public const double MinCellHeight = 94;
+
+    /// <summary>
+    /// The row height in use: rows are spread over the whole height of the screen so no empty strip is
+    /// left at the bottom. When the strip is big enough, one more row is added and the rows get a little tighter.
+    /// </summary>
+    public double RowHeight { get; private set; } = CellHeight;
+
+    /// <summary>Room kept free at the bottom for the page dots (grows with their size).</summary>
+    public double BottomReserve { get; set; } = 34;
+
+    /// <summary>Rows and columns that fit whole on the screen, from the last layout.</summary>
+    public int Rows { get; private set; } = 1;
+
+    public int Columns { get; private set; } = 1;
 
     private static readonly Brush MarkerFill = Frozen(new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)));
     private static readonly Pen MarkerPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0xA0, 0xFF, 0xFF, 0xFF)), 1));
@@ -32,6 +46,9 @@ public sealed class IconPanel : Panel
 
     /// <summary>Gives each icon (its data item) its cell.</summary>
     public Func<object?, Cell>? CellOf { get; set; }
+
+    /// <summary>Gives an icon its free spot when grid alignment is off (null: it sits in its cell).</summary>
+    public Func<object?, FreeSpot?>? FreeOf { get; set; }
 
     /// <summary>The cell to highlight while icons are dragged over the desktop (null: none).</summary>
     public Cell? Marker
@@ -58,13 +75,37 @@ public sealed class IconPanel : Panel
     }
 
     /// <summary>How many rows fit in this height.</summary>
-    public static int RowsFor(double height) => Math.Max(1, (int)((height - 2 * Pad - BottomReserve) / CellHeight));
+    public int RowsFor(double height) => Fit(height).Rows;
 
-    /// <summary>The cell under a point in this panel's coordinates.</summary>
-    public static Cell CellAt(Point point) =>
-        new(Math.Max(0, (int)Math.Floor((point.X - Pad) / CellWidth)), Math.Max(0, (int)Math.Floor((point.Y - Pad) / CellHeight)));
+    private (int Rows, double RowHeight) Fit(double height)
+    {
+        var usable = Math.Max(CellHeight, height - 2 * Pad - BottomReserve);
+        var rows = Math.Max(1, (int)(usable / CellHeight));
+        if (usable / (rows + 1) >= MinCellHeight) rows++;
+        return (rows, usable / rows);
+    }
 
-    private static Rect RectOf(Cell cell) => new(Pad + cell.Col * CellWidth, Pad + cell.Row * CellHeight, CellWidth, CellHeight);
+    private static int ColumnsFor(double width) => Math.Max(1, (int)((width - 2 * Pad) / CellWidth));
+
+    /// <summary>
+    /// The cell under a point in this panel's coordinates. Points in the strip below the last whole row
+    /// (or past the last whole column) belong to the last row (column), so a drop there lands on the grid
+    /// instead of jumping to the first free place.
+    /// </summary>
+    public Cell CellAt(Point point) =>
+        new(Math.Clamp((int)Math.Floor((point.X - Pad) / CellWidth), 0, Columns - 1),
+            Math.Clamp((int)Math.Floor((point.Y - Pad) / RowHeight), 0, Rows - 1));
+
+    /// <summary>The free spot (an icon's top-left corner) that keeps an icon whole on the screen.</summary>
+    public FreeSpot ClampSpot(Point topLeft) =>
+        new((int)Math.Round(Math.Clamp(topLeft.X, 0, Math.Max(0, ActualWidth - CellWidth))),
+            (int)Math.Round(Math.Clamp(topLeft.Y, 0, Math.Max(0, ActualHeight - CellHeight - BottomReserve))));
+
+    /// <summary>The cell an icon at a free spot counts as (the one under its middle).</summary>
+    public Cell CellOfSpot(FreeSpot spot) => CellAt(new Point(spot.X + CellWidth / 2, spot.Y + RowHeight / 2));
+
+    /// <summary>Where a cell is in this panel.</summary>
+    public Rect RectOf(Cell cell) => new(Pad + cell.Col * CellWidth, Pad + cell.Row * RowHeight, CellWidth, RowHeight);
 
     protected override Size MeasureOverride(Size available)
     {
@@ -75,13 +116,22 @@ public sealed class IconPanel : Panel
 
     protected override Size ArrangeOverride(Size final)
     {
-        RowsAvailable?.Invoke(RowsFor(final.Height));
+        (Rows, RowHeight) = Fit(final.Height);
+        Columns = ColumnsFor(final.Width);
+        RowsAvailable?.Invoke(Rows);
         foreach (UIElement child in InternalChildren)
         {
-            var cell = CellOf?.Invoke((child as FrameworkElement)?.DataContext) ?? default;
+            var data = (child as FrameworkElement)?.DataContext;
+            var cell = CellOf?.Invoke(data) ?? default;
             var rect = RectOf(cell);
+            if (FreeOf?.Invoke(data) is { } spot)
+            {
+                // Kept whole on the screen even if the screen got smaller since.
+                rect.X = Math.Clamp(spot.X, 0, Math.Max(0, final.Width - CellWidth));
+                rect.Y = Math.Clamp(spot.Y, 0, Math.Max(0, final.Height - CellHeight - BottomReserve));
+            }
             // A selected icon shows its whole name, which may run into the cell below (as on Windows).
-            child.Arrange(new Rect(rect.X, rect.Y, CellWidth, Math.Max(CellHeight, child.DesiredSize.Height)));
+            child.Arrange(new Rect(rect.X, rect.Y, CellWidth, Math.Max(RowHeight, child.DesiredSize.Height)));
         }
         return final;
     }

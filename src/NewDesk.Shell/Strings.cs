@@ -58,6 +58,12 @@ internal static class Strings
     public const string TaskbarSettings = "הגדרות שורת המשימות";
     public const string OpenFileLocation = "פתח את מיקום הקובץ";
     public const string SetGeneral = "כללי";
+    public const string SetDesktopSection = "שולחן העבודה";
+    public const string SetCheckBoxes = "תיבות סימון לפריטים";
+    public const string SetCheckBoxesHint = "תיבת סימון מופיעה על סמל כשמצביעים עליו או כשהוא נבחר. לחיצה עליה מוסיפה את הפריט לבחירה או מוציאה אותו, בלי לבטל את השאר.";
+    public const string SetAlignGrid = "יישור סמלים לרשת";
+    public const string SetAlignGridHint = "כבוי: סמל נשאר בדיוק במקום שבו שחררתם אותו. הדלקה מחדש מחזירה את הסמלים לרשת.";
+    public const string SetPageBarSize = "גודל מחוון הדפים - הנקודות והחצים בתחתית";
     public const string SetDesktop = "שולחן העבודה של NewDesk";
     public const string SetDesktopHint = "דפי שולחן עבודה עם החלקה. כבוי: שולחן העבודה של Windows.";
     public const string SetBatteryPercent = "אחוז סוללה בשורת המשימות במקום סמל";
@@ -224,7 +230,8 @@ internal static class Strings
     public const string MenuRename = "שנה שם";
     public const string MenuDelete = "מחק";
     public const string MenuOpen = "פתח";
-    public const string MenuOpenWith = "פתח באמצעות...";
+    public const string MenuOpenWithShort = "פתח באמצעות";
+    public const string MenuChooseApp = "בחר יישום אחר";
     public const string MenuCopyPath = "העתק כנתיב";
     public const string MenuProperties = "מאפיינים";
     public const string MenuMoreOptions = "הצג אפשרויות נוספות";

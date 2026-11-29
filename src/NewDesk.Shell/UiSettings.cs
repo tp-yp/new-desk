@@ -53,6 +53,22 @@ internal sealed class UiSettings
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<NewDesk.Core.BarDateMode>))]
     public NewDesk.Core.BarDateMode TaskbarDate { get; set; } = NewDesk.Core.BarDateMode.FollowCalendar;
 
+    /// <summary>Desktop icons show a check box (on hover and when selected) for picking several with the mouse.</summary>
+    public bool DesktopCheckBoxes { get; set; }
+
+    /// <summary>Desktop icons snap to the grid. Off: they stay exactly where they are dropped.</summary>
+    public bool DesktopAlignToGrid { get; set; } = true;
+
+    /// <summary>The size of the desktop's page bar (dots and arrows), in percent.</summary>
+    public int PageBarSize { get; set; } = 100;
+
+    /// <summary>Sizes offered for the page bar.</summary>
+    public static readonly int[] PageBarSizes = [100, 125, 150, 175, 200];
+
+    /// <summary>The page bar's size made valid (one of <see cref="PageBarSizes"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double PageBarScale => (PageBarSizes.Contains(PageBarSize) ? PageBarSize : 100) / 100.0;
+
     /// <summary>The taskbar's items made whole (see <see cref="NewDesk.Core.TaskbarLayout.Normalize"/>).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public List<NewDesk.Core.BarSlot> Layout => NewDesk.Core.TaskbarLayout.Normalize(TaskbarItems);

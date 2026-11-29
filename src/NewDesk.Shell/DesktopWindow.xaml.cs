@@ -116,14 +116,19 @@ public partial class DesktopWindow : Window
         DragLeave += OnDragLeave;
         Drop += OnDrop;
         Closing += OnClosing;
+        UiSettings.Changed += OnSettingsChanged;
+        ApplyDesktopSettings();
         Closed += (_, _) =>
         {
+            UiSettings.Changed -= OnSettingsChanged;
             Cleanup();
             if (!AllowClose) Lost?.Invoke();
         };
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(PlaceOnScreen, DispatcherPriority.Background);
         ContentRendered += (_, _) => _layer?.Sink();
     }
+
+    private void OnSettingsChanged() => Dispatcher.BeginInvoke(ApplyDesktopSettings);
 
     // ---- Window and screen ----
 

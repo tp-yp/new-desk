@@ -32,6 +32,7 @@ public partial class DesktopWindow
     private sealed record DesktopCommand(uint Id, string Label, string Glyph, bool Enabled = true, bool Checked = false);
 
     private Cell? _menuCell;
+    private Point? _menuSpot;
 
     private void OnRightClick(object sender, MouseButtonEventArgs e)
     {
@@ -39,7 +40,8 @@ public partial class DesktopWindow
         e.Handled = true;
         var classic = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         var item = ItemAt(e.OriginalSource as DependencyObject);
-        _menuCell = _panel is not null ? IconPanel.CellAt(e.GetPosition(_panel)) : null;
+        _menuCell = _panel?.CellAt(e.GetPosition(_panel));
+        _menuSpot = _panel is not null ? e.GetPosition(_panel) : null;
         if (item is not null && _folder is not null)
         {
             if (!Icons.SelectedItems.Contains(item))
@@ -87,8 +89,8 @@ public partial class DesktopWindow
         var open = Item(single is null ? Strings.MenuOpenAll : Strings.MenuOpen, "\uE8E5", () => Open(items));
         open.FontWeight = FontWeights.SemiBold;
         menu.Items.Add(open);
-        if (single is { IsFolder: false })
-            menu.Items.Add(Item(Strings.MenuOpenWith, "\uE7AC", () => ShellVerb(single.Path, "openas")));
+        if (single is { IsFolder: false } && !IsShortcut(single.Path))
+            menu.Items.Add(OpenWithMenu(single.Path));
         // Move the selection to another desktop page (its folder), like dragging it onto that page.
         var others = _set.Pages.Select((p, i) => (Page: p, Index: i))
             .Where(p => p.Index != _set.Current && Directory.Exists(FolderOf(p.Page)) && !FileOps.SameFolder(FolderOf(p.Page), _folder.Path)).ToList();
@@ -105,8 +107,9 @@ public partial class DesktopWindow
         menu.Items.Add(Item(single is null ? Strings.MenuCopyPaths : Strings.MenuCopyPath, "\uE62F", () => CopyPaths(items)));
         menu.Items.Add(Item(Strings.MenuProperties, "\uE946", () =>
         {
-            if (single is not null) FileOps.ShowProperties(single.Path);
-            else FileOps.ShowProperties(items.Select(i => i.AbsolutePidl).Where(p => p != 0).ToArray());
+            // Several items: one Properties window for all of them (total size, count), as in Explorer.
+            var paths = items.Select(i => i.Path).ToList();
+            Dispatcher.BeginInvoke(() => ShellVerbs.ShowProperties(paths, _handle));
         }));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(Strings.MenuMoreOptions, "\uE712", () => Dispatcher.BeginInvoke(() => ShowClassicItemMenu(items))));
@@ -172,7 +175,8 @@ public partial class DesktopWindow
         var hasFolder = _folder is not null;
         var newMenu = Item(Strings.MenuNew, "", null, hasFolder);
         var cell = _menuCell;
-        newMenu.Items.Add(Item(Strings.MenuNewFolder, "", () => CreateFolder(cell)));
+        var spot = _menuSpot;
+        newMenu.Items.Add(Item(Strings.MenuNewFolder, "", () => CreateFolder(cell, spot)));
         newMenu.Items.Add(new Separator());
         newMenu.Items.Add(Item(Strings.MenuMoreOptions, "", () => Dispatcher.BeginInvoke(ShowClassicBackgroundMenu)));
         menu.Items.Add(newMenu);
@@ -311,17 +315,45 @@ public partial class DesktopWindow
         return new MenuItem { Header = row, StaysOpenOnClick = true, Focusable = false };
     }
 
-    private static void ShellVerb(string path, string verb)
+    private static bool IsShortcut(string path) =>
+        Path.GetExtension(path) is { } ext && (ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase) || ext.Equals(".url", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// "Open with" as in Windows 11: the programs Windows recommends for the file's type, then "Choose another app"
+    /// (Windows' own box). Works for every file type, also those that have no "openas" command of their own.
+    /// </summary>
+    private MenuItem OpenWithMenu(string path)
     {
+        var menu = Item(Strings.MenuOpenWithShort, "\uE7AC", null);
+        foreach (var app in ShellVerbs.OpenWithApps(path))
+        {
+            var id = app.Id;
+            var item = new MenuItem { Header = app.Name };
+            if (app.IconPath is { } iconPath && AppIcon(iconPath, app.IconIndex) is { } icon)
+                item.Icon = new Image { Source = icon, Width = 16, Height = 16 };
+            item.Click += (_, _) =>
+            {
+                if (!ShellVerbs.OpenWith(path, id)) ShellVerbs.ChooseOpenWith(path, _handle);
+            };
+            menu.Items.Add(item);
+        }
+        if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+        menu.Items.Add(Item(Strings.MenuChooseApp, "\uE71E", () => Dispatcher.BeginInvoke(() => ShellVerbs.ChooseOpenWith(path, _handle))));
+        return menu;
+    }
+
+    private static ImageSource? AppIcon(string file, int index)
+    {
+        var handle = ShellVerbs.SmallIcon(file, index);
+        if (handle == 0) return null;
         try
         {
-            Popups.AllowAnyForeground();
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = verb })?.Dispose();
+            var image = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            image.Freeze();
+            return image;
         }
-        catch (Exception ex)
-        {
-            Log.Write($"Desktop: {verb} on {path} failed: {ex.Message}");
-        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ArgumentException) { return null; }
+        finally { ShellVerbs.DestroyIcon(handle); }
     }
 
     private static void Launch(string target)
