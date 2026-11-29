@@ -1,0 +1,191 @@
+using System.Text.Json;
+
+namespace NewDesk.Core;
+
+/// <summary>A place on the desktop's grid: column from the reading-start side, row from the top.</summary>
+public readonly record struct Cell(int Col, int Row);
+
+/// <summary>
+/// Where each icon of one folder sits on the desktop grid. Icons the user placed keep their cell;
+/// others take the first free cell, going down each column and then to the next column, as on
+/// Windows' desktop. Two icons never share a cell.
+/// </summary>
+public sealed class IconGrid
+{
+    private readonly Dictionary<string, Cell> _cells;
+    private readonly Dictionary<Cell, string> _taken = [];
+    private int _rows = 1;
+
+    public IconGrid(IReadOnlyDictionary<string, Cell>? saved = null)
+    {
+        _cells = new Dictionary<string, Cell>(StringComparer.OrdinalIgnoreCase);
+        if (saved is null) return;
+        foreach (var (key, cell) in saved)
+        {
+            if (cell.Col < 0 || cell.Row < 0 || _taken.ContainsKey(cell)) continue;
+            _cells[key] = cell;
+            _taken[cell] = key;
+        }
+    }
+
+    /// <summary>Raised when a cell changed, so the caller can save.</summary>
+    public event Action? Changed;
+
+    public int Rows => _rows;
+
+    /// <summary>Every icon's cell, for saving.</summary>
+    public IReadOnlyDictionary<string, Cell> Cells => _cells;
+
+    /// <summary>
+    /// Sets how many rows fit on the screen. Icons below the last row (the screen got smaller) move to
+    /// free cells; the next <see cref="CellOf"/> call places them.
+    /// </summary>
+    public void SetRows(int rows)
+    {
+        rows = Math.Max(1, rows);
+        if (rows == _rows) return;
+        _rows = rows;
+        foreach (var (key, cell) in _cells.Where(c => c.Value.Row >= rows).ToList())
+        {
+            _cells.Remove(key);
+            _taken.Remove(cell);
+        }
+    }
+
+    /// <summary>The icon's cell; an icon seen for the first time gets the first free cell (or <paramref name="wanted"/> if that is free).</summary>
+    public Cell CellOf(string key, Cell? wanted = null)
+    {
+        if (_cells.TryGetValue(key, out var cell)) return cell;
+        cell = wanted is { } w && w.Row < _rows && w.Col >= 0 && w.Row >= 0 ? NearestFree(w) : FirstFree();
+        Set(key, cell);
+        Changed?.Invoke();
+        return cell;
+    }
+
+    public bool Has(string key) => _cells.ContainsKey(key);
+
+    /// <summary>
+    /// Puts icons where the user dropped them. An icon already in a target cell moves to the free cell
+    /// nearest to it. Targets that are off the grid or taken by another moved icon go to the nearest free cell.
+    /// </summary>
+    public void Move(IReadOnlyList<(string Key, Cell Target)> moves)
+    {
+        if (moves.Count == 0) return;
+        var moving = moves.Select(m => m.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in moving) Remove(key);
+        var displaced = new List<(string Key, Cell Was)>();
+        foreach (var (key, target) in moves)
+        {
+            var clamped = new Cell(Math.Max(0, target.Col), Math.Clamp(target.Row, 0, _rows - 1));
+            if (_taken.TryGetValue(clamped, out var other))
+            {
+                if (moving.Contains(other)) clamped = NearestFree(clamped);
+                else
+                {
+                    Remove(other);
+                    displaced.Add((other, clamped));
+                }
+            }
+            Set(key, clamped);
+        }
+        foreach (var (key, was) in displaced) Set(key, NearestFree(was));
+        Changed?.Invoke();
+    }
+
+    /// <summary>The icon is gone (deleted, renamed or moved away): its cell is free again.</summary>
+    public void Forget(string key)
+    {
+        if (Remove(key)) Changed?.Invoke();
+    }
+
+    /// <summary>Gives the cell of an icon to its new name (after a rename).</summary>
+    public void Rename(string oldKey, string newKey)
+    {
+        if (!_cells.TryGetValue(oldKey, out var cell) || _cells.ContainsKey(newKey)) return;
+        Remove(oldKey);
+        Set(newKey, cell);
+        Changed?.Invoke();
+    }
+
+    private Cell FirstFree()
+    {
+        for (var col = 0; ; col++)
+            for (var row = 0; row < _rows; row++)
+                if (!_taken.ContainsKey(new Cell(col, row))) return new Cell(col, row);
+    }
+
+    /// <summary>The free cell closest to <paramref name="target"/> (the target itself if free).</summary>
+    private Cell NearestFree(Cell target)
+    {
+        target = new Cell(Math.Max(0, target.Col), Math.Clamp(target.Row, 0, _rows - 1));
+        if (!_taken.ContainsKey(target)) return target;
+        for (var radius = 1; ; radius++)
+        {
+            Cell? best = null;
+            var bestDistance = double.MaxValue;
+            for (var dc = -radius; dc <= radius; dc++)
+                for (var dr = -radius; dr <= radius; dr++)
+                {
+                    if (Math.Max(Math.Abs(dc), Math.Abs(dr)) != radius) continue;
+                    var cell = new Cell(target.Col + dc, target.Row + dr);
+                    if (cell.Col < 0 || cell.Row < 0 || cell.Row >= _rows || _taken.ContainsKey(cell)) continue;
+                    var distance = dc * dc + dr * dr + (dc != 0 ? 0.1 : 0); // ties: stay in the same column
+                    if (distance < bestDistance) (best, bestDistance) = (cell, distance);
+                }
+            if (best is { } found) return found;
+        }
+    }
+
+    private void Set(string key, Cell cell)
+    {
+        _cells[key] = cell;
+        _taken[cell] = key;
+    }
+
+    private bool Remove(string key)
+    {
+        if (!_cells.Remove(key, out var cell)) return false;
+        _taken.Remove(cell);
+        return true;
+    }
+}
+
+/// <summary>The icon cells of every desktop folder, in NewDesk's own file.</summary>
+public static class IconGridFile
+{
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    /// <summary>Folder (lower case) to icon name to [column, row]. Missing or damaged gives an empty set.</summary>
+    public static Dictionary<string, Dictionary<string, Cell>> Load(string file)
+    {
+        var result = new Dictionary<string, Dictionary<string, Cell>>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (!File.Exists(file)) return result;
+            var raw = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, int[]>>>(File.ReadAllText(file));
+            if (raw is null) return result;
+            foreach (var (folder, icons) in raw)
+            {
+                if (icons is null) continue;
+                var cells = new Dictionary<string, Cell>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (name, pair) in icons)
+                    if (pair is { Length: 2 } && pair[0] >= 0 && pair[1] >= 0) cells[name] = new Cell(pair[0], pair[1]);
+                result[folder] = cells;
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            result.Clear();
+        }
+        return result;
+    }
+
+    public static void Save(string file, IReadOnlyDictionary<string, IReadOnlyDictionary<string, Cell>> grids)
+    {
+        var raw = grids.ToDictionary(g => g.Key, g => g.Value.ToDictionary(c => c.Key, c => new[] { c.Value.Col, c.Value.Row }));
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var temp = file + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(raw, Json));
+        File.Move(temp, file, overwrite: true);
+    }
+}
