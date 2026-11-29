@@ -12,6 +12,13 @@ internal sealed class UiSettings
 
     private static UiSettings? _current;
 
+    // Names, not numbers, for the taskbar items' enums, so the file stays readable.
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+    };
+
     /// <summary>The clock panel's month view follows the Hebrew calendar.</summary>
     public bool HebrewCalendar { get; set; }
 
@@ -32,6 +39,24 @@ internal sealed class UiSettings
     /// <summary>See-through (acrylic) Start and panels in the Windows 11 look.</summary>
     public bool Transparency { get; set; } = true;
 
+    /// <summary>The taskbar's items: order, which part of the bar, shown or hidden. Null: Windows' layout.</summary>
+    public List<NewDesk.Core.BarSlot>? TaskbarItems { get; set; }
+
+    /// <summary>Program buttons in the middle of the bar or at its start (right, in Hebrew).</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<NewDesk.Core.AppsAlignment>))]
+    public NewDesk.Core.AppsAlignment AppsAlignment { get; set; } = NewDesk.Core.AppsAlignment.Center;
+
+    /// <summary>The taskbar's height in device-independent pixels (Windows 11: 48).</summary>
+    public int TaskbarHeight { get; set; } = 48;
+
+    /// <summary>Which date the taskbar shows.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<NewDesk.Core.BarDateMode>))]
+    public NewDesk.Core.BarDateMode TaskbarDate { get; set; } = NewDesk.Core.BarDateMode.FollowCalendar;
+
+    /// <summary>The taskbar's items made whole (see <see cref="NewDesk.Core.TaskbarLayout.Normalize"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<NewDesk.Core.BarSlot> Layout => NewDesk.Core.TaskbarLayout.Normalize(TaskbarItems);
+
     /// <summary>Raised after a choice was saved, so every bar can update.</summary>
     public static event Action? Changed;
 
@@ -42,7 +67,7 @@ internal sealed class UiSettings
         try
         {
             if (System.IO.File.Exists(File))
-                return JsonSerializer.Deserialize<UiSettings>(System.IO.File.ReadAllText(File)) ?? new UiSettings();
+                return JsonSerializer.Deserialize<UiSettings>(System.IO.File.ReadAllText(File), Options) ?? new UiSettings();
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -57,7 +82,7 @@ internal sealed class UiSettings
         {
             Directory.CreateDirectory(Path.GetDirectoryName(File)!);
             var temp = File + ".tmp";
-            System.IO.File.WriteAllText(temp, JsonSerializer.Serialize(Current, new JsonSerializerOptions { WriteIndented = true }));
+            System.IO.File.WriteAllText(temp, JsonSerializer.Serialize(Current, Options));
             System.IO.File.Move(temp, File, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -40,6 +40,9 @@ public sealed class ShellTheme
     /// <summary>Windows 11 see-through (acrylic) background for Start and the panels.</summary>
     public bool UseBackdrop { get; }
 
+    /// <summary>The user turned on transparency: the taskbar is see-through with a blur behind it.</summary>
+    public bool Transparent { get; }
+
     public Color AccentColor { get; }
     public Brush Accent { get; }
     /// <summary>Text and icons on the accent colour.</summary>
@@ -98,6 +101,7 @@ public sealed class ShellTheme
     {
         Style = style == ShellStyle.Mac ? ShellStyle.Windows11 : style; // Mac look: not built yet
         IsLight = light;
+        Transparent = transparency;
         var a = accent ?? WindowsAccent(light, Style);
         HeadingFont = new FontFamily("Segoe UI Variable Display, Segoe UI");
 
@@ -120,7 +124,7 @@ public sealed class ShellTheme
             OnAccentSoft = Frozen(light ? Tone(0.12, 0.80) : Tone(0.92, 0.80));
 
             var surface = light ? Tone(0.975, 0.30) : Tone(0.07, 0.18);
-            BarBackground = Frozen(light ? Tone(0.94, 0.25) : Tone(0.10, 0.16));
+            BarBackground = Frozen(SeeThrough(light ? Tone(0.94, 0.25) : Tone(0.10, 0.16), transparency));
             MenuBackground = SolidMenu = Frozen(surface);
             MenuFooter = Frozen(light ? Tone(0.93, 0.25) : Tone(0.12, 0.16));
             Card = Frozen(light ? Tone(0.93, 0.25) : Tone(0.13, 0.16));
@@ -156,7 +160,7 @@ public sealed class ShellTheme
         OnAccent = Frozen(light ? Colors.White : Colors.Black);
         AccentSoft = Frozen(Color.FromArgb(light ? (byte)0x24 : (byte)0x38, a.R, a.G, a.B));
         OnAccentSoft = Frozen(light ? Rgb(0x1A, 0x1A, 0x1A) : Rgb(0xF0, 0xF0, 0xF0));
-        BarBackground = Frozen(light ? Rgb(0xF3, 0xF3, 0xF3) : Rgb(0x20, 0x20, 0x20));
+        BarBackground = Frozen(SeeThrough(light ? Rgb(0xF3, 0xF3, 0xF3) : Rgb(0x20, 0x20, 0x20), transparency));
         Text = Frozen(light ? Rgb(0x1A, 0x1A, 0x1A) : Rgb(0xF0, 0xF0, 0xF0));
         SubtleText = Frozen(light ? Rgb(0x5F, 0x5F, 0x5F) : Rgb(0xC5, 0xC5, 0xC5));
         Hover = Frozen(light ? Color.FromArgb(0x16, 0, 0, 0) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
@@ -207,6 +211,9 @@ public sealed class ShellTheme
     }
 
     private static Color Rgb(byte r, byte g, byte b) => Color.FromRgb(r, g, b);
+
+    /// <summary>The bar's colour, partly see-through when transparency is on (a blur sits behind it).</summary>
+    private static Color SeeThrough(Color c, bool transparent) => transparent ? Color.FromArgb(0xB0, c.R, c.G, c.B) : c;
 
     private static SolidColorBrush Frozen(Color color)
     {
@@ -298,7 +305,10 @@ internal static class Theme
             ColorMode.Dark => false,
             _ => WindowsIsLight(),
         };
-        return new ShellTheme(s.Style, light, ParseColor(s.Accent), s.Transparency && WindowsTransparency());
+        // NewDesk's own switch decides (the user asked for it there), even when Windows' switch is off.
+        if (s.Transparency && !WindowsTransparency())
+            NewDesk.Platform.Log.Write("Look: transparency is on in NewDesk although Windows' transparency effects are off.");
+        return new ShellTheme(s.Style, light, ParseColor(s.Accent), s.Transparency);
     }
 
     public static Color? ParseColor(string? hex)

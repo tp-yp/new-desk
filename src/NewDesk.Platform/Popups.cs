@@ -66,13 +66,73 @@ public static partial class Popups
             var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
             if (DwmExtendFrameIntoClientArea(hwnd, ref margins) != 0) return false;
             var acrylic = 3; // DWMSBT_TRANSIENTWINDOW
-            return DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref acrylic, sizeof(int)) == 0;
+            if (DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref acrylic, sizeof(int)) == 0) return true;
+            // Older Windows 11 builds: the blur that third-party taskbars use.
+            return BlurBehind(hwnd, true);
         }
         catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException)
         {
             return false;
         }
     }
+
+    /// <summary>
+    /// A blurred, see-through background behind a borderless window (the "acrylic blur" that Windows 10
+    /// and 11 offer and that other taskbars use). The window paints its own tint on top, partly
+    /// transparent. Nothing is saved; the effect ends with the window. Returns false if Windows refused.
+    /// </summary>
+    public static bool BlurBehind(nint hwnd, bool enable)
+    {
+        try
+        {
+            const int ACCENT_DISABLED = 0, ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
+            const int WCA_ACCENT_POLICY = 19;
+            var accent = new AccentPolicy
+            {
+                AccentState = enable ? ACCENT_ENABLE_ACRYLICBLURBEHIND : ACCENT_DISABLED,
+                // An almost clear tint: the window's own background gives the colour. (A fully clear one
+                // makes some Windows builds drop the blur.)
+                GradientColor = 0x01000000,
+            };
+            var size = Marshal.SizeOf<AccentPolicy>();
+            var pointer = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(accent, pointer, false);
+                var data = new CompositionAttributeData { Attribute = WCA_ACCENT_POLICY, Data = pointer, SizeOfData = size };
+                var ok = SetWindowCompositionAttribute(hwnd, ref data);
+                if (!ok) Log.Write($"Blur: Windows refused the blur for window {hwnd}.");
+                return ok;
+            }
+            finally { Marshal.FreeHGlobal(pointer); }
+        }
+        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException)
+        {
+            Log.Write($"Blur: not available ({ex.Message}).");
+            return false;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AccentPolicy
+    {
+        public int AccentState;
+        public int AccentFlags;
+        public uint GradientColor;
+        public int AnimationId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CompositionAttributeData
+    {
+        public int Attribute;
+        public nint Data;
+        public int SizeOfData;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowCompositionAttribute(nint hwnd, ref CompositionAttributeData data);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Margins

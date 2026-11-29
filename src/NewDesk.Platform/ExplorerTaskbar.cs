@@ -82,6 +82,8 @@ public static class ExplorerTaskbar
             }
         }
         Log.Write($"Restored {count} Explorer taskbar window(s).");
+        // A taskbar height the user picked in NewDesk may have moved the work area: put it back.
+        WorkArea.RestoreSaved();
         return count;
     }
 

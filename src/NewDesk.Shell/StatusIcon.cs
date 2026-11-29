@@ -33,6 +33,8 @@ public sealed class StatusIcon : FrameworkElement
     public static readonly DependencyProperty KnockoutProperty = Register<Brush>(nameof(Knockout), Brushes.White);
     /// <summary>Android (Material) icons: a filled Wi-Fi fan, a filled speaker, an upright battery.</summary>
     public static readonly DependencyProperty FilledProperty = Register(nameof(Filled), false);
+    /// <summary>Connected, but the network has no internet: a small "no entry" badge, as on Windows 11.</summary>
+    public static readonly DependencyProperty NoInternetProperty = Register(nameof(NoInternet), false);
 
     private static DependencyProperty Register<T>(string name, T value) =>
         DependencyProperty.Register(name, typeof(T), typeof(StatusIcon), new FrameworkPropertyMetadata(value, FrameworkPropertyMetadataOptions.AffectsRender));
@@ -45,6 +47,7 @@ public sealed class StatusIcon : FrameworkElement
     public Brush? Accent { get => (Brush?)GetValue(AccentProperty); set => SetValue(AccentProperty, value); }
     public Brush Knockout { get => (Brush)GetValue(KnockoutProperty); set => SetValue(KnockoutProperty, value); }
     public bool Filled { get => (bool)GetValue(FilledProperty); set => SetValue(FilledProperty, value); }
+    public bool NoInternet { get => (bool)GetValue(NoInternetProperty); set => SetValue(NoInternetProperty, value); }
 
 
     public StatusIcon()
@@ -73,6 +76,7 @@ public sealed class StatusIcon : FrameworkElement
                 case StatusIconKind.Volume: DrawFilledVolume(dc); break;
                 case StatusIconKind.Battery: DrawUprightBattery(dc); break;
             }
+            DrawNoInternet(dc);
             dc.Pop();
             dc.Pop();
             return;
@@ -88,8 +92,19 @@ public sealed class StatusIcon : FrameworkElement
                 dc.DrawGeometry(Accent ?? Foreground, null, Geometry.Parse("M 9.6,1 L 3.6,9 L 7.4,9 L 6.2,15 L 12.4,6.8 L 8.6,6.8 Z"));
                 break;
         }
+        DrawNoInternet(dc);
         dc.Pop();
         dc.Pop();
+    }
+
+    /// <summary>Windows 11's "no internet" mark: a small circle with a bar, at the bottom corner.</summary>
+    private void DrawNoInternet(DrawingContext dc)
+    {
+        if (!NoInternet || Kind is not (StatusIconKind.Wifi or StatusIconKind.Wired)) return;
+        var center = new Point(12.6, 12.6);
+        dc.DrawEllipse(Knockout, null, center, 4.1, 4.1);
+        dc.DrawEllipse(null, Stroke(1.2), center, 3, 3);
+        dc.DrawLine(Stroke(1.2), new Point(10.5, 14.7), new Point(14.7, 10.5));
     }
 
     private Pen Stroke(double width, double opacity = 1)
@@ -106,11 +121,12 @@ public sealed class StatusIcon : FrameworkElement
     /// <summary>A fan of arcs above a dot, like Windows 11. Unlit arcs are drawn faint.</summary>
     private void DrawWifi(DrawingContext dc, int lit, bool crossed)
     {
-        var center = new Point(8, 13.2);
-        var dim = Stroke(1.5, 0.3);
-        var on = Stroke(1.5);
-        dc.DrawEllipse(lit > 0 ? Foreground : dim.Brush, null, center, 1.2, 1.2);
-        double[] radii = [4, 7.2, 10.4];
+        // Same height as the speaker beside it: from 2.8 to 13.4 on the 16 grid.
+        var center = new Point(8, 12.4);
+        var dim = Stroke(1.3, 0.3);
+        var on = Stroke(1.3);
+        dc.DrawEllipse(lit > 0 ? Foreground : dim.Brush, null, center, 1.05, 1.05);
+        double[] radii = [3.6, 6.5, 9.6];
         for (var i = 0; i < radii.Length; i++)
             dc.DrawGeometry(null, i + 2 <= lit ? on : dim, Arc(center, radii[i], 225, 315));
         if (crossed)
@@ -121,18 +137,19 @@ public sealed class StatusIcon : FrameworkElement
         }
     }
 
+    /// <summary>A screen with a cable, like Windows 11's wired network icon, on the same band as the others.</summary>
     private void DrawWired(DrawingContext dc)
     {
-        // Segoe Fluent Icons' Ethernet glyph: Windows 11 always has this font.
-        var text = new FormattedText("", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            new Typeface("Segoe Fluent Icons, Segoe MDL2 Assets"), 16, Foreground, 1.0);
-        dc.DrawText(text, new Point(0, 0));
+        var pen = Stroke(1.2);
+        dc.DrawRoundedRectangle(null, pen, new Rect(1.6, 2.8, 12.8, 8), 1.4, 1.4);
+        dc.DrawLine(pen, new Point(8, 10.8), new Point(8, 13.2));
+        dc.DrawLine(pen, new Point(4.6, 13.2), new Point(11.4, 13.2));
     }
 
     private void DrawVolume(DrawingContext dc)
     {
         var pen = Stroke(1.2);
-        var speaker = Geometry.Parse("M 1.5,6 L 4.5,6 L 8.2,2.8 L 8.2,13.2 L 4.5,10 L 1.5,10 Z");
+        var speaker = Geometry.Parse("M 1.5,6 L 4.5,6 L 8.2,2.8 L 8.2,13.4 L 4.5,10.2 L 1.5,10.2 Z");
         dc.DrawGeometry(null, pen, speaker);
         if (Muted)
         {
@@ -174,8 +191,9 @@ public sealed class StatusIcon : FrameworkElement
     /// <summary>A filled fan, like Android's Wi-Fi icon: the lit part solid, the rest faint.</summary>
     private void DrawFilledWifi(DrawingContext dc, int lit, bool crossed)
     {
-        var apex = new Point(8, 14.2);
-        const double full = 13.2;
+        // Same height as the filled speaker beside it (2.2 to 13.8).
+        var apex = new Point(8, 13.8);
+        const double full = 11.6;
         var faint = Foreground.Clone();
         faint.Opacity = 0.3;
         dc.DrawGeometry(faint, null, Sector(apex, full, 225, 315));

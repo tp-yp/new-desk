@@ -88,6 +88,45 @@ public static class WindowsPins
             string.IsNullOrWhiteSpace(description) ? Path.GetFileNameWithoutExtension(exe) : description);
     }
 
+    /// <summary>
+    /// A pin for anything dropped on the bar: a shortcut (pinned like Windows pins it, so the program's
+    /// windows join it), a program, or any other file or folder, which then opens with a click.
+    /// Null when the path does not exist.
+    /// </summary>
+    public static PinnedApp? ForPath(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+                return new PinnedApp(path, null, null, string.IsNullOrEmpty(name) ? path : name);
+            }
+            if (!File.Exists(path)) return null;
+            if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                var link = ShellLinks.Read(File.ReadAllBytes(path));
+                var target = link?.FilePath is { } p && p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? p : null;
+                return new PinnedApp(path, link?.AppUserModelId, target, Path.GetFileNameWithoutExtension(path));
+            }
+            if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                return ForWindow(null, path, isStoreApp: false) with { LaunchPath = path };
+            return new PinnedApp(path, null, null, Path.GetFileName(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Log.Write($"Pins: could not pin {path}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>A pinned document or folder (not a program, a shortcut or a Store app).</summary>
+    public static bool IsFileOrFolder(PinnedApp pin) =>
+        pin.TargetPath is null && pin.AppUserModelId is null
+        && !pin.LaunchPath.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)
+        && !pin.LaunchPath.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)
+        && (File.Exists(pin.LaunchPath) || Directory.Exists(pin.LaunchPath));
+
     public static void Launch(PinnedApp pin)
     {
         try

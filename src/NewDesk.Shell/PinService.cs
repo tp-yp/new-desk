@@ -78,6 +78,16 @@ internal static class PinService
         Update([.. Pins, pin]);
     }
 
+    /// <summary>Pins at a place on the bar (a file or folder dropped there); an existing pin moves there.</summary>
+    public static void PinAt(PinnedApp pin, int index)
+    {
+        var pins = Pins.Where(p => !string.Equals(p.LaunchPath, pin.LaunchPath, StringComparison.OrdinalIgnoreCase)).ToList();
+        var existing = Pins.FirstOrDefault(p => string.Equals(p.LaunchPath, pin.LaunchPath, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null && Pins.ToList().IndexOf(existing) < index) index--;
+        pins.Insert(Math.Clamp(index, 0, pins.Count), existing ?? pin);
+        Update(pins);
+    }
+
     public static void Unpin(PinnedApp pin) =>
         Update(Pins.Where(p => !string.Equals(p.LaunchPath, pin.LaunchPath, StringComparison.OrdinalIgnoreCase)).ToList());
 

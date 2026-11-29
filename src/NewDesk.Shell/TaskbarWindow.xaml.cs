@@ -42,10 +42,16 @@ public partial class TaskbarWindow : AppBarWindow
     public Brush PillBrush { get; }
     /// <summary>The Start glyph's fill: the accent, a little lighter at the top.</summary>
     public Brush StartBrush { get; }
+    /// <summary>The bar's colour without see-through, to cut the charging bolt out of the battery.</summary>
+    public Brush KnockoutBrush { get; }
     public ShellTheme Look { get; }
 
+    /// <summary>Sizes of the bar's buttons and icons for the height the user chose.</summary>
+    public BarMetrics Metrics { get; private set; }
+
     public TaskbarWindow(ShellManager shell, NetworkStatus network, SystemStatus status, AppBarScreen screen, string? hotkey)
-        : base(shell.AppBarManager, shell.ExplorerHelper, shell.FullScreenHelper, screen, AppBarEdge.Bottom, AppBarMode.None, BarHeight)
+        : base(shell.AppBarManager, shell.ExplorerHelper, shell.FullScreenHelper, screen, AppBarEdge.Bottom, AppBarMode.None,
+               NewDesk.Core.TaskbarLayout.ClampHeight(UiSettings.Current.TaskbarHeight))
     {
         RequiresScreenEdge = true;
 
@@ -58,9 +64,16 @@ public partial class TaskbarWindow : AppBarWindow
         ChipBrush = theme.Chip;
         PillBrush = theme.IsMaterial ? theme.Chip : Brushes.Transparent;
         StartBrush = StartGradient(theme);
+        KnockoutBrush = theme.BarBackground is SolidColorBrush { Color: var bar }
+            ? new SolidColorBrush(Color.FromRgb(bar.R, bar.G, bar.B))
+            : theme.BarBackground;
+        _height = NewDesk.Core.TaskbarLayout.ClampHeight(UiSettings.Current.TaskbarHeight);
+        Metrics = BarMetrics.For(theme, _height);
 
         InitializeComponent();
 
+        // See-through bar: a layered window with Windows' blur behind it (switched on once it has a handle).
+        if (theme.Transparent) AllowsTransparency = true;
         Background = theme.BarBackground;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
         ApplyStyle(theme);
@@ -80,27 +93,31 @@ public partial class TaskbarWindow : AppBarWindow
         NetworkIcon.DataContext = network;
         VolumeIcon.DataContext = status;
         BatteryGroup.DataContext = status;
-        UiSettings.Changed += UpdateBatteryMode;
-        UpdateBatteryMode();
         _network = network;
         _status = status;
+        _hasBattery = status.HasBattery;
+        _hasSound = status.HasSound;
+        UiSettings.Changed += OnSettingsChanged;
+        UpdateBatteryMode();
         network.PropertyChanged += OnStatusChanged;
         status.PropertyChanged += OnStatusChanged;
-        UpdateQuickSettingsTooltip();
         OverflowButton.ToolTip = Strings.TrayMore;
-        BuildQuickSettingsMenu();
         NotificationCenter.Changed += UpdateUnread;
 
         BuildStartMenu(hotkey);
 
         PreviewMouseDown += OnBarPreviewMouseDown;
 
+        LanguageButton.ToolTip = Strings.LanguageHint;
+        _languageCount = KeyboardLanguage.Installed().Count;
+        ArrangeItems();
+        UpdateQuickSettingsTooltips();
+
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _clockTimer.Tick += (_, _) => UpdateClock();
         UpdateClock();
         _clockTimer.Start();
 
-        LanguageButton.ToolTip = Strings.LanguageHint;
         _languageTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _languageTimer.Tick += (_, _) => UpdateLanguage();
         UpdateLanguage();
@@ -122,16 +139,10 @@ public partial class TaskbarWindow : AppBarWindow
         StartGlyphMaterial.Visibility = Visibility.Visible;
         for (var i = 0; i < 9; i++)
             DrawerDots.Children.Add(new System.Windows.Shapes.Ellipse { Width = 3.6, Height = 3.6, Fill = theme.Text, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-        StartButton.Width = 48;
         // Like Android's desktop taskbar: the date and time on one line, in a pill.
-        Clock.Orientation = Orientation.Horizontal;
-        Clock.Children.Remove(ClockDate);
-        Clock.Children.Insert(0, ClockDate);
-        ClockDate.Margin = new Thickness(0, 0, 10, 0);
         ClockDate.Foreground = theme.SubtleText;
         ClockTime.FontSize = 13;
         ClockTime.FontWeight = FontWeights.SemiBold;
-        UnreadDot.Margin = new Thickness(0, 4, -8, 0);
     }
 
     private static Brush StartGradient(ShellTheme theme)
@@ -146,7 +157,7 @@ public partial class TaskbarWindow : AppBarWindow
     protected override void CustomClosing()
     {
         NotificationCenter.Changed -= UpdateUnread;
-        UiSettings.Changed -= UpdateBatteryMode;
+        UiSettings.Changed -= OnSettingsChanged;
         _network.PropertyChanged -= OnStatusChanged;
         _status.PropertyChanged -= OnStatusChanged;
         _clockTimer.Stop();
@@ -161,15 +172,29 @@ public partial class TaskbarWindow : AppBarWindow
         // Like Windows' taskbar, clicking the bar must not take focus away from the app the user is in.
         // Otherwise every click makes the bar active, and "click the active window to minimize it" can't work.
         NoActivate.Apply(Handle);
+        if (Look.Transparent && !Popups.BlurBehind(Handle, true))
+            Log.Write("Taskbar: Windows did not accept the blur; the bar stays see-through without it.");
+        KeepWorkArea();
     }
 
     private void UpdateClock()
     {
         var now = DateTime.Now;
-        ClockTime.Text = now.ToString("t", CultureInfo.CurrentCulture);
-        ClockDate.Text = now.ToString(Look.IsMaterial ? "ddd, d MMM" : "d", CultureInfo.CurrentCulture);
-        Clock.ToolTip = now.ToString("D", CultureInfo.CurrentCulture);
+        var culture = CultureInfo.CurrentCulture;
+        var settings = UiSettings.Current;
+        ClockTime.Text = now.ToString("t", culture);
+        ClockDate.Text = NewDesk.Core.BarDate.Format(now, settings.TaskbarDate,
+            settings.HebrewCalendar && NewDesk.Core.MonthGrid.HebrewAvailable, culture, longStyle: Look.IsMaterial);
+        if (now.Date != _tooltipDay)
+        {
+            _tooltipDay = now.Date;
+            var tip = now.ToString("D", culture);
+            if (NewDesk.Core.HebrewDate.Format(now) is { } hebrew) tip += Environment.NewLine + hebrew;
+            foreach (var clock in _clockButtons) clock.ToolTip = tip;
+        }
     }
+
+    private DateTime _tooltipDay;
 
     // ---- Start button: left click opens NewDesk's Start menu, right click the safety menu ----
 
@@ -392,7 +417,10 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void OnTaskListLostCapture(object sender, MouseEventArgs e)
     {
-        if (_dragging) EndDrag();
+        // Only when the list itself loses the mouse. When the drag starts, the list takes the mouse
+        // from the pressed button, and the button's "lost" event bubbles up here too: ending the drag
+        // on that one is what made dragging buttons do nothing.
+        if (_dragging && ReferenceEquals(e.OriginalSource, TaskList)) EndDrag();
     }
 
     private void EndDrag()
@@ -434,6 +462,9 @@ public partial class TaskbarWindow : AppBarWindow
             if (group.Pin is { } pin)
             {
                 menu.Items.Add(MenuItem(pin.Name, () => WindowsPins.Launch(pin)));
+                // A pinned file or folder: like a shortcut on the desktop, it can show where it lives.
+                if (WindowsPins.IsFileOrFolder(pin))
+                    menu.Items.Add(MenuItem(Strings.OpenFileLocation, () => Popups.ShowInFolder(pin.LaunchPath)));
                 menu.Items.Add(MenuItem(Strings.Unpin, () => PinService.Unpin(pin)));
             }
             menu.IsOpen = true;
@@ -536,12 +567,6 @@ public partial class TaskbarWindow : AppBarWindow
     private static bool CanPin(ApplicationWindow window) =>
         window.IsUWP ? !string.IsNullOrEmpty(window.AppUserModelID) : !string.IsNullOrEmpty(window.WinFileName);
 
-    private void OnClockMouseUp(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton == MouseButton.Left) TogglePanel(PanelKind.Calendar, ClockButton);
-        else if (e.ChangedButton == MouseButton.Right) Launch("ms-settings:dateandtime");
-    }
-
     private void UpdateUnread() => UnreadDot.Visibility = NotificationCenter.HasUnread ? Visibility.Visible : Visibility.Collapsed;
 
     // ---- Keyboard language ----
@@ -557,8 +582,11 @@ public partial class TaskbarWindow : AppBarWindow
         if (_languageCountCheck-- <= 0)
         {
             _languageCountCheck = 12;
-            _languageCount = KeyboardLanguage.Installed().Count;
-            LanguageButton.Visibility = _languageCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+            var count = KeyboardLanguage.Installed().Count;
+            var wasShown = _languageCount > 1;
+            _languageCount = count;
+            // The button appears or goes when a second language is added or removed.
+            if (wasShown != count > 1) ArrangeItems();
         }
         if (_languageCount < 2) return;
         var current = KeyboardLanguage.Current();
@@ -600,52 +628,367 @@ public partial class TaskbarWindow : AppBarWindow
         menu.IsOpen = true;
     }
 
-    // ---- Quick settings button and the hidden icons arrow ----
-
-    private void OnQuickSettingsMouseUp(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton == MouseButton.Left) TogglePanel(PanelKind.QuickSettings, QuickSettingsButton);
-    }
+    // ---- Network, volume, battery (and the clock): buttons made from the user's layout ----
 
     private readonly NetworkStatus _network;
     private readonly SystemStatus _status;
+    private bool _hasBattery;
+    private bool _hasSound;
+    private int _height;
 
-    private void OnStatusChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => UpdateQuickSettingsTooltip();
+    /// <summary>Every button made for network/volume/battery, and for time/date, with the items it shows.</summary>
+    private readonly List<(Border Button, NewDesk.Core.BarItem[] Items)> _quickButtons = [];
+    private readonly List<Border> _clockButtons = [];
+    private readonly List<MenuItem> _percentItems = [];
 
-    /// <summary>Like Windows 11: one tooltip for the whole button, a line each for network, sound and battery.</summary>
-    private void UpdateQuickSettingsTooltip()
+    private void OnStatusChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        var lines = new List<string> { _network.Tooltip };
-        lines.Add(_status.VolumeTooltip);
-        if (_status.HasBattery) lines.Add(_status.BatteryTooltip);
-        QuickSettingsButton.ToolTip = string.Join(Environment.NewLine, lines);
+        // A battery or a sound device that comes or goes changes which buttons the bar has.
+        if (_status.HasBattery != _hasBattery || _status.HasSound != _hasSound)
+        {
+            _hasBattery = _status.HasBattery;
+            _hasSound = _status.HasSound;
+            ArrangeItems();
+        }
+        UpdateQuickSettingsTooltips();
     }
 
-    private MenuItem? _percentItem;
+    /// <summary>Like Windows 11: one tooltip for the button, a line each for network, sound and battery.</summary>
+    private void UpdateQuickSettingsTooltips()
+    {
+        foreach (var (button, items) in _quickButtons)
+        {
+            var lines = new List<string>();
+            foreach (var item in items)
+                switch (item)
+                {
+                    case NewDesk.Core.BarItem.Network: lines.Add(_network.Tooltip); break;
+                    case NewDesk.Core.BarItem.Volume: lines.Add(_status.VolumeTooltip); break;
+                    case NewDesk.Core.BarItem.Battery: lines.Add(_status.BatteryTooltip); break;
+                }
+            button.ToolTip = string.Join(Environment.NewLine, lines);
+        }
+    }
 
-    /// <summary>Battery icon, or percentage instead of it (the user's choice in the button's right-click menu).</summary>
+    private void OnSettingsChanged()
+    {
+        UpdateBatteryMode();
+        var height = NewDesk.Core.TaskbarLayout.ClampHeight(UiSettings.Current.TaskbarHeight);
+        if (height != _height) ApplyHeight(height);
+        else ArrangeItems();
+        _tooltipDay = default;
+        UpdateClock();
+    }
+
+    /// <summary>Battery icon, or percentage instead of it (a choice in settings and in the button's right-click menu).</summary>
     private void UpdateBatteryMode()
     {
         var percent = UiSettings.Current.BatteryPercent;
         BatteryIcon.Visibility = percent ? Visibility.Collapsed : Visibility.Visible;
         BatteryPercentView.Visibility = percent ? Visibility.Visible : Visibility.Collapsed;
-        if (_percentItem is not null) _percentItem.IsChecked = percent;
+        foreach (var item in _percentItems) item.IsChecked = percent;
     }
 
-    private void BuildQuickSettingsMenu()
+    private ContextMenu QuickSettingsMenu()
     {
-        _percentItem = new MenuItem { Header = Strings.BatteryShowPercent, IsCheckable = true, IsChecked = UiSettings.Current.BatteryPercent };
-        _percentItem.Click += (_, _) =>
+        var menu = new ContextMenu();
+        var percent = new MenuItem { Header = Strings.BatteryShowPercent, IsCheckable = true, IsChecked = UiSettings.Current.BatteryPercent };
+        percent.Click += (_, _) =>
         {
-            UiSettings.Current.BatteryPercent = _percentItem.IsChecked;
+            UiSettings.Current.BatteryPercent = percent.IsChecked;
             UiSettings.Save();
         };
-        QuickSettingsMenu.Items.Add(_percentItem);
-        QuickSettingsMenu.Items.Add(new Separator());
-        QuickSettingsMenu.Items.Add(MenuItem(Strings.QsNetworkSettings, () => Launch("ms-settings:network-status")));
-        QuickSettingsMenu.Items.Add(MenuItem(Strings.QsSoundSettings, () => Launch("ms-settings:sound")));
-        QuickSettingsMenu.Items.Add(MenuItem(Strings.QsBatterySettings, () => Launch("ms-settings:batterysaver")));
-        QuickSettingsMenu.Items.Add(MenuItem(Strings.QsBluetoothSettings, () => Launch("ms-settings:bluetooth")));
+        _percentItems.Add(percent);
+        if (_status.HasBattery)
+        {
+            menu.Items.Add(percent);
+            menu.Items.Add(new Separator());
+        }
+        menu.Items.Add(MenuItem(Strings.QsNetworkSettings, () => Launch("ms-settings:network-status")));
+        menu.Items.Add(MenuItem(Strings.QsSoundSettings, () => Launch("ms-settings:sound")));
+        menu.Items.Add(MenuItem(Strings.QsBatterySettings, () => Launch("ms-settings:batterysaver")));
+        menu.Items.Add(MenuItem(Strings.QsBluetoothSettings, () => Launch("ms-settings:bluetooth")));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuItem(Strings.TaskbarSettings, () => App.OpenSettings()));
+        return menu;
+    }
+
+    /// <summary>Whether an item has anything to show on this computer right now.</summary>
+    private bool IsAvailable(NewDesk.Core.BarItem item) => item switch
+    {
+        NewDesk.Core.BarItem.Battery => _status.HasBattery,
+        NewDesk.Core.BarItem.Volume => _status.HasSound,
+        NewDesk.Core.BarItem.Language => _languageCount > 1,
+        _ => true,
+    };
+
+    private FrameworkElement Part(NewDesk.Core.BarItem item) => item switch
+    {
+        NewDesk.Core.BarItem.Start => StartButton,
+        NewDesk.Core.BarItem.Apps => TaskList,
+        NewDesk.Core.BarItem.TrayArrow => OverflowButton,
+        NewDesk.Core.BarItem.TrayIcons => TrayIconsPart,
+        NewDesk.Core.BarItem.Language => LanguageButton,
+        NewDesk.Core.BarItem.Network => NetworkIcon,
+        NewDesk.Core.BarItem.Volume => VolumeIcon,
+        NewDesk.Core.BarItem.Battery => BatteryGroup,
+        NewDesk.Core.BarItem.Time => ClockTime,
+        _ => ClockDate,
+    };
+
+    private static void Detach(FrameworkElement element)
+    {
+        switch (element.Parent)
+        {
+            case Panel panel: panel.Children.Remove(element); break;
+            case Decorator decorator: decorator.Child = null; break;
+        }
+    }
+
+    /// <summary>
+    /// Puts every item where the user wants it (settings: show or hide each one, its order, middle or
+    /// corner), and the program buttons in the middle or at the start of the bar. Network, volume and
+    /// battery next to each other share one button, like Windows 11; so do the time and the date.
+    /// </summary>
+    private void ArrangeItems()
+    {
+        var settings = UiSettings.Current;
+        var layout = settings.Layout;
+
+        foreach (var item in Enum.GetValues<NewDesk.Core.BarItem>()) Detach(Part(item));
+        Detach(UnreadDot);
+        MainZone.Children.Clear();
+        CornerZone.Children.Clear();
+        _quickButtons.Clear();
+        _clockButtons.Clear();
+        _percentItems.Clear();
+
+        foreach (var (zone, panel) in new[] { (NewDesk.Core.BarZone.Main, MainZone), (NewDesk.Core.BarZone.Corner, CornerZone) })
+        {
+            foreach (var segment in NewDesk.Core.TaskbarLayout.Segments(layout, zone, IsAvailable))
+            {
+                if (segment.IsQuickSettings) panel.Children.Add(QuickSettingsButton(segment.Items));
+                else if (segment.IsClock) panel.Children.Add(ClockButton(segment.Items));
+                else
+                {
+                    var part = Part(segment.Items[0]);
+                    part.Margin = segment.Items[0] == NewDesk.Core.BarItem.Language ? new Thickness(4, 0, 0, 0) : part.Margin;
+                    panel.Children.Add(part);
+                }
+            }
+        }
+
+        // Middle (Windows 11) or start of the bar (right, in Hebrew), with the corner at the end.
+        Root.ColumnDefinitions.Clear();
+        var centred = settings.AppsAlignment == NewDesk.Core.AppsAlignment.Center;
+        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = centred ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = centred ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
+        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = centred ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+        Grid.SetColumn(MainZone, centred ? 1 : 0);
+        MainZone.Margin = centred ? new Thickness(0) : new Thickness(6, 0, 0, 0);
+        Grid.SetColumn(CornerZone, 2);
+        CornerZone.HorizontalAlignment = HorizontalAlignment.Right;
+        Grid.SetColumnSpan(DropLayer, 3);
+
+        UpdateQuickSettingsTooltips();
+        UpdateUnread();
+        _tooltipDay = default;
+    }
+
+    private Border BarPill()
+    {
+        var button = new Border
+        {
+            Margin = new Thickness(4, 0, 0, 0),
+            Height = Metrics.PillHeight,
+            Padding = Look.PillPadding,
+            Background = PillBrush,
+            CornerRadius = Look.BarButtonRadius,
+        };
+        button.MouseEnter += OnHoverEnter;
+        button.MouseLeave += OnHoverLeave;
+        _pills.Add(button);
+        return button;
+    }
+
+    private readonly HashSet<Border> _pills = [];
+
+    private Border QuickSettingsButton(NewDesk.Core.BarItem[] items)
+    {
+        var button = BarPill();
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var item in items)
+        {
+            var part = Part(item);
+            part.Margin = row.Children.Count == 0 ? new Thickness(0) : new Thickness(Look.IsMaterial ? 8 : 10, 0, 0, 0);
+            row.Children.Add(part);
+        }
+        button.Child = row;
+        button.ContextMenu = QuickSettingsMenu();
+        button.MouseUp += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Left) TogglePanel(PanelKind.QuickSettings, button);
+        };
+        _quickButtons.Add((button, items));
+        return button;
+    }
+
+    private Border ClockButton(NewDesk.Core.BarItem[] items)
+    {
+        var button = BarPill();
+        // Windows 11: the time above the date. Material, or a bar too low for two lines: one line.
+        var twoLines = !Look.IsMaterial && Metrics.ButtonHeight >= 36;
+        var lines = new StackPanel
+        {
+            Orientation = twoLines ? Orientation.Vertical : Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        foreach (var item in items)
+        {
+            var text = Part(item);
+            text.HorizontalAlignment = twoLines ? HorizontalAlignment.Right : HorizontalAlignment.Center;
+            text.Margin = !twoLines && lines.Children.Count > 0 ? new Thickness(Look.IsMaterial ? 10 : 8, 0, 0, 0) : new Thickness(0);
+            lines.Children.Add(text);
+        }
+        var grid = new Grid();
+        grid.Children.Add(lines);
+        if (_clockButtons.Count == 0)
+        {
+            UnreadDot.Margin = Look.IsMaterial ? new Thickness(0, 4, -8, 0) : new Thickness(0, 6, -4, 0);
+            grid.Children.Add(UnreadDot);
+        }
+        button.Child = grid;
+        button.MouseUp += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Left) TogglePanel(PanelKind.Calendar, button);
+            else if (e.ChangedButton == MouseButton.Right) Launch("ms-settings:dateandtime");
+        };
+        _clockButtons.Add(button);
+        return button;
+    }
+
+    // ---- Height ----
+
+    /// <summary>The user picked another height: the bar, its buttons and the screen's work area follow.</summary>
+    private void ApplyHeight(int height)
+    {
+        _height = height;
+        Metrics = BarMetrics.For(Look, height);
+        OnPropertyChanged(nameof(Metrics));
+        DesiredHeight = height;
+        UpdatePosition();
+        ArrangeItems();
+        KeepWorkArea();
+    }
+
+    /// <summary>Only the running shell moves the work area (not the self-check or the screenshots).</summary>
+    internal static bool ManagesWorkArea;
+
+    private int _workAreaFixes;
+    private DateTime _workAreaWindow;
+
+    /// <summary>
+    /// Explorer's hidden taskbar keeps its strip at the bottom of the screen. When NewDesk's bar is lower
+    /// or higher than that strip, the work area (where maximized windows end) is moved to the bar's edge,
+    /// so nothing is hidden behind the bar and no gap is left. Windows does not save this; NewDesk puts
+    /// the original back when it exits (and the watchdog does after a crash).
+    /// </summary>
+    private void KeepWorkArea()
+    {
+        if (!ManagesWorkArea || Handle == 0 || AllowClose) return;
+        var bounds = Screen.Bounds;
+        var current = WorkArea.Of(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+        if (current is not { } now) return;
+        var original = WorkArea.SavedFor(now) ?? now;
+        var barPixels = (int)Math.Round(DesiredHeight * DpiScale);
+        var wanted = original with { Bottom = bounds.Bottom - barPixels };
+        // Only the bottom edge, and only when Explorer's strip is really at the bottom.
+        if (original.Bottom < bounds.Bottom - 4 * barPixels || original.Bottom > bounds.Bottom) return;
+        if (now == wanted) return;
+        if (WorkArea.SavedFor(now) is null && bounds.Bottom - original.Bottom == barPixels) return;
+        WorkArea.Set(original, wanted);
+    }
+
+    protected override nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        const int WM_SETTINGCHANGE = 0x1A, SPI_SETWORKAREA = 0x2F;
+        if (msg == WM_SETTINGCHANGE && wParam == SPI_SETWORKAREA)
+        {
+            // Explorer may set its own work area again; follow up, but never fight it in a loop.
+            var now = DateTime.UtcNow;
+            if (now - _workAreaWindow > TimeSpan.FromSeconds(30))
+            {
+                _workAreaWindow = now;
+                _workAreaFixes = 0;
+            }
+            if (_workAreaFixes++ < 5) Dispatcher.BeginInvoke(KeepWorkArea, DispatcherPriority.Background);
+            else if (_workAreaFixes == 6) Log.Write("Work area: Windows keeps changing it back; leaving it for now.");
+        }
+        return base.WndProc(hwnd, msg, wParam, lParam, ref handled);
+    }
+
+    // ---- Pinning files and folders: drag them from the desktop or a folder onto the bar ----
+
+    private static string[]? DroppedPaths(DragEventArgs e) =>
+        e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } paths ? paths : null;
+
+    /// <summary>Where among the pinned buttons a drop at this point lands, and the x of that gap on the bar.</summary>
+    private (int Index, double X) PinDropPlace(DragEventArgs e)
+    {
+        var pinned = _grouper?.Groups.Where(g => g.Pin is not null).ToList() ?? [];
+        var at = e.GetPosition(TaskList).X;
+        var inside = at >= 0 && at <= TaskList.ActualWidth;
+        double EdgeOf(TaskGroup group, bool end)
+        {
+            if (TaskList.ItemContainerGenerator.ContainerFromItem(group) is not FrameworkElement item) return 0;
+            return item.TranslatePoint(new Point(end ? item.ActualWidth : 0, 0), TaskList).X;
+        }
+        var index = pinned.Count;
+        if (inside)
+            for (var i = 0; i < pinned.Count; i++)
+                if (at < (EdgeOf(pinned[i], false) + EdgeOf(pinned[i], true)) / 2)
+                {
+                    index = i;
+                    break;
+                }
+        var x = pinned.Count == 0 ? 0 : index < pinned.Count ? EdgeOf(pinned[index], false) : EdgeOf(pinned[^1], true);
+        return (index, TaskList.TranslatePoint(new Point(x, 0), DropLayer).X);
+    }
+
+    private void OnBarDragOver(object sender, DragEventArgs e)
+    {
+        if (DroppedPaths(e) is null)
+        {
+            e.Effects = DragDropEffects.None;
+            DropLayer.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            e.Effects = DragDropEffects.Link;
+            var (_, x) = PinDropPlace(e);
+            DropMark.Height = Metrics.ButtonHeight - 8;
+            Canvas.SetLeft(DropMark, x - 1.5);
+            Canvas.SetTop(DropMark, (ActualHeight - DropMark.Height) / 2);
+            DropLayer.Visibility = Visibility.Visible;
+        }
+        e.Handled = true;
+    }
+
+    private void OnBarDragLeave(object sender, DragEventArgs e) => DropLayer.Visibility = Visibility.Collapsed;
+
+    /// <summary>Every dropped file, folder or program is pinned where it was dropped, like on Windows.</summary>
+    private void OnBarDrop(object sender, DragEventArgs e)
+    {
+        DropLayer.Visibility = Visibility.Collapsed;
+        if (DroppedPaths(e) is not { } paths) return;
+        var (index, _) = PinDropPlace(e);
+        foreach (var path in paths)
+        {
+            if (WindowsPins.ForPath(path) is not { } pin) continue;
+            Log.Write($"Pins: {path} dropped on the bar.");
+            PinService.PinAt(pin, index++);
+        }
+        e.Handled = true;
     }
 
     private void OnOverflowMouseUp(object sender, MouseButtonEventArgs e)
@@ -662,12 +1005,12 @@ public partial class TaskbarWindow : AppBarWindow
     {
         if (sender is not System.Windows.Controls.Border border) return;
         // Material pills light up in the soft accent; everything else gets the usual soft highlight.
-        border.Background = Look.IsMaterial && (border == QuickSettingsButton || border == ClockButton) ? Look.AccentSoft : HoverBrush;
+        border.Background = Look.IsMaterial && _pills.Contains(border) ? Look.AccentSoft : HoverBrush;
     }
 
     private void OnHoverLeave(object sender, MouseEventArgs e)
     {
-        if (sender is System.Windows.Controls.Border border) border.Background = Brushes.Transparent;
+        if (sender is System.Windows.Controls.Border border) border.Background = _pills.Contains(border) ? PillBrush : Brushes.Transparent;
     }
 
     // ---- Tray icons: forward mouse input to the app that owns the icon (shared with the pop-up) ----
@@ -689,4 +1032,22 @@ public partial class TaskbarWindow : AppBarWindow
     }
 
     private void OnTrayMouseMove(object sender, MouseEventArgs e) => TrayIcons.MouseMove(sender);
+}
+
+/// <summary>Sizes of the taskbar's buttons and icons for one bar height (Windows 11's 48 is the base).</summary>
+public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, double TaskIconSize, double StartWidth, double StartGlyph, double PillHeight)
+{
+    public static BarMetrics For(ShellTheme theme, int height)
+    {
+        var scale = height / 48.0;
+        var button = Math.Max(24, height - 8);
+        var startWidth = theme.IsMaterial ? 48 : 44;
+        return new BarMetrics(
+            ButtonHeight: button,
+            TaskButtonWidth: Math.Max(30, Math.Round(theme.TaskButtonWidth * scale)),
+            TaskIconSize: Math.Max(16, Math.Round(theme.TaskIconSize * scale)),
+            StartWidth: Math.Max(30, Math.Round(startWidth * scale)),
+            StartGlyph: Math.Round((theme.IsMaterial ? 36 : 20) * Math.Min(scale, theme.IsMaterial ? 1.1 : 1.3)),
+            PillHeight: Math.Min(button, Math.Round(theme.PillHeight * scale)));
+    }
 }
