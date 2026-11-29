@@ -1,0 +1,267 @@
+using System.Collections.Specialized;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using ManagedShell.WindowsTasks;
+using NewDesk.Platform;
+
+namespace NewDesk.Shell;
+
+/// <summary>
+/// Live previews of a program's windows above its taskbar button, like Windows 11: hovering the
+/// button shows them, clicking one brings that window to the front, the X (or a middle click) closes it.
+/// The previews are drawn by Windows itself (DWM). The pop-up never takes focus, so the window the
+/// user was in stays the active one. One pop-up serves all taskbars.
+/// </summary>
+public sealed class ThumbnailPreview : Window
+{
+    private const double MaxThumbWidth = 220, MaxThumbHeight = 130, Gap = 8;
+
+    private readonly StackPanel _cards = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(6) };
+    private readonly DispatcherTimer _hideTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private readonly List<(nint Thumbnail, FrameworkElement Area)> _thumbnails = [];
+    private readonly Brush _text, _hover, _active;
+    private nint _handle;
+    private nint _barHandle;
+    private FrameworkElement? _anchor;
+    private nint _foreground;
+
+    public ThumbnailPreview()
+    {
+        var light = Theme.IsLight();
+        _text = Theme.Text(light);
+        _hover = Theme.Hover(light);
+        _active = Theme.Active(light);
+
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        Topmost = true;
+        ShowActivated = false;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Background = Theme.MenuBackground(light);
+        Foreground = _text;
+        BorderBrush = Theme.MenuBorder(light);
+        BorderThickness = new Thickness(1);
+        FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        Content = _cards;
+
+        _hideTimer.Tick += (_, _) => { _hideTimer.Stop(); HidePreview(); };
+        MouseEnter += (_, _) => _hideTimer.Stop();
+        MouseLeave += (_, _) => ScheduleHide();
+        SizeChanged += (_, _) => PlaceThumbnails();
+    }
+
+    /// <summary>The program whose windows are shown, or null when the pop-up is closed.</summary>
+    public TaskGroup? Group { get; private set; }
+
+    public bool AllowClose { get; set; }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (!AllowClose)
+        {
+            e.Cancel = true;
+            HidePreview();
+        }
+        base.OnClosing(e);
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        _handle = new WindowInteropHelper(this).Handle;
+        NoActivate.Apply(_handle);
+        Popups.RoundCorners(_handle);
+    }
+
+    /// <summary>Shows the previews of <paramref name="group"/> above its button.</summary>
+    public void ShowFor(TaskGroup group, nint barHandle, FrameworkElement anchor, nint foreground)
+    {
+        _hideTimer.Stop();
+        if (group.Count == 0)
+        {
+            HidePreview();
+            return;
+        }
+        if (Group == group && IsVisible && _anchor == anchor) return;
+        if (Group is not null) Group.Windows.CollectionChanged -= OnWindowsChanged;
+        Group = group;
+        Group.Windows.CollectionChanged += OnWindowsChanged;
+        _barHandle = barHandle;
+        _anchor = anchor;
+        _foreground = foreground;
+        Build();
+    }
+
+    /// <summary>Closes the pop-up a moment later, unless the mouse comes back to it or to a button.</summary>
+    public void ScheduleHide()
+    {
+        if (!IsVisible) return;
+        _hideTimer.Stop();
+        _hideTimer.Start();
+    }
+
+    public void CancelHide() => _hideTimer.Stop();
+
+    public void HidePreview()
+    {
+        _hideTimer.Stop();
+        ClearThumbnails();
+        if (Group is not null) Group.Windows.CollectionChanged -= OnWindowsChanged;
+        Group = null;
+        _anchor = null;
+        if (IsVisible) Hide();
+    }
+
+    private void OnWindowsChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (Group is null) return;
+            if (Group.Count == 0) HidePreview();
+            else Build();
+        });
+
+    private void ClearThumbnails()
+    {
+        foreach (var (thumbnail, _) in _thumbnails) Thumbnails.Unregister(thumbnail);
+        _thumbnails.Clear();
+    }
+
+    private void Build()
+    {
+        if (Group is null || _anchor is null) return;
+        _handle = new WindowInteropHelper(this).EnsureHandle();
+        ClearThumbnails();
+        _cards.Children.Clear();
+
+        var scale = HwndSource.FromHwnd(_barHandle)?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        foreach (var window in Group.Windows.ToList())
+            _cards.Children.Add(Card(window, scale));
+
+        // Size the pop-up to its cards and put it above the button, inside the screen.
+        _cards.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var size = _cards.DesiredSize;
+        Width = size.Width + 2;
+        Height = size.Height + 2;
+        var bar = Popups.WindowRect(_barHandle);
+        var work = Popups.WorkAreaOf(_barHandle);
+        var a1 = _anchor.PointToScreen(new Point(0, 0));
+        var a2 = _anchor.PointToScreen(new Point(_anchor.ActualWidth, _anchor.ActualHeight));
+        var width = (int)Math.Ceiling(Width * scale);
+        var height = (int)Math.Ceiling(Height * scale);
+        var x = (int)((a1.X + a2.X) / 2) - width / 2;
+        if (work.Width > 0) x = Math.Clamp(x, work.Left + 4, Math.Max(work.Left + 4, work.Right - 4 - width));
+        var bottom = (bar.Height > 0 ? Math.Min(bar.Top, work.Bottom) : work.Bottom) - (int)(Gap * scale);
+        Popups.Place(_handle, x, bottom - height, width, height);
+        if (!IsVisible) Show();
+        // Windows draws each preview into its box once WPF has laid the boxes out.
+        Dispatcher.BeginInvoke(PlaceThumbnails, DispatcherPriority.Loaded);
+    }
+
+    private FrameworkElement Card(ApplicationWindow window, double scale)
+    {
+        // Each preview keeps its window's shape, fitted into the largest box Windows 11 uses.
+        var thumbnail = window.IsMinimized ? 0 : Thumbnails.Register(_handle, window.Handle);
+        var (pw, ph) = Thumbnails.SourceSize(thumbnail);
+        double w = MaxThumbWidth, h = MaxThumbHeight * 0.75;
+        if (pw > 0 && ph > 0)
+        {
+            var fit = Math.Min(Math.Min(MaxThumbWidth / (pw / scale), MaxThumbHeight / (ph / scale)), 1.0);
+            w = Math.Max(60, pw / scale * fit);
+            h = Math.Max(40, ph / scale * fit);
+        }
+
+        // A minimized window has nothing to show: its icon stands in, as on Windows.
+        var area = new Border
+        {
+            Width = w,
+            Height = h,
+            Margin = new Thickness(0, 6, 0, 0),
+            CornerRadius = new CornerRadius(4),
+            Background = _hover,
+            Child = new Image
+            {
+                Source = window.Icon, Width = 32, Height = 32,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        if (thumbnail != 0) _thumbnails.Add((thumbnail, area));
+
+        var close = new Border
+        {
+            Width = 24, Height = 24, CornerRadius = new CornerRadius(4), Background = Brushes.Transparent,
+            ToolTip = Strings.WindowClose,
+            Child = new TextBlock
+            {
+                Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 10,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = _text,
+            },
+        };
+        close.MouseEnter += (_, _) => close.Background = Theme.Flashing;
+        close.MouseLeave += (_, _) => close.Background = Brushes.Transparent;
+        close.MouseLeftButtonUp += (_, e) => { e.Handled = true; window.Close(); };
+        DockPanel.SetDock(close, Dock.Right);
+
+        var header = new DockPanel { LastChildFill = true, Height = 24 };
+        header.Children.Add(close);
+        var icon = new Image { Source = window.Icon, Width = 16, Height = 16, Margin = new Thickness(2, 0, 8, 0) };
+        DockPanel.SetDock(icon, Dock.Left);
+        header.Children.Add(icon);
+        header.Children.Add(new TextBlock
+        {
+            Text = window.Title, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 12, Foreground = _text,
+        });
+
+        var content = new StackPanel { Width = Math.Max(w, 150) };
+        content.Children.Add(header);
+        content.Children.Add(area);
+        area.HorizontalAlignment = HorizontalAlignment.Center;
+
+        var isFront = window.Handle == _foreground;
+        var card = new Border
+        {
+            Padding = new Thickness(8), Margin = new Thickness(2), CornerRadius = new CornerRadius(6),
+            Background = isFront ? _active : Brushes.Transparent, Child = content, ToolTip = window.Title,
+        };
+        card.MouseEnter += (_, _) => card.Background = _hover;
+        card.MouseLeave += (_, _) => card.Background = isFront ? _active : Brushes.Transparent;
+        card.MouseUp += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Left)
+            {
+                HidePreview();
+                window.BringToFront();
+            }
+            else if (e.ChangedButton == MouseButton.Middle)
+            {
+                // Middle click closes the window, as on Windows.
+                window.Close();
+            }
+            e.Handled = true;
+        };
+        return card;
+    }
+
+    /// <summary>Tells Windows where to draw each preview, in the pop-up's own pixels.</summary>
+    private void PlaceThumbnails()
+    {
+        if (!IsVisible) return;
+        var origin = Popups.WindowRect(_handle);
+        foreach (var (thumbnail, area) in _thumbnails)
+        {
+            if (!area.IsVisible) continue;
+            // Corners on screen (pixels); right-to-left layouts mirror them, so take the smaller and larger.
+            var p1 = area.PointToScreen(new Point(0, 0));
+            var p2 = area.PointToScreen(new Point(area.ActualWidth, area.ActualHeight));
+            Thumbnails.Place(thumbnail,
+                (int)Math.Round(Math.Min(p1.X, p2.X)) - origin.Left, (int)Math.Round(Math.Min(p1.Y, p2.Y)) - origin.Top,
+                (int)Math.Round(Math.Max(p1.X, p2.X)) - origin.Left, (int)Math.Round(Math.Max(p1.Y, p2.Y)) - origin.Top);
+        }
+    }
+}

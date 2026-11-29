@@ -170,6 +170,12 @@ public sealed class TaskGrouper : IDisposable
         }
     }
 
+    /// <summary>
+    /// After the user dragged buttons: the pinned ones' new order is saved. Programs that aren't pinned
+    /// keep the place they were dropped in for as long as they run (Refresh keeps existing places).
+    /// </summary>
+    public void SaveOrder() => PinService.Reorder(Groups.Where(g => g.Pin is not null).Select(g => g.Pin!).ToList());
+
     /// <summary>Log line explaining what the bar knows about a window, for windows that go missing.</summary>
     private static void Describe(string what, ApplicationWindow w) =>
         NewDesk.Platform.Log.Write($"{what}: \"{w.Title}\" class={w.ClassName} exe={w.WinFileName} aumid={w.AppUserModelID} uwp={w.IsUWP} shown={w.ShowInTaskbar}");

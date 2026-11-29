@@ -148,6 +148,8 @@ public partial class App : Application
     private void StartDesktop()
     {
         _desktops = DesktopWindow.LoadSet();
+        // The taskbar shows the current page's pins, also while NewDesk's desktop is turned off.
+        PinService.UsePage(_desktops.CurrentPage.Id!, _desktops.Current);
         if (_desktops.Enabled) OpenDesktop();
     }
 
@@ -218,6 +220,11 @@ public partial class App : Application
     /// <summary>The pop-up panels (hidden icons, quick settings, calendar).</summary>
     internal Panels Panels => _panels!;
 
+    private ThumbnailPreview? _previews;
+
+    /// <summary>The window previews above taskbar buttons (one pop-up for every bar).</summary>
+    internal ThumbnailPreview Previews => _previews ??= new ThumbnailPreview();
+
     private void OpenTaskbar(AppBarScreen screen)
     {
         var bar = new TaskbarWindow(_shellManager!, _network!, _status!, screen, _hotkey?.Description);
@@ -247,6 +254,20 @@ public partial class App : Application
         }
         _panels?.Close();
         _panels = null;
+        if (_previews is not null)
+        {
+            try
+            {
+                _previews.AllowClose = true;
+                _previews.HidePreview();
+                _previews.Close();
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"Closing the window previews failed: {ex.Message}");
+            }
+            _previews = null;
+        }
         NotificationCenter.Detach();
         foreach (var bar in _taskbars)
         {
@@ -311,6 +332,9 @@ public partial class App : Application
             start.Close();
             // Build every panel (all their XAML) and read what they show, without showing them.
             new Panels(null, status, network).Close();
+            new ThumbnailPreview { AllowClose = true }.Close();
+            var languages = KeyboardLanguage.Installed();
+            Log.Write($"Self-check: keyboard languages {string.Join(", ", languages.Select(l => l.Short))}; current {KeyboardLanguage.Current()?.Short ?? "-"}; layout fix example \"שדג\" -> \"{NewDesk.Core.KeyboardLayouts.OtherLayout("שדג")}\".");
             var toasts = WindowsNotifications.Read();
             Log.Write($"Self-check: Windows notification store {(WindowsNotifications.Exists ? (toasts is null ? "UNREADABLE" : $"read, {toasts.Count} toast(s)") : "absent")}.");
             Log.Write($"Self-check: sound={status.HasSound} ({status.Volume}%), battery={status.HasBattery} ({status.BatteryPercent}%), network={network.IconKind}, tray layout keys from Windows: {TraySettings.WindowsPromoted().Count}, Hebrew date: {NewDesk.Core.HebrewDate.Format(DateTime.Today) ?? "-"}.");

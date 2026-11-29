@@ -18,6 +18,15 @@ namespace NewDesk.Shell;
 /// <summary>A heading inside the search results ("Apps", "Files and folders").</summary>
 public sealed record ResultHeader(string Text);
 
+/// <summary>
+/// "Did you mean …": the search text read as if typed with the other keyboard language. Choosing it
+/// puts that text in the box and switches the keyboard to that language.
+/// </summary>
+public sealed record LayoutSuggestion(string Text)
+{
+    public string Label => string.Format(CultureInfo.CurrentCulture, Strings.StartLayoutSuggestion, Text);
+}
+
 /// <summary>The last search result: the same search in File Explorer.</summary>
 public sealed record ExplorerSearchItem(string Text)
 {
@@ -277,7 +286,7 @@ public partial class StartMenuWindow : Window
         }
     }
 
-    private static object? FirstOpenable(ListBox? list) => list?.Items.Cast<object>().FirstOrDefault(i => i is not ResultHeader);
+    private static object? FirstOpenable(ListBox? list) => list?.Items.Cast<object>().FirstOrDefault(i => i is not ResultHeader and not LayoutSuggestion);
 
     // ---- Search ----
 
@@ -296,14 +305,26 @@ public partial class StartMenuWindow : Window
         _searchDelay.Start();
     }
 
-    private void ShowAppResults(string text, List<FileItem>? files)
+    private void ShowAppResults(string text, List<FileItem>? files, List<FileItem>? otherFiles = null)
     {
         var apps = AppSearch.Find(_catalog.Apps.Select(i => i.App), text);
+        // The same keys on the other keyboard language: "שדג" typed by mistake is looked up as "asd" too.
+        var other = KeyboardLayouts.OtherLayout(text.Trim());
+        var otherApps = other is null ? [] : AppSearch.Find(_catalog.Apps.Select(i => i.App), other)
+            .Where(a => !apps.Any(x => string.Equals(x.Id, a.Id, StringComparison.OrdinalIgnoreCase))).ToList();
+        otherFiles = otherFiles?.Where(f => files?.Any(x => string.Equals(x.File.Path, f.File.Path, StringComparison.OrdinalIgnoreCase)) != true).ToList();
+
+        var byId = _catalog.Apps.GroupBy(i => i.App.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var items = new List<object>();
+        if (other is not null && (otherApps.Count > 0 || otherFiles is { Count: > 0 }))
+            items.Add(new LayoutSuggestion(other));
+        // What the other language finds comes first when the text itself finds no program.
+        var otherFirst = apps.Count == 0;
+        if (otherFirst) AddOther();
         if (apps.Count > 0)
         {
             items.Add(new ResultHeader(Strings.StartApps));
-            var byId = _catalog.Apps.ToDictionary(i => i.App.Id, StringComparer.OrdinalIgnoreCase);
             items.AddRange(apps.Select(a => byId[a.Id]));
         }
         if (files is { Count: > 0 })
@@ -311,11 +332,27 @@ public partial class StartMenuWindow : Window
             items.Add(new ResultHeader(Strings.StartFiles));
             items.AddRange(files);
         }
+        if (!otherFirst) AddOther();
         if (files is not null) items.Add(new ExplorerSearchItem(text.Trim()));
         ResultsList.ItemsSource = items;
         ResultsList.SelectedItem = FirstOpenable(ResultsList);
         NothingFound.Visibility = Visibility.Collapsed;
         ShowPage(ResultsPage);
+
+        void AddOther()
+        {
+            if (other is null) return;
+            if (otherApps.Count > 0)
+            {
+                items.Add(new ResultHeader(string.Format(CultureInfo.CurrentCulture, Strings.StartAppsFor, other)));
+                items.AddRange(otherApps.Select(a => byId[a.Id]));
+            }
+            if (otherFiles is { Count: > 0 })
+            {
+                items.Add(new ResultHeader(string.Format(CultureInfo.CurrentCulture, Strings.StartFilesFor, other)));
+                items.AddRange(otherFiles);
+            }
+        }
     }
 
     private void RunSearch()
@@ -324,14 +361,36 @@ public partial class StartMenuWindow : Window
         var cancel = _fileSearch = new CancellationTokenSource();
         var text = SearchBox.Text.Trim();
         if (text.Length == 0) return;
-        Task.Run(() => FileSearch.Find(text, 8, cancel.Token), cancel.Token).ContinueWith(t =>
+        var other = KeyboardLayouts.OtherLayout(text);
+        Task.Run(() => (Files: FileSearch.Find(text, 8, cancel.Token),
+                        Other: other is null ? [] : FileSearch.Find(other, 5, cancel.Token)), cancel.Token).ContinueWith(t =>
         {
             if (t.Exception is { } error) Log.Write($"Start: file search failed: {error.InnerException?.Message ?? error.Message}");
             if (cancel.IsCancellationRequested || t.Status != TaskStatus.RanToCompletion || SearchBox.Text.Trim() != text) return;
-            var files = t.Result.Select(f => new FileItem(f)).ToList();
-            ShowAppResults(text, files);
-            foreach (var f in files) _catalog.LoadIcon(f, f.File.Path);
+            var files = t.Result.Files.Select(f => new FileItem(f)).ToList();
+            var otherFiles = t.Result.Other.Select(f => new FileItem(f)).ToList();
+            ShowAppResults(text, files, otherFiles);
+            foreach (var f in files.Concat(otherFiles)) _catalog.LoadIcon(f, f.File.Path);
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    /// <summary>Puts the corrected text in the box and switches the keyboard to the language it is written in.</summary>
+    private void AcceptLayoutSuggestion(LayoutSuggestion suggestion)
+    {
+        var hebrew = suggestion.Text.Any(c => c is >= '\u05D0' and <= '\u05EA');
+        try
+        {
+            var languages = InputLanguageManager.Current.AvailableInputLanguages?.Cast<CultureInfo>() ?? [];
+            var wanted = languages.FirstOrDefault(c => hebrew ? c.TwoLetterISOLanguageName == "he" : c.TwoLetterISOLanguageName == "en");
+            if (wanted is not null) InputLanguageManager.Current.CurrentInputLanguage = wanted;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            Log.Write($"Start: could not switch the keyboard language: {ex.Message}");
+        }
+        SearchBox.Text = suggestion.Text;
+        SearchBox.CaretIndex = SearchBox.Text.Length;
+        SearchBox.Focus();
     }
 
     // ---- Opening things ----
@@ -361,6 +420,11 @@ public partial class StartMenuWindow : Window
     private void OpenItem(object item)
     {
         if (item is ResultHeader) return;
+        if (item is LayoutSuggestion suggestion)
+        {
+            AcceptLayoutSuggestion(suggestion);
+            return;
+        }
         if (item is FolderItem folder)
         {
             ToggleFolderKeepingFocus(folder);

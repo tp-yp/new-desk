@@ -64,6 +64,13 @@
                 <TextBlock Text="{Binding Label}" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </StackPanel>
         </DataTemplate>
+        <DataTemplate DataType="{x:Type local:LayoutSuggestion}">
+            <StackPanel Orientation="Horizontal" Margin="4,4,4,2">
+                <TextBlock Text="&#xE8C1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="24" TextAlignment="Center" VerticalAlignment="Center"
+                           Foreground="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+                <TextBlock Text="{Binding Label}" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </DataTemplate>
         <DataTemplate DataType="{x:Type local:ResultHeader}">
             <TextBlock Text="{Binding Text}" FontWeight="SemiBold" Margin="4,8,0,2" />
         </DataTemplate>

@@ -13,6 +13,39 @@ namespace NewDesk.Shell;
 internal static class PinService
 {
     private static List<PinnedApp>? _pins;
+
+    /// <summary>The pin file in use: the current desktop page's (until a page is known, the shared one).</summary>
+    private static string _file = WindowsPins.PinFile;
+
+    private static string PageFile(string pageId) =>
+        Path.Combine(Path.GetDirectoryName(WindowsPins.PinFile)!, "pins", pageId + ".json");
+
+    /// <summary>
+    /// Switches the taskbar to a desktop page's own pins. A page seen for the first time starts with
+    /// Windows' pins (read only); the first page keeps the pins NewDesk had before pages had their own.
+    /// </summary>
+    public static void UsePage(string pageId, int pageIndex)
+    {
+        var file = PageFile(pageId);
+        if (string.Equals(file, _file, StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            if (!File.Exists(file))
+            {
+                var start = (pageIndex == 0 ? PinList.Load(WindowsPins.PinFile) : null) ?? WindowsPins.Import();
+                PinList.Save(file, start);
+                Log.Write($"Pins: page {pageId} starts with {start.Count} pin(s){(pageIndex == 0 ? "" : " from Windows")}.");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"Pins: could not prepare the page's pins ({ex.Message}); keeping the current ones.");
+            return;
+        }
+        _file = file;
+        _pins = null;
+        Changed?.Invoke(null, EventArgs.Empty);
+    }
     private static readonly Dictionary<string, ImageSource?> Icons = new(StringComparer.OrdinalIgnoreCase);
 
     public static event EventHandler? Changed;
@@ -23,13 +56,13 @@ internal static class PinService
     {
         try
         {
-            if (PinList.Load(WindowsPins.PinFile) is { } saved)
+            if (PinList.Load(_file) is { } saved)
             {
                 foreach (var pin in saved) Log.Write($"Pin: {pin.Name} launch={pin.LaunchPath} aumid={pin.AppUserModelId} target={pin.TargetPath}");
                 return saved;
             }
             var imported = WindowsPins.Import();
-            PinList.Save(WindowsPins.PinFile, imported);
+            PinList.Save(_file, imported);
             return imported;
         }
         catch (Exception ex)
@@ -48,12 +81,23 @@ internal static class PinService
     public static void Unpin(PinnedApp pin) =>
         Update(Pins.Where(p => !string.Equals(p.LaunchPath, pin.LaunchPath, StringComparison.OrdinalIgnoreCase)).ToList());
 
+    /// <summary>The same pins in a new order (the user dragged them on the bar).</summary>
+    public static void Reorder(List<PinnedApp> pins)
+    {
+        if (pins.Count != Pins.Count
+            || pins.Any(p => !Pins.Any(x => string.Equals(x.LaunchPath, p.LaunchPath, StringComparison.OrdinalIgnoreCase))))
+            return;
+        if (pins.Select(p => p.LaunchPath).SequenceEqual(Pins.Select(p => p.LaunchPath), StringComparer.OrdinalIgnoreCase)) return;
+        Log.Write("Pins: new order " + string.Join(", ", pins.Select(p => p.Name)));
+        Update(pins);
+    }
+
     private static void Update(List<PinnedApp> pins)
     {
         _pins = pins;
         try
         {
-            PinList.Save(WindowsPins.PinFile, pins);
+            PinList.Save(_file, pins);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

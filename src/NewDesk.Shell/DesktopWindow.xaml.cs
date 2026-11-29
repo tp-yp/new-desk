@@ -256,6 +256,8 @@ public partial class DesktopWindow : Window
     private void ShowPage(int direction)
     {
         EndRename(commit: true);
+        // Each page has its own taskbar pins.
+        PinService.UsePage(Page.Id!, _set.Current);
         Icons.UnselectAll();
         Dots.ItemsSource = _set.Pages.Select((p, i) => new PageDot(i, p.Name, i == _set.Current)).ToList();
         var many = _set.Count > 1;
@@ -336,7 +338,19 @@ public partial class DesktopWindow : Window
     }
 
     /// <summary>The user's pages, or one page showing Windows' own desktop the first time.</summary>
-    public static DesktopSet LoadSet() => DesktopSet.Load(StoreFile) ?? new DesktopSet();
+    public static DesktopSet LoadSet()
+    {
+        var set = DesktopSet.Load(StoreFile) ?? new DesktopSet();
+        if (set.IdsAdded)
+        {
+            try { set.Save(StoreFile); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Write($"Desktop: could not save the pages: {ex.Message}");
+            }
+        }
+        return set;
+    }
 
     public static void SaveEnabled(DesktopSet set, bool enabled)
     {

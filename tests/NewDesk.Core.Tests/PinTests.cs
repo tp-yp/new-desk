@@ -58,3 +58,21 @@ public class PinTests
         Assert.Equal(-1, PinList.PositionOf(data, "Missing.lnk"));
     }
 }
+
+public class TaskOrderTests
+{
+    [Theory]
+    // Pinned buttons (the first 3) stay among the pinned ones, the others after them.
+    [InlineData(0, 2, 3, 6, 2)]
+    [InlineData(0, 5, 3, 6, 2)]
+    [InlineData(4, 0, 3, 6, 3)]
+    [InlineData(4, 5, 3, 6, 5)]
+    [InlineData(5, -1, 3, 6, 3)]
+    [InlineData(1, 9, 0, 4, 3)]
+    public void Drop_place_is_kept_inside_its_part_of_the_bar(int from, int to, int pinned, int count, int expected) =>
+        Assert.Equal(expected, TaskOrder.DropIndex(from, to, pinned, count));
+
+    [Fact]
+    public void Moving_a_pin_keeps_the_others_in_order() =>
+        Assert.Equal(["b", "c", "a", "d"], TaskOrder.Move(["a", "b", "c", "d"], 0, 2));
+}

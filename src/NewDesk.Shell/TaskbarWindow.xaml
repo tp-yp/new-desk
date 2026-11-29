@@ -85,7 +85,9 @@
                 </Canvas>
             </Button>
 
-            <ItemsControl x:Name="TaskList">
+            <ItemsControl x:Name="TaskList"
+                          PreviewMouseLeftButtonDown="OnTaskListPressed" PreviewMouseMove="OnTaskListMouseMove"
+                          PreviewMouseLeftButtonUp="OnTaskListReleased" LostMouseCapture="OnTaskListLostCapture">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                         <StackPanel Orientation="Horizontal" />
@@ -94,7 +96,8 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Button x:Name="TaskButton" Style="{StaticResource BarButton}" Width="44" Padding="0"
-                                Click="OnTaskClick" MouseUp="OnTaskMouseUp" ToolTip="{Binding Title}">
+                                Click="OnTaskClick" MouseUp="OnTaskMouseUp"
+                                MouseEnter="OnTaskMouseEnter" MouseLeave="OnTaskMouseLeave">
                             <Grid Width="44" Height="40">
                                 <Image Source="{Binding Icon}" Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"
                                        RenderOptions.BitmapScalingMode="HighQuality" />
@@ -113,6 +116,8 @@
                             <!-- A pinned program that isn't running has no line under it. -->
                             <DataTrigger Binding="{Binding IsRunning}" Value="False">
                                 <Setter TargetName="Indicators" Property="Visibility" Value="Collapsed" />
+                                <!-- Running programs show window previews on hover instead of a tooltip. -->
+                                <Setter TargetName="TaskButton" Property="ToolTip" Value="{Binding Title}" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding IsMultiple}" Value="True">
                                 <Setter TargetName="Indicator2" Property="Visibility" Value="Visible" />
@@ -148,6 +153,15 @@
             <!-- Microphone / location "in use" icons. -->
             <ItemsControl x:Name="IndicatorList" VerticalAlignment="Center"
                           ItemsPanel="{StaticResource Row}" ItemTemplate="{StaticResource TrayIconTemplate}" />
+
+            <!-- Keyboard language of the window being typed in, like Windows' "ENG" / "HEB". Shown only
+                 when more than one language is installed. -->
+            <Border x:Name="LanguageButton" Margin="4,0,0,0" Height="40" Padding="8,0" Background="Transparent" CornerRadius="4"
+                    Visibility="Collapsed"
+                    MouseUp="OnLanguageMouseUp" MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave">
+                <TextBlock x:Name="LanguageText" FontSize="12" VerticalAlignment="Center"
+                           Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+            </Border>
 
             <!-- One button for network, volume and battery; opens NewDesk's quick settings. -->
             <Border x:Name="QuickSettingsButton" Margin="4,0,0,0" Height="40" Padding="10,0" Background="Transparent" CornerRadius="4"
