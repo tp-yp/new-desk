@@ -15,10 +15,12 @@ public sealed partial class DesktopLayer : IDisposable
 {
     private const int GWL_EXSTYLE = -20;
     private const long WS_EX_TOOLWINDOW = 0x80, WS_EX_APPWINDOW = 0x40000, WS_EX_TOPMOST = 0x8;
-    private const int WM_WINDOWPOSCHANGING = 0x0046;
+    private const int WM_WINDOWPOSCHANGING = 0x0046, WM_SIZE = 0x0005, WM_SYSCOMMAND = 0x0112;
+    private const int SC_MINIMIZE = 0xF020, SIZE_MINIMIZED = 1, SW_SHOWNOACTIVATE = 4;
+    private const uint SWP_HIDEWINDOW = 0x80;
     private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
     private const uint GW_HWNDNEXT = 2, GW_HWNDPREV = 3;
-    private const uint EVENT_SYSTEM_FOREGROUND = 0x3, EVENT_SYSTEM_MINIMIZEEND = 0x17;
+    private const uint EVENT_SYSTEM_FOREGROUND = 0x3, EVENT_SYSTEM_MINIMIZESTART = 0x16, EVENT_SYSTEM_MINIMIZEEND = 0x17;
     private const uint WINEVENT_OUTOFCONTEXT = 0;
     private static readonly nint HWND_TOP = 0, HWND_BOTTOM = 1;
 
@@ -43,28 +45,70 @@ public sealed partial class DesktopLayer : IDisposable
         _hwnd = hwnd;
         var style = (long)Native.GetWindowLongPtr(hwnd, GWL_EXSTYLE);
         Native.SetWindowLongPtr(hwnd, GWL_EXSTYLE, (nint)((style | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW));
-        _onEvent = (_, _, _, _, _, _, _) => Sink();
+        _onEvent = (_, _, _, _, _, _, _) => Check();
         _foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0, _onEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
-        _restoreHook = SetWinEventHook(EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZEEND, 0, _onEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
+        _restoreHook = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, 0, _onEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
         Sink();
     }
 
     /// <summary>
     /// Call from the window's message hook. Any attempt to bring the window forward (a click on it,
-    /// Windows activating it) is turned into "stay just above Explorer's desktop".
+    /// Windows activating it) is turned into "stay just above Explorer's desktop", and any attempt to
+    /// minimize or hide it (Win+D, the touchpad's "show desktop" gesture, "minimize all") is undone,
+    /// because the desktop is what those are meant to show. Returns true when the message was handled.
     /// </summary>
-    public void OnMessage(int msg, nint lParam)
+    public bool OnMessage(int msg, nint wParam, nint lParam)
     {
-        if (msg != WM_WINDOWPOSCHANGING || lParam == 0 || _placing) return;
-        var pos = Marshal.PtrToStructure<WINDOWPOS>(lParam);
-        if ((pos.flags & SWP_NOZORDER) != 0) return;
-        var after = SlotBelow();
-        if (after == pos.hwndInsertAfter) return;
-        if (after == _hwnd)
-            pos.flags |= SWP_NOZORDER; // already in the right place
-        else
-            pos.hwndInsertAfter = after;
-        Marshal.StructureToPtr(pos, lParam, false);
+        switch (msg)
+        {
+            case WM_SYSCOMMAND when ((int)wParam & 0xFFF0) == SC_MINIMIZE:
+                return true; // swallowed: the desktop never minimizes
+            case WM_SIZE when (int)wParam == SIZE_MINIMIZED:
+                if (!_loggedMinimize)
+                {
+                    _loggedMinimize = true;
+                    Log.Write("Desktop: Windows minimized it (show desktop); showing it again.");
+                }
+                ShowWindowAsync(_hwnd, SW_SHOWNOACTIVATE);
+                return false;
+            case WM_WINDOWPOSCHANGING when lParam != 0 && !_placing:
+                var pos = Marshal.PtrToStructure<WINDOWPOS>(lParam);
+                var changed = false;
+                if ((pos.flags & SWP_HIDEWINDOW) != 0 && !AllowHide)
+                {
+                    pos.flags &= ~SWP_HIDEWINDOW;
+                    changed = true;
+                }
+                if ((pos.flags & SWP_NOZORDER) == 0)
+                {
+                    var after = SlotBelow();
+                    if (after == _hwnd) pos.flags |= SWP_NOZORDER; // already in the right place
+                    else pos.hwndInsertAfter = after;
+                    changed = true;
+                }
+                if (changed) Marshal.StructureToPtr(pos, lParam, false);
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Set before closing the window, so its own hiding is not undone.</summary>
+    public bool AllowHide { get; set; }
+
+    private bool _loggedMinimize, _loggedCloak;
+
+    private void Check()
+    {
+        if (IsIconic(_hwnd)) ShowWindowAsync(_hwnd, SW_SHOWNOACTIVATE);
+        // Windows can also hide a window by "cloaking" it, which no program may undo for another. Logged
+        // once, so a test run tells whether that is what happened.
+        if (!_loggedCloak && DwmGetWindowAttribute(_hwnd, 14 /* DWMWA_CLOAKED */, out var cloaked, sizeof(int)) == 0 && cloaked != 0)
+        {
+            _loggedCloak = true;
+            Log.Write($"Desktop: Windows cloaked the desktop window (reason {cloaked}).");
+        }
+        Sink();
     }
 
     /// <summary>Moves the window to its place in the stack now, if it is not there already.</summary>
@@ -128,6 +172,17 @@ public sealed partial class DesktopLayer : IDisposable
 
     [LibraryImport("user32.dll")]
     private static partial nint GetTopWindow(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsIconic(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindowAsync(nint hwnd, int cmd);
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int size);
 
     [LibraryImport("user32.dll")]
     private static partial nint GetWindow(nint hwnd, uint cmd);

@@ -196,3 +196,40 @@ public sealed class SwipeTracker
         return result;
     }
 }
+
+/// <summary>
+/// Which items of Windows' desktop namespace belong on the desktop. Windows' own Desktop folder also
+/// holds This PC, Libraries, Control Panel, the user's folder and more; Explorer shows only the files
+/// in the two Desktop folders plus the system icons chosen in "Desktop icon settings" (by default just
+/// the Recycle Bin). NewDesk shows the same.
+/// </summary>
+public static class DesktopItems
+{
+    public const string RecycleBin = "{645FF040-5081-101B-9F08-00AA002F954E}";
+    public const string UserFolder = "{59031A47-3F72-44A7-89C5-5595FE6B30EE}";
+
+    /// <param name="path">The item's parsing name: a file path, or "::{CLSID}" for a system item.</param>
+    /// <param name="desktopFolders">The user's and the public Desktop folder.</param>
+    /// <param name="hidden">Windows' "Desktop icon settings" value for a CLSID: 0 shown, 1 hidden, null not set.</param>
+    public static bool Show(string path, IEnumerable<string> desktopFolders, string? userProfile, Func<string, int?> hidden)
+    {
+        if (string.IsNullOrEmpty(path)) return false;
+        if (path.StartsWith("::{", StringComparison.Ordinal))
+        {
+            var end = path.IndexOf('}', 3);
+            if (end < 0 || end + 1 != path.Length) return false; // nested system items never sit on the desktop
+            var clsid = path[2..(end + 1)];
+            return hidden(clsid) is { } value ? value == 0 : string.Equals(clsid, RecycleBin, StringComparison.OrdinalIgnoreCase);
+        }
+        var trimmed = Trim(path);
+        if (userProfile is not null && string.Equals(trimmed, Trim(userProfile), StringComparison.OrdinalIgnoreCase))
+            return hidden(UserFolder) == 0;
+        // Windows paths, whatever system the tests run on.
+        var slash = trimmed.LastIndexOfAny(['\\', '/']);
+        if (slash <= 0) return false;
+        var parent = trimmed[..slash];
+        return desktopFolders.Any(d => string.Equals(Trim(d), parent, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string Trim(string path) => path.TrimEnd('\\', '/');
+}

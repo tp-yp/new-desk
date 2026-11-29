@@ -157,3 +157,38 @@ public class SwipeTrackerTests
         Assert.Equal(0, swipe.Add(200, T0.AddMilliseconds(20)));
     }
 }
+
+public class DesktopItemTests
+{
+    private static readonly string[] Folders = [@"C:\Users\me\Desktop", @"C:\Users\Public\Desktop"];
+
+    private static bool Show(string path, Dictionary<string, int>? settings = null) =>
+        DesktopItems.Show(path, Folders, @"C:\Users\me", c => settings is not null && settings.TryGetValue(c, out var v) ? v : null);
+
+    [Fact]
+    public void Files_on_either_desktop_show()
+    {
+        Assert.True(Show(@"C:\Users\me\Desktop\notes.txt"));
+        Assert.True(Show(@"C:\Users\Public\Desktop\Chrome.lnk"));
+    }
+
+    [Fact]
+    public void Other_file_system_items_do_not()
+    {
+        Assert.False(Show(@"C:\Users\me")); // the user's folder, unless chosen
+        Assert.False(Show(@"C:\Users\me\Documents"));
+        Assert.True(Show(@"C:\Users\me", new() { [DesktopItems.UserFolder] = 0 }));
+    }
+
+    [Fact]
+    public void System_icons_follow_Windows_desktop_icon_settings()
+    {
+        Assert.True(Show($"::{DesktopItems.RecycleBin}"));
+        Assert.False(Show($"::{DesktopItems.RecycleBin}", new() { [DesktopItems.RecycleBin] = 1 }));
+        const string thisPc = "{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
+        Assert.False(Show($"::{thisPc}"));
+        Assert.True(Show($"::{thisPc}", new() { [thisPc] = 0 }));
+        Assert.False(Show("::{031E4825-7B94-4DC3-B131-E946B44C8DD5}")); // Libraries
+        Assert.False(Show(@"::{26EE0668-A00A-44D7-9371-BEB064C98683}\0")); // inside Control Panel
+    }
+}

@@ -77,3 +77,25 @@ public static partial class WindowsWallpaper
     [LibraryImport("user32.dll")]
     private static partial uint GetSysColor(int index);
 }
+
+/// <summary>Reads (never changes) Windows' "Desktop icon settings": which system icons Explorer shows on the desktop.</summary>
+public static class DesktopIconSettings
+{
+    /// <summary>CLSID ("{...}") to 0 (shown) or 1 (hidden), for the icons the user has set.</summary>
+    public static Dictionary<string, int> Read()
+    {
+        var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel");
+            if (key is null) return result;
+            foreach (var name in key.GetValueNames())
+                if (key.GetValue(name) is int value) result[name] = value;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"Desktop: could not read Windows' desktop icon settings: {ex.Message}");
+        }
+        return result;
+    }
+}

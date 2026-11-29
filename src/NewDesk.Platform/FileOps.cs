@@ -46,6 +46,25 @@ public static partial class FileOps
     public static bool SameDrive(string a, string b) =>
         string.Equals(Path.GetPathRoot(Path.GetFullPath(a)), Path.GetPathRoot(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Windows' Properties window for a file or folder.</summary>
+    public static void ShowProperties(string path)
+    {
+        if (!SHObjectProperties(0, 2 /* SHOP_FILEPATH */, path, null)) Log.Write($"Could not show properties of {path}.");
+    }
+
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SHObjectProperties(nint hwnd, uint type, string name, string? page);
+
+    /// <summary>A name for a new item in the folder that is not taken: "New folder", "New folder (2)"...</summary>
+    public static string FreeName(string folder, string name)
+    {
+        var candidate = name;
+        for (var n = 2; File.Exists(Path.Combine(folder, candidate)) || Directory.Exists(Path.Combine(folder, candidate)); n++)
+            candidate = $"{name} ({n})";
+        return candidate;
+    }
+
     /// <summary>Orders names the way Explorer does ("file 2" before "file 10").</summary>
     public static int CompareNames(string? a, string? b) => StrCmpLogicalW(a ?? "", b ?? "");
 

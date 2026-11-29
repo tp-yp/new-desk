@@ -47,14 +47,23 @@ background, so nothing looks different until you add pages.
 - **Switch pages**: the arrows and dots at the bottom of the screen, a two-finger sideways swipe on the
   touchpad, the mouse wheel over the dots, or Page Up / Page Down. The page's name shows for a moment.
 - **Add a page**: the + button, or right-click the desktop > "Add desktop...", then pick its folder.
-- **Right-click the desktop**: Windows' "New" menu, paste, and for this page: choose its folder, choose its
-  background picture (or go back to Windows' background), show the whole picture, rename, move or remove the
-  page (its folder and files stay), open the folder, and "Back to Windows' desktop".
-- **Icons** behave as on Windows' desktop: double-click or Enter opens, right-click gives Windows' own menu,
-  F2 renames, Delete sends to the Recycle Bin, Ctrl+C / Ctrl+X / Ctrl+V, drag files in and out (onto a
-  folder icon to put them in it). Changes in the folder show up at once. Icons are sorted: folders first,
-  then by name.
-- Pages are kept in `%LOCALAPPDATA%\NewDesk\desktops.json`. Windows' own background setting is only read.
+- **Right-click** gives a Windows 11 style menu: icon buttons for cut, copy, rename and delete, then open,
+  open with, copy as path and properties; on the background: New > Folder, paste, refresh, this page's
+  folder, background picture (or Windows' background), whole picture, rename, move or remove the page (its
+  folder and files stay), open the folder, display settings, personalize and "Back to Windows' desktop".
+  "Show more options" (or Shift+right-click) opens Windows' full classic menu. Windows' own new menu can't
+  be shown by other programs, so NewDesk draws its own, as Files does.
+- **Icons** behave as on Windows' desktop: double-click or Enter opens, F2 or a slow second click on a
+  selected icon renames it in place (Enter keeps, Esc cancels), Delete sends to the Recycle Bin, Ctrl+C /
+  Ctrl+X / Ctrl+V. **Drag** icons to any place on the grid; drop them on a folder icon to put them in it;
+  hold them at the left or right edge of the screen to flip pages, or drop them on a page dot, to move
+  them to another page's folder. Changes in the folder show up at once.
+- On the page that shows Windows' Desktop folder, only what Explorer's desktop shows appears: the files of
+  your and the public Desktop folder, and the system icons chosen in Windows' "Desktop icon settings"
+  (by default the Recycle Bin). Libraries, Control Panel and the like stay hidden.
+- Pages are kept in `%LOCALAPPDATA%\NewDesk\desktops.json` and icon places in `desktop-icons.json`.
+  Windows' own background and desktop icon settings are only read.
+- "Show desktop" (Win+D, the touchpad gesture) does not take NewDesk's desktop away.
 - Main screen only for now.
 
 The desktop is a window of NewDesk's that stays behind all programs, right above Explorer's desktop, and
