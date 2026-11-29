@@ -311,7 +311,7 @@ public partial class CalendarPanel : PanelWindow
                 WeekdayRow.Children.Add(new TextBlock { Text = name, FontSize = 11, Foreground = SubtleBrush, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 4) });
 
         DayGrid.Children.Clear();
-        var accent = SystemColors.HighlightBrush;
+        var accent = AccentBrush;
         foreach (var day in MonthGrid.Days(_month, _hebrew, culture, DateTime.Today))
         {
             var main = new TextBlock { Text = day.Main, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center };
@@ -329,7 +329,7 @@ public partial class CalendarPanel : PanelWindow
             if (day.IsToday)
             {
                 cell.Background = accent;
-                main.Foreground = secondary.Foreground = Brushes.White;
+                main.Foreground = secondary.Foreground = OnAccentBrush;
                 main.FontWeight = FontWeights.SemiBold;
             }
             else

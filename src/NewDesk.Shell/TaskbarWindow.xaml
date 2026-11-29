@@ -13,7 +13,7 @@
              network) are repainted in the bar's text colour, because Windows draws them white or black
              for its own taskbar and they can vanish on ours. -->
         <DataTemplate x:Key="TrayIconTemplate">
-            <Border Width="28" Height="40" Background="Transparent" CornerRadius="4" ToolTip="{Binding Title}"
+            <Border Width="28" Height="40" Background="Transparent" CornerRadius="{Binding Look.BarButtonRadius, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="{Binding Title}"
                     MouseDown="OnTrayMouseDown" MouseUp="OnTrayMouseUp"
                     MouseEnter="OnTrayMouseEnter" MouseLeave="OnTrayMouseLeave" MouseMove="OnTrayMouseMove">
                 <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Width="16" Height="16">
@@ -49,12 +49,21 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                                CornerRadius="{Binding Look.BarButtonRadius, RelativeSource={RelativeSource AncestorType=Window}}">
+                            <ContentPresenter x:Name="Content" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            </Trigger>
+                            <!-- Pressing squeezes the icon a little, like Windows 11 and Android do. -->
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Content" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="0.86" ScaleY="0.86" />
+                                    </Setter.Value>
+                                </Setter>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -76,13 +85,20 @@
                 <Button.ContextMenu>
                     <ContextMenu x:Name="StartMenu" />
                 </Button.ContextMenu>
-                <!-- A neutral 2x2 grid glyph in the accent colour. -->
-                <Canvas Width="20" Height="20">
-                    <Rectangle Width="9" Height="9" RadiusX="1.5" RadiusY="1.5" Fill="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
-                    <Rectangle Canvas.Left="11" Width="9" Height="9" RadiusX="1.5" RadiusY="1.5" Fill="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
-                    <Rectangle Canvas.Top="11" Width="9" Height="9" RadiusX="1.5" RadiusY="1.5" Fill="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
-                    <Rectangle Canvas.Left="11" Canvas.Top="11" Width="9" Height="9" RadiusX="1.5" RadiusY="1.5" Fill="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
-                </Canvas>
+                <Grid>
+                    <!-- Windows 11 look: a 2x2 grid of rounded squares, lit from the top in the accent colour. -->
+                    <Canvas x:Name="StartGlyphWindows" Width="20" Height="20">
+                        <Rectangle Width="9.2" Height="9.2" RadiusX="2" RadiusY="2" Fill="{Binding StartBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <Rectangle Canvas.Left="10.8" Width="9.2" Height="9.2" RadiusX="2" RadiusY="2" Fill="{Binding StartBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <Rectangle Canvas.Top="10.8" Width="9.2" Height="9.2" RadiusX="2" RadiusY="2" Fill="{Binding StartBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <Rectangle Canvas.Left="10.8" Canvas.Top="10.8" Width="9.2" Height="9.2" RadiusX="2" RadiusY="2" Fill="{Binding StartBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    </Canvas>
+                    <!-- Material look: Android's "all apps" button, nine dots in a round button. -->
+                    <Border x:Name="StartGlyphMaterial" Width="36" Height="36" CornerRadius="18" Visibility="Collapsed"
+                            Background="{Binding ChipBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+                        <UniformGrid x:Name="DrawerDots" Columns="3" Rows="3" Width="16" Height="16" />
+                    </Border>
+                </Grid>
             </Button>
 
             <ItemsControl x:Name="TaskList"
@@ -95,20 +111,28 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Button x:Name="TaskButton" Style="{StaticResource BarButton}" Width="44" Padding="0"
+                        <Button x:Name="TaskButton" Style="{StaticResource BarButton}" Width="{Binding Look.TaskButtonWidth, RelativeSource={RelativeSource AncestorType=Window}}" Padding="0"
                                 Click="OnTaskClick" MouseUp="OnTaskMouseUp"
                                 MouseEnter="OnTaskMouseEnter" MouseLeave="OnTaskMouseLeave">
-                            <Grid Width="44" Height="40">
-                                <Image Source="{Binding Icon}" Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            <Grid Width="{Binding Look.TaskButtonWidth, RelativeSource={RelativeSource AncestorType=Window}}" Height="40">
+                                <Image Source="{Binding Icon}" Width="{Binding Look.TaskIconSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                       Height="{Binding Look.TaskIconSize, RelativeSource={RelativeSource AncestorType=Window}}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                        RenderOptions.BitmapScalingMode="HighQuality" />
                                 <!-- Running indicator: a short line, longer and accented when the program is in front.
                                      A second line appears when the program has several windows. -->
                                 <StackPanel x:Name="Indicators" Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,2">
-                                    <Rectangle x:Name="Indicator" Height="3" Width="6" RadiusX="1.5" RadiusY="1.5"
-                                               Fill="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" Opacity="0.6" />
-                                    <Rectangle x:Name="Indicator2" Height="3" Width="6" RadiusX="1.5" RadiusY="1.5" Margin="3,0,0,0"
-                                               Visibility="Collapsed"
-                                               Fill="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" Opacity="0.6" />
+                                    <Rectangle x:Name="Indicator" Opacity="0.6"
+                                               Width="{Binding Look.IndicatorWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                                               Height="{Binding Look.IndicatorHeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                                               RadiusX="{Binding Look.IndicatorRadius, RelativeSource={RelativeSource AncestorType=Window}}"
+                                               RadiusY="{Binding Look.IndicatorRadius, RelativeSource={RelativeSource AncestorType=Window}}"
+                                               Fill="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                    <Rectangle x:Name="Indicator2" Margin="3,0,0,0" Visibility="Collapsed" Opacity="0.6"
+                                               Width="{Binding Look.IndicatorWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                                               Height="{Binding Look.IndicatorHeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                                               RadiusX="{Binding Look.IndicatorRadius, RelativeSource={RelativeSource AncestorType=Window}}"
+                                               RadiusY="{Binding Look.IndicatorRadius, RelativeSource={RelativeSource AncestorType=Window}}"
+                                               Fill="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                                 </StackPanel>
                             </Grid>
                         </Button>
@@ -123,11 +147,11 @@
                                 <Setter TargetName="Indicator2" Property="Visibility" Value="Visible" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding State}" Value="Active">
-                                <Setter TargetName="Indicator" Property="Width" Value="12" />
+                                <Setter TargetName="Indicator" Property="Width" Value="{Binding Look.IndicatorActiveWidth, RelativeSource={RelativeSource AncestorType=Window}}" />
                                 <Setter TargetName="Indicator" Property="Opacity" Value="1" />
-                                <Setter TargetName="Indicator" Property="Fill" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+                                <Setter TargetName="Indicator" Property="Fill" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                                 <Setter TargetName="Indicator2" Property="Opacity" Value="1" />
-                                <Setter TargetName="Indicator2" Property="Fill" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+                                <Setter TargetName="Indicator2" Property="Fill" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                                 <Setter TargetName="TaskButton" Property="Background" Value="{Binding ActiveBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding State}" Value="Flashing">
@@ -142,7 +166,7 @@
         <!-- Right, like Windows 11: the arrow with the hidden icons, the icons kept on the bar, the quick
              settings button (network, volume, battery), then the clock. -->
         <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0">
-            <Border x:Name="OverflowButton" Width="28" Height="40" Background="Transparent" CornerRadius="4"
+            <Border x:Name="OverflowButton" Width="28" Height="40" Background="Transparent" CornerRadius="{Binding Look.BarButtonRadius, RelativeSource={RelativeSource AncestorType=Window}}"
                     MouseUp="OnOverflowMouseUp" MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave">
                 <TextBlock Text="&#xE70E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
                            HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -156,7 +180,7 @@
 
             <!-- Keyboard language of the window being typed in, like Windows' "ENG" / "HEB". Shown only
                  when more than one language is installed. -->
-            <Border x:Name="LanguageButton" Margin="4,0,0,0" Height="40" Padding="8,0" Background="Transparent" CornerRadius="4"
+            <Border x:Name="LanguageButton" Margin="4,0,0,0" Height="40" Padding="8,0" Background="Transparent" CornerRadius="{Binding Look.BarButtonRadius, RelativeSource={RelativeSource AncestorType=Window}}"
                     Visibility="Collapsed"
                     MouseUp="OnLanguageMouseUp" MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave">
                 <TextBlock x:Name="LanguageText" FontSize="12" VerticalAlignment="Center"
@@ -164,21 +188,22 @@
             </Border>
 
             <!-- One button for network, volume and battery; opens NewDesk's quick settings. -->
-            <Border x:Name="QuickSettingsButton" Margin="4,0,0,0" Height="40" Padding="10,0" Background="Transparent" CornerRadius="4"
+            <Border x:Name="QuickSettingsButton" Margin="4,0,0,0" Height="{Binding Look.PillHeight, RelativeSource={RelativeSource AncestorType=Window}}" Padding="{Binding Look.PillPadding, RelativeSource={RelativeSource AncestorType=Window}}"
+                    Background="{Binding PillBrush, RelativeSource={RelativeSource AncestorType=Window}}" CornerRadius="{Binding Look.BarButtonRadius, RelativeSource={RelativeSource AncestorType=Window}}"
                     MouseUp="OnQuickSettingsMouseUp" MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave">
                 <Border.ContextMenu>
                     <ContextMenu x:Name="QuickSettingsMenu" />
                 </Border.ContextMenu>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <local:StatusIcon x:Name="NetworkIcon" Kind="{Binding IconKind}" Level="{Binding Level}"
+                    <local:StatusIcon x:Name="NetworkIcon" Filled="{Binding Look.IsMaterial, RelativeSource={RelativeSource AncestorType=Window}}" Kind="{Binding IconKind}" Level="{Binding Level}"
                                       Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                    <local:StatusIcon x:Name="VolumeIcon" Kind="Volume" Margin="10,0,0,0"
+                    <local:StatusIcon x:Name="VolumeIcon" Filled="{Binding Look.IsMaterial, RelativeSource={RelativeSource AncestorType=Window}}" Kind="Volume" Margin="10,0,0,0"
                                       Level="{Binding VolumeWaves}" Muted="{Binding Muted}"
                                       Visibility="{Binding HasSound, Converter={StaticResource Visible}}"
                                       Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                     <!-- Battery: the icon, or (if the user chose it) the percentage with a bolt while charging. -->
                     <Grid x:Name="BatteryGroup" Margin="10,0,0,0" Visibility="{Binding HasBattery, Converter={StaticResource Visible}}">
-                        <local:StatusIcon x:Name="BatteryIcon" Kind="Battery"
+                        <local:StatusIcon x:Name="BatteryIcon" Filled="{Binding Look.IsMaterial, RelativeSource={RelativeSource AncestorType=Window}}" Kind="Battery"
                                           Level="{Binding BatteryPercent}" Charging="{Binding Charging}" Accent="{Binding BatteryColor}"
                                           Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                                           Knockout="{Binding Background, RelativeSource={RelativeSource AncestorType=Window}}" />
@@ -193,7 +218,8 @@
                 </StackPanel>
             </Border>
 
-            <Border x:Name="ClockButton" Margin="4,0,0,0" Height="40" Padding="8,0" CornerRadius="4" Background="Transparent"
+            <Border x:Name="ClockButton" Margin="4,0,0,0" Height="{Binding Look.PillHeight, RelativeSource={RelativeSource AncestorType=Window}}" Padding="{Binding Look.PillPadding, RelativeSource={RelativeSource AncestorType=Window}}"
+                    CornerRadius="{Binding Look.BarButtonRadius, RelativeSource={RelativeSource AncestorType=Window}}" Background="{Binding PillBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                     MouseUp="OnClockMouseUp" MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave">
                 <Grid>
                     <StackPanel x:Name="Clock" VerticalAlignment="Center">
@@ -204,7 +230,7 @@
                     </StackPanel>
                     <!-- New notifications: a small dot in the accent colour. -->
                     <Ellipse x:Name="UnreadDot" Width="6" Height="6" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,-4,0"
-                             Visibility="Collapsed" Fill="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+                             Visibility="Collapsed" Fill="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                 </Grid>
             </Border>
         </StackPanel>

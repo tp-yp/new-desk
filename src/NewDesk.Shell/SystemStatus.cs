@@ -82,9 +82,15 @@ public sealed class SystemStatus : INotifyPropertyChanged, IDisposable
     /// <summary>Colour of the battery's fill and percentage: green while charging, orange/red when low, else null (normal text colour).</summary>
     public Brush? BatteryColor { get; private set; }
     /// <summary>The percentage's text colour (the battery colour, or the bar's text colour).</summary>
-    public Brush BatteryTextBrush { get; private set; } = Theme.Text(Light);
-    private static readonly bool Light = Theme.IsLight();
+    public Brush BatteryTextBrush { get; private set; } = Theme.Current.Text;
     public string BatteryTooltip { get; private set; } = "";
+
+    /// <summary>After the look changed: the battery colours come from the new theme.</summary>
+    public void ApplyTheme()
+    {
+        BatteryText = "";
+        RefreshPower();
+    }
 
     public void RefreshPower()
     {
@@ -96,11 +102,12 @@ public sealed class SystemStatus : INotifyPropertyChanged, IDisposable
         Charging = r.OnAcPower;
         BatterySaver = r.BatterySaver;
         BatteryText = string.Format(CultureInfo.CurrentCulture, "{0}%", percent);
-        BatteryColor = r.OnAcPower ? Theme.BatteryCharging(Light)
-            : percent <= 10 ? Theme.BatteryCritical(Light)
-            : percent <= 20 ? Theme.BatteryLow(Light)
+        var theme = Theme.Current;
+        BatteryColor = r.OnAcPower ? theme.BatteryCharging
+            : percent <= 10 ? theme.BatteryCritical
+            : percent <= 20 ? theme.BatteryLow
             : null;
-        BatteryTextBrush = BatteryColor ?? Theme.Text(Light);
+        BatteryTextBrush = BatteryColor ?? theme.Text;
         var state = r.OnAcPower
             ? (percent >= 100 ? Strings.BatteryFull : Strings.BatteryCharging)
             : StatusLevels.Remaining(r.SecondsLeft) is { } left

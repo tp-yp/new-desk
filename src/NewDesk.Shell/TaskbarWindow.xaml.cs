@@ -35,21 +35,35 @@ public partial class TaskbarWindow : AppBarWindow
     public Brush TextBrush { get; }
     public Brush HoverBrush { get; }
     public Brush ActiveBrush { get; }
-    public Brush FlashingBrush { get; } = Theme.Flashing;
+    public Brush FlashingBrush { get; }
+    public Brush AccentBrush { get; }
+    public Brush ChipBrush { get; }
+    /// <summary>Resting background of the quick settings and clock buttons (pills in Material).</summary>
+    public Brush PillBrush { get; }
+    /// <summary>The Start glyph's fill: the accent, a little lighter at the top.</summary>
+    public Brush StartBrush { get; }
+    public ShellTheme Look { get; }
 
     public TaskbarWindow(ShellManager shell, NetworkStatus network, SystemStatus status, AppBarScreen screen, string? hotkey)
         : base(shell.AppBarManager, shell.ExplorerHelper, shell.FullScreenHelper, screen, AppBarEdge.Bottom, AppBarMode.None, BarHeight)
     {
         RequiresScreenEdge = true;
 
-        var light = Theme.IsLight();
-        TextBrush = Theme.Text(light);
-        HoverBrush = Theme.Hover(light);
-        ActiveBrush = Theme.Active(light);
+        var theme = Look = Theme.Current;
+        TextBrush = theme.Text;
+        HoverBrush = theme.Hover;
+        ActiveBrush = theme.Active;
+        FlashingBrush = theme.Flashing;
+        AccentBrush = theme.Accent;
+        ChipBrush = theme.Chip;
+        PillBrush = theme.IsMaterial ? theme.Chip : Brushes.Transparent;
+        StartBrush = StartGradient(theme);
 
         InitializeComponent();
 
-        Background = Theme.BarBackground(light);
+        Background = theme.BarBackground;
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        ApplyStyle(theme);
         FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
 
         if (shell.Tasks is { } tasks
@@ -100,6 +114,35 @@ public partial class TaskbarWindow : AppBarWindow
         };
     }
 
+    /// <summary>The parts of the bar that differ between the Windows 11 and Material looks.</summary>
+    private void ApplyStyle(ShellTheme theme)
+    {
+        if (!theme.IsMaterial) return;
+        StartGlyphWindows.Visibility = Visibility.Collapsed;
+        StartGlyphMaterial.Visibility = Visibility.Visible;
+        for (var i = 0; i < 9; i++)
+            DrawerDots.Children.Add(new System.Windows.Shapes.Ellipse { Width = 3.6, Height = 3.6, Fill = theme.Text, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        StartButton.Width = 48;
+        // Like Android's desktop taskbar: the date and time on one line, in a pill.
+        Clock.Orientation = Orientation.Horizontal;
+        Clock.Children.Remove(ClockDate);
+        Clock.Children.Insert(0, ClockDate);
+        ClockDate.Margin = new Thickness(0, 0, 10, 0);
+        ClockDate.Foreground = theme.SubtleText;
+        ClockTime.FontSize = 13;
+        ClockTime.FontWeight = FontWeights.SemiBold;
+        UnreadDot.Margin = new Thickness(0, 4, -8, 0);
+    }
+
+    private static Brush StartGradient(ShellTheme theme)
+    {
+        var c = theme.AccentColor;
+        Color Lighter(double t) => Color.FromRgb((byte)(c.R + (255 - c.R) * t), (byte)(c.G + (255 - c.G) * t), (byte)(c.B + (255 - c.B) * t));
+        var brush = new LinearGradientBrush(Lighter(0.35), c, new Point(0, 0), new Point(1, 1));
+        brush.Freeze();
+        return brush;
+    }
+
     protected override void CustomClosing()
     {
         NotificationCenter.Changed -= UpdateUnread;
@@ -124,7 +167,7 @@ public partial class TaskbarWindow : AppBarWindow
     {
         var now = DateTime.Now;
         ClockTime.Text = now.ToString("t", CultureInfo.CurrentCulture);
-        ClockDate.Text = now.ToString("d", CultureInfo.CurrentCulture);
+        ClockDate.Text = now.ToString(Look.IsMaterial ? "ddd, d MMM" : "d", CultureInfo.CurrentCulture);
         Clock.ToolTip = now.ToString("D", CultureInfo.CurrentCulture);
     }
 
@@ -171,6 +214,7 @@ public partial class TaskbarWindow : AppBarWindow
         desktop.Click += (_, _) => App.SetDesktopEnabled(desktop.IsChecked);
         StartMenu.Opened += (_, _) => desktop.IsChecked = App.IsDesktopEnabled;
         StartMenu.Items.Add(desktop);
+        StartMenu.Items.Add(MenuItem(Strings.NewDeskSettings, () => App.OpenSettings()));
         StartMenu.Items.Add(MenuItem(Strings.MenuTaskManager, () => Launch("taskmgr.exe")));
         StartMenu.Items.Add(MenuItem(Strings.MenuSettings, () => Launch("ms-settings:")));
         StartMenu.Items.Add(new Separator());
@@ -616,7 +660,9 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void OnHoverEnter(object sender, MouseEventArgs e)
     {
-        if (sender is System.Windows.Controls.Border border) border.Background = HoverBrush;
+        if (sender is not System.Windows.Controls.Border border) return;
+        // Material pills light up in the soft accent; everything else gets the usual soft highlight.
+        border.Background = Look.IsMaterial && (border == QuickSettingsButton || border == ClockButton) ? Look.AccentSoft : HoverBrush;
     }
 
     private void OnHoverLeave(object sender, MouseEventArgs e)

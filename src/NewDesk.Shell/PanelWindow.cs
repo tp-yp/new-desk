@@ -37,18 +37,42 @@ public class PanelWindow : Window
     public Brush FooterBrush { get; }
     public Brush CardBrush { get; }
     public Brush PanelBrush { get; }
+    public Brush AccentBrush { get; }
+    public Brush OnAccentBrush { get; }
+    public Brush TileOffBrush { get; }
+    public Brush ChipBrush { get; }
     public bool IsRightToLeft { get; }
+
+    /// <summary>The style the panel was built with (bound to in XAML for corner sizes).</summary>
+    public ShellTheme Look { get; }
+
+    private bool _wrapping;
+
+    /// <summary>Material: the panel's content sits on a rounded sheet.</summary>
+    protected override void OnContentChanged(object oldContent, object newContent)
+    {
+        base.OnContentChanged(oldContent, newContent);
+        if (_wrapping || !Look.RoundedByWpf || newContent is not UIElement element) return;
+        _wrapping = true;
+        Content = null; // the content may only have one parent: free it before the sheet takes it
+        Content = WindowLook.Sheet(element, PanelBrush, BorderLineBrush);
+        _wrapping = false;
+    }
 
     public PanelWindow()
     {
-        var light = Theme.IsLight();
-        TextBrush = Theme.Text(light);
-        SubtleBrush = Theme.SubtleText(light);
-        HoverBrush = Theme.Hover(light);
-        BorderLineBrush = Theme.MenuBorder(light);
-        FooterBrush = Theme.MenuFooter(light);
-        CardBrush = Theme.Card(light);
-        PanelBrush = Theme.MenuBackground(light);
+        var theme = Look = Theme.Current;
+        TextBrush = theme.Text;
+        SubtleBrush = theme.SubtleText;
+        HoverBrush = theme.Hover;
+        BorderLineBrush = theme.MenuBorder;
+        FooterBrush = theme.MenuFooter;
+        CardBrush = theme.Card;
+        PanelBrush = theme.MenuBackground;
+        AccentBrush = theme.Accent;
+        OnAccentBrush = theme.OnAccent;
+        TileOffBrush = theme.TileOff;
+        ChipBrush = theme.Chip;
 
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -63,6 +87,8 @@ public class PanelWindow : Window
         BorderThickness = new Thickness(1);
         IsRightToLeft = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft;
         FlowDirection = IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        WindowLook.Prepare(this);
 
         Deactivated += (_, _) => HidePanel(fromDeactivate: true);
         PreviewKeyDown += (_, e) =>
@@ -100,7 +126,7 @@ public class PanelWindow : Window
     {
         base.OnSourceInitialized(e);
         _handle = new WindowInteropHelper(this).Handle;
-        Popups.RoundCorners(_handle);
+        WindowLook.Apply(this, _handle, Look.SolidMenu);
     }
 
     /// <summary>True for a moment after the panel closed because it lost focus (see the Start menu).</summary>
@@ -149,6 +175,16 @@ public class PanelWindow : Window
         Activate();
         if (!Popups.BringToFront(_handle)) Log.Write($"{Kind}: Windows did not let the panel come to the front.");
         OnOpened();
+    }
+
+    /// <summary>For the screenshot check in CI: shows the panel as it opens, without a bar to sit on.</summary>
+    internal void ShowForScreenshot()
+    {
+        OnOpening();
+        ShowActivated = false;
+        Left = 0;
+        Top = 0;
+        Show();
     }
 
     /// <summary>Called once the panel is visible and active (to set keyboard focus).</summary>

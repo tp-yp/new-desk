@@ -32,10 +32,10 @@ public sealed class ThumbnailPreview : Window
 
     public ThumbnailPreview()
     {
-        var light = Theme.IsLight();
-        _text = Theme.Text(light);
-        _hover = Theme.Hover(light);
-        _active = Theme.Active(light);
+        var theme = Theme.Current;
+        _text = theme.Text;
+        _hover = theme.Hover;
+        _active = theme.Active;
 
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -43,9 +43,9 @@ public sealed class ThumbnailPreview : Window
         Topmost = true;
         ShowActivated = false;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        Background = Theme.MenuBackground(light);
+        Background = theme.SolidMenu;
         Foreground = _text;
-        BorderBrush = Theme.MenuBorder(light);
+        BorderBrush = theme.MenuBorder;
         BorderThickness = new Thickness(1);
         FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         Content = _cards;
@@ -211,7 +211,7 @@ public sealed class ThumbnailPreview : Window
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = _text,
             },
         };
-        close.MouseEnter += (_, _) => close.Background = Theme.Flashing;
+        close.MouseEnter += (_, _) => close.Background = Theme.Current.Flashing;
         close.MouseLeave += (_, _) => close.Background = Brushes.Transparent;
         close.MouseLeftButtonUp += (_, e) => { e.Handled = true; window.Close(); };
         DockPanel.SetDock(close, Dock.Right);

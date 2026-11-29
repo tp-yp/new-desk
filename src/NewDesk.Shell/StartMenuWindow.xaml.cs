@@ -40,7 +40,9 @@ public sealed record ExplorerSearchItem(string Text)
 /// </summary>
 public partial class StartMenuWindow : Window
 {
-    private const double MenuWidth = 640, MenuHeight = 720, Gap = 12;
+    private const double Gap = 12;
+    private double MenuWidth => Look.IsMaterial ? 580 : 660;
+    private double MenuHeight => Look.IsMaterial ? 740 : 730;
 
     private readonly AppCatalog _catalog;
     private readonly DispatcherTimer _searchDelay;
@@ -55,6 +57,10 @@ public partial class StartMenuWindow : Window
     public Brush BorderLineBrush { get; }
     public Brush MenuBrush { get; }
     public Brush FolderBrush { get; }
+    public Brush AccentBrush { get; }
+    public Brush AccentSoftBrush { get; }
+    public Brush ChipBrush { get; }
+    public ShellTheme Look { get; }
 
     private PinFolderItem? _openFolder;
     private Point _pressAt;
@@ -63,19 +69,25 @@ public partial class StartMenuWindow : Window
     internal StartMenuWindow(AppCatalog catalog)
     {
         _catalog = catalog;
-        var light = Theme.IsLight();
-        TextBrush = Theme.Text(light);
-        SubtleBrush = Theme.SubtleText(light);
-        HoverBrush = Theme.Hover(light);
-        FooterBrush = Theme.MenuFooter(light);
-        BorderLineBrush = Theme.MenuBorder(light);
-        MenuBrush = Theme.MenuBackground(light);
-        FolderBrush = Theme.Hover(light);
+        var theme = Look = Theme.Current;
+        TextBrush = theme.Text;
+        SubtleBrush = theme.SubtleText;
+        HoverBrush = theme.Hover;
+        FooterBrush = theme.MenuFooter;
+        BorderLineBrush = theme.MenuBorder;
+        MenuBrush = theme.SolidMenu;
+        FolderBrush = theme.Hover;
+        AccentBrush = theme.Accent;
+        AccentSoftBrush = theme.AccentSoft;
+        ChipBrush = theme.Chip;
 
         InitializeComponent();
 
-        Background = Theme.MenuBackground(light);
+        Background = theme.MenuBackground;
         Foreground = TextBrush;
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        WindowLook.Prepare(this);
+        ApplyStyle(theme);
         var rtl = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft;
         FlowDirection = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         // Arrows point the way the page moves, so they flip for right-to-left languages.
@@ -89,8 +101,9 @@ public partial class StartMenuWindow : Window
         PinnedEmpty.Text = Strings.StartLoading;
         NothingFound.Text = Strings.StartNothingFound;
         UserName.Text = Popups.UserDisplayName();
-        SettingsButton.ToolTip = Strings.StartSettings;
-        PowerButton.ToolTip = Strings.StartPower;
+        SettingsButton.ToolTip = DrawerSettingsButton.ToolTip = Strings.StartSettings;
+        PowerButton.ToolTip = DrawerPowerButton.ToolTip = Strings.StartPower;
+        NewDeskSettingsButton.ToolTip = DrawerNewDeskButton.ToolTip = Strings.NewDeskSettings;
 
         PinnedList.ItemsSource = catalog.Pinned;
         RecentList.ItemsSource = catalog.Recent;
@@ -100,7 +113,9 @@ public partial class StartMenuWindow : Window
         var view = (CollectionViewSource)Resources["AllAppsView"];
         view.Source = catalog.All;
         view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(AppItem.Group)));
-        catalog.Pinned.CollectionChanged += (_, _) => UpdatePinnedEmpty();
+        catalog.Pinned.CollectionChanged += (_, _) => { UpdatePinnedEmpty(); UpdateSuggested(); };
+        DrawerList.ItemsSource = catalog.Drawer;
+        UpdateSuggested();
         catalog.Loaded += UpdatePinnedEmpty;
 
         _searchDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
@@ -128,7 +143,59 @@ public partial class StartMenuWindow : Window
     {
         base.OnSourceInitialized(e);
         _handle = new WindowInteropHelper(this).Handle;
-        Popups.RoundCorners(_handle);
+        WindowLook.Apply(this, _handle, Look.SolidMenu);
+    }
+
+    /// <summary>
+    /// The Material look: the window is Android's app drawer, a tall rounded sheet with a search pill,
+    /// the pinned apps as suggestions, and every app in a grid (no separate "All apps" page).
+    /// </summary>
+    private void ApplyStyle(ShellTheme theme)
+    {
+        if (!theme.RoundedByWpf)
+        {
+            Root.CornerRadius = theme.PanelRadius;
+            return;
+        }
+        Root.CornerRadius = theme.PanelRadius;
+        Root.Background = theme.MenuBackground;
+        WindowLook.ClipToRadius(RootGrid, theme.PanelRadius.TopLeft - 1);
+        SearchRow.Margin = new Thickness(24, 24, 24, 8);
+        SearchPill.Height = 52;
+        SearchPill.BorderThickness = new Thickness(0);
+        SearchGlyph.FontSize = 16;
+        SearchGlyph.Margin = new Thickness(20, 0, 0, 0);
+        SearchGlyph.Foreground = TextBrush;
+        SearchHint.Margin = new Thickness(50, 0, 0, 0);
+        SearchBox.Margin = new Thickness(48, 0, 20, 0);
+        SearchBox.FontSize = 15;
+        SearchHint.FontSize = 15;
+        DrawerActions.Visibility = Visibility.Visible;
+        Footer.Visibility = Visibility.Collapsed;
+        ((Grid)Root.Child).RowDefinitions[2].Height = new GridLength(0);
+    }
+
+    /// <summary>The page the menu opens on: pinned apps (Windows 11) or the app drawer (Material).</summary>
+    private FrameworkElement Home => Look.IsMaterial ? DrawerPage : PinnedPage;
+
+    private void UpdateSuggested()
+    {
+        if (!Look.IsMaterial) return;
+        var apps = _catalog.Pinned.OfType<AppItem>().Take(5).ToList();
+        SuggestedList.ItemsSource = apps;
+        SuggestedList.Visibility = DrawerDivider.Visibility = apps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnDrawerWheel(object sender, MouseWheelEventArgs e)
+    {
+        DrawerScroll.ScrollToVerticalOffset(DrawerScroll.VerticalOffset - e.Delta * 60.0 / 120);
+        e.Handled = true;
+    }
+
+    private void OnNewDeskSettingsClick(object sender, RoutedEventArgs e)
+    {
+        HideMenu(fromDeactivate: false);
+        ((App)Application.Current).OpenSettings();
     }
 
     private void UpdateRecentVisible() =>
@@ -180,8 +247,9 @@ public partial class StartMenuWindow : Window
     private void ResetView()
     {
         SearchBox.Text = "";
-        ShowPage(PinnedPage);
+        ShowPage(Home);
         if (AllAppsList.Items.Count > 0) AllAppsList.ScrollIntoView(AllAppsList.Items[0]);
+        DrawerScroll.ScrollToTop();
     }
 
     /// <summary>Centred above the taskbar it was opened from, sized for that monitor's scaling.</summary>
@@ -209,7 +277,7 @@ public partial class StartMenuWindow : Window
 
     private void ShowPage(FrameworkElement page)
     {
-        foreach (var p in new[] { PinnedPage, AllAppsPage, ResultsPage })
+        foreach (var p in new[] { PinnedPage, AllAppsPage, ResultsPage, DrawerPage })
             p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -258,7 +326,8 @@ public partial class StartMenuWindow : Window
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
-            var target = list?.SelectedItem ?? FirstOpenable(list) ?? (PinnedPage.IsVisible ? _catalog.Pinned.FirstOrDefault() : null);
+            var target = list?.SelectedItem ?? FirstOpenable(list)
+                         ?? (PinnedPage.IsVisible ? _catalog.Pinned.FirstOrDefault() : DrawerPage.IsVisible ? _catalog.Pinned.OfType<AppItem>().FirstOrDefault() : null);
             if (target is not null) OpenItem(target);
         }
         else if (e.Key == Key.Down && list is not null && list.Items.Count > 0)
@@ -297,7 +366,7 @@ public partial class StartMenuWindow : Window
         if (SearchBox.Text.Trim().Length == 0)
         {
             _fileSearch?.Cancel();
-            if (!AllAppsPage.IsVisible) ShowPage(PinnedPage);
+            if (!AllAppsPage.IsVisible) ShowPage(Home);
             return;
         }
         // Programs are found at once; files a moment later, once the user pauses typing.
@@ -630,8 +699,9 @@ public partial class StartMenuWindow : Window
             }
             else menu.Items.Add(MenuItem(Strings.StartPin, () => _catalog.Pin(app)));
 
-            // The user's folders in the pinned area.
-            if (_catalog.FolderOf(app) is not null)
+            // The user's folders in the pinned area (the Material drawer has no folders).
+            if (Look.IsMaterial) { }
+            else if (_catalog.FolderOf(app) is not null)
                 menu.Items.Add(MenuItem(Strings.StartTakeOutOfFolder, () => { _catalog.TakeOutOfFolder(app); FolderPopup.IsOpen = false; }));
             else
             {

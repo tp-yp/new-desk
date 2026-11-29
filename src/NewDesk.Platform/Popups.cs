@@ -43,6 +43,46 @@ public static partial class Popups
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
     }
 
+    /// <summary>No rounding by Windows (the window draws its own, larger rounded corners).</summary>
+    public static void SquareCorners(nint hwnd)
+    {
+        const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        var none = 1; // DWMWCP_DONOTROUND
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref none, sizeof(int));
+    }
+
+    /// <summary>
+    /// Windows 11's see-through "acrylic" background behind a borderless pop-up (Windows 11 22H2 and
+    /// later). The window must paint a partly transparent background on top. Returns false when Windows
+    /// did not accept it; the caller then keeps a solid background.
+    /// </summary>
+    public static bool UseAcrylic(nint hwnd, bool dark)
+    {
+        try
+        {
+            const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20, DWMWA_SYSTEMBACKDROP_TYPE = 38;
+            var darkValue = dark ? 1 : 0;
+            DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkValue, sizeof(int));
+            var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+            if (DwmExtendFrameIntoClientArea(hwnd, ref margins) != 0) return false;
+            var acrylic = 3; // DWMSBT_TRANSIENTWINDOW
+            return DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref acrylic, sizeof(int)) == 0;
+        }
+        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Margins
+    {
+        public int Left, Right, Top, Bottom;
+    }
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmExtendFrameIntoClientArea(nint hwnd, ref Margins margins);
+
     /// <summary>Brings the window to the front with keyboard focus.</summary>
     public static bool BringToFront(nint hwnd)
     {

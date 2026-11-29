@@ -110,6 +110,132 @@
                 </DockPanel>
             </StackPanel>
 
+            <!-- ===== Material (Android) main page: like the phone's quick settings shade ===== -->
+            <StackPanel x:Name="MaterialPage" Margin="20,22,20,18" Visibility="Collapsed">
+                <!-- Big clock and date, with the battery, settings and power on the other side. -->
+                <DockPanel Margin="4,0,0,0">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="MBatteryChip" Style="{StaticResource RoundButton}" Width="Auto" Padding="12,0" Click="OnBatteryClick"
+                                ToolTip="{Binding BatteryTooltip}">
+                            <StackPanel Orientation="Horizontal">
+                                <local:StatusIcon Kind="Battery" Filled="True" Width="18" Height="18" Level="{Binding BatteryPercent}" Charging="{Binding Charging}" Accent="{Binding BatteryColor}"
+                                                  Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" Knockout="{Binding ChipBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                <TextBlock Text="{Binding BatteryText}" Margin="4,0,0,0" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="MNewDeskButton" Style="{StaticResource RoundButton}" Margin="6,0,0,0" Click="OnNewDeskSettingsClick">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE790;" />
+                        </Button>
+                        <Button x:Name="MSettingsButton" Style="{StaticResource RoundButton}" Margin="6,0,0,0" Click="OnSettingsClick">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE713;" />
+                        </Button>
+                        <Button x:Name="MPowerButton" Style="{StaticResource RoundButton}" Margin="6,0,0,0" Click="OnPowerClick">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE7E8;" />
+                        </Button>
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="MTime" FontSize="34" FontFamily="{Binding Look.HeadingFont, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <TextBlock x:Name="MDate" FontSize="13" Foreground="{Binding SubtleBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- Brightness: Android's thick slider with the sun inside. -->
+                <Grid x:Name="MBrightnessRow" Margin="4,18,4,0" Visibility="Collapsed">
+                    <Slider x:Name="MBrightnessSlider" Style="{StaticResource PillSlider}" Minimum="0" Maximum="100" ValueChanged="OnBrightnessChanged" />
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE706;" FontSize="18" HorizontalAlignment="Left" Margin="16,0,0,0" IsHitTestVisible="False"
+                               Foreground="{Binding OnAccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </Grid>
+
+                <UniformGrid Columns="2" Margin="0,10,0,0">
+                    <Border x:Name="MWifiTile" Height="68" Margin="4" CornerRadius="{Binding Look.TileRadius, RelativeSource={RelativeSource AncestorType=Window}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="MWifiToggle" Style="{StaticResource MTilePart}" Click="OnWifiToggle">
+                                <DockPanel Margin="16,0,4,0">
+                                    <TextBlock x:Name="MWifiGlyph" Style="{StaticResource Glyph}" FontSize="20" Text="&#xE701;" Margin="0,0,14,0" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="MWifiLabel" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="MWifiState" FontSize="12" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Button>
+                            <Button x:Name="MWifiMore" Grid.Column="1" Width="44" Style="{StaticResource MTilePart}" Click="OnWifiMore">
+                                <TextBlock x:Name="MWifiChevron" Style="{StaticResource Glyph}" FontSize="11" />
+                            </Button>
+                        </Grid>
+                    </Border>
+                    <Border x:Name="MBluetoothTile" Height="68" Margin="4" CornerRadius="{Binding Look.TileRadius, RelativeSource={RelativeSource AncestorType=Window}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="MBluetoothToggle" Style="{StaticResource MTilePart}" Click="OnBluetoothToggle">
+                                <DockPanel Margin="16,0,4,0">
+                                    <TextBlock x:Name="MBluetoothGlyph" Style="{StaticResource Glyph}" FontSize="20" Text="&#xE702;" Margin="0,0,14,0" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="MBluetoothLabel" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="MBluetoothState" FontSize="12" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Button>
+                            <Button x:Name="MBluetoothMore" Grid.Column="1" Width="44" Style="{StaticResource MTilePart}" Click="OnBluetoothMore">
+                                <TextBlock x:Name="MBluetoothChevron" Style="{StaticResource Glyph}" FontSize="11" />
+                            </Button>
+                        </Grid>
+                    </Border>
+                    <Border x:Name="MSaverTile" Height="68" Margin="4" CornerRadius="{Binding Look.TileRadius, RelativeSource={RelativeSource AncestorType=Window}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="MSaverToggle" Style="{StaticResource MTilePart}" Click="OnSaverClick">
+                                <DockPanel Margin="16,0,4,0">
+                                    <local:StatusIcon x:Name="MSaverIcon" Kind="Battery" Filled="True" Width="22" Height="22" Margin="0,0,12,0"
+                                                      Level="{Binding BatteryPercent}" Charging="{Binding Charging}" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="MSaverLabel" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="MSaverState" FontSize="12" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Button>
+                        </Grid>
+                    </Border>
+                    <Border x:Name="MSoundTile" Height="68" Margin="4" CornerRadius="{Binding Look.TileRadius, RelativeSource={RelativeSource AncestorType=Window}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="MSoundToggle" Style="{StaticResource MTilePart}" Click="OnMuteClick">
+                                <DockPanel Margin="16,0,4,0">
+                                    <local:StatusIcon x:Name="MSoundIcon" Kind="Volume" Filled="True" Width="20" Height="20" Margin="0,0,14,0" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="MSoundLabel" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="MSoundState" FontSize="12" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Button>
+                            <Button x:Name="MSoundMore" Grid.Column="1" Width="44" Style="{StaticResource MTilePart}" Click="OnSoundMore">
+                                <TextBlock x:Name="MSoundChevron" Style="{StaticResource Glyph}" FontSize="11" />
+                            </Button>
+                        </Grid>
+                    </Border>
+                </UniformGrid>
+
+                <!-- Volume -->
+                <Grid Margin="4,10,4,0">
+                    <Slider x:Name="MVolumeSlider" Style="{StaticResource PillSlider}" Minimum="0" Maximum="100" SmallChange="2" LargeChange="10" ValueChanged="OnVolumeChanged" />
+                    <local:StatusIcon x:Name="MVolumeIcon" Kind="Volume" Filled="True" Width="20" Height="20" HorizontalAlignment="Left" Margin="14,0,0,0" IsHitTestVisible="False"
+                                      Foreground="{Binding OnAccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <TextBlock x:Name="MVolumeText" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,18,0" FontSize="13" IsHitTestVisible="False" />
+                </Grid>
+            </StackPanel>
+
             <!-- ===== Wi-Fi page ===== -->
             <DockPanel x:Name="WifiPage" Margin="12" Visibility="Collapsed">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
@@ -163,12 +289,16 @@
         </Grid>
 
         <!-- Footer: battery and all settings, like Windows 11. -->
-        <Border Background="{Binding FooterBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+        <Border x:Name="Footer" Background="{Binding FooterBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                 BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}" BorderThickness="0,1,0,0">
             <DockPanel Margin="12,6" Height="36">
                 <Button x:Name="SettingsButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Width="36" Height="36" Padding="0"
                         Click="OnSettingsClick" ToolTip="{x:Static local:Strings.QsSettings}">
                     <TextBlock Style="{StaticResource Glyph}" Text="&#xE713;" />
+                </Button>
+                <Button x:Name="NewDeskButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Width="36" Height="36" Padding="0"
+                        Click="OnNewDeskSettingsClick" ToolTip="{x:Static local:Strings.NewDeskSettings}">
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE790;" />
                 </Button>
                 <Button x:Name="BatteryButton" DockPanel.Dock="Left" Style="{StaticResource FlatButton}" HorizontalAlignment="Left"
                         Click="OnBatteryClick" ToolTip="{Binding BatteryTooltip}">

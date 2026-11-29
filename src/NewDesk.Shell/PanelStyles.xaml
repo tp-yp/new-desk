@@ -16,7 +16,8 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                            CornerRadius="{Binding Look.ControlRadius, RelativeSource={RelativeSource AncestorType=Window}}">
                         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -40,8 +41,9 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid>
-                        <Border Background="{TemplateBinding Background}" CornerRadius="5" />
-                        <Border x:Name="Hover" CornerRadius="5" Visibility="Collapsed"
+                        <Border Background="{TemplateBinding Background}" CornerRadius="{Binding Look.TileRadius, RelativeSource={RelativeSource AncestorType=Window}}"
+                                BorderThickness="1" BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <Border x:Name="Hover" CornerRadius="{Binding Look.TileRadius, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="Collapsed"
                                 Background="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Grid>
@@ -78,7 +80,102 @@
         <Setter Property="Background" Value="{Binding CardBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
         <Setter Property="BorderBrush" Value="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="{Binding Look.CardRadius, RelativeSource={RelativeSource AncestorType=Window}}" />
         <Setter Property="Padding" Value="12" />
+    </Style>
+
+    <!-- ===== Material (Android) parts ===== -->
+
+    <!-- A part of a Material tile: transparent (the tile behind it has the colour), a hover layer on top. -->
+    <Style x:Key="MTilePart" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid Background="Transparent">
+                        <Border x:Name="Hover" CornerRadius="{Binding Look.TileRadius, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="Collapsed"
+                                Background="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Hover" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A round icon button. -->
+    <Style x:Key="RoundButton" TargetType="Button">
+        <Setter Property="Width" Value="40" />
+        <Setter Property="Height" Value="40" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Foreground" Value="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+        <Setter Property="Background" Value="{Binding ChipBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Border Background="{TemplateBinding Background}" CornerRadius="20" />
+                        <Border x:Name="Hover" CornerRadius="20" Visibility="Collapsed" Background="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Hover" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="PillRepeat" TargetType="RepeatButton">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Border Background="{TemplateBinding Background}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Android's thick slider: the filled part in the accent colour with a rounded end. The window
+         clips the whole slider to a pill (see QuickSettingsPanel). -->
+    <Style x:Key="PillSlider" TargetType="Slider">
+        <Setter Property="Height" Value="48" />
+        <Setter Property="IsMoveToPointEnabled" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid Background="{Binding TileOffBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+                        <Track x:Name="PART_Track">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource PillRepeat}" Command="Slider.DecreaseLarge"
+                                              Background="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource PillRepeat}" Command="Slider.IncreaseLarge" Background="Transparent" />
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Width="48">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border CornerRadius="0,24,24,0" Background="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 </ResourceDictionary>
