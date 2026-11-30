@@ -27,7 +27,10 @@ Start menu; right-click the Start button for Windows' Start menu, Task Manager, 
   bar: left, middle, right). Every item can go in any part, in any order, or be hidden (NewDesk's settings).
 - **Widgets board**: NewDesk's own, from its button at the start of the bar: the time with both dates, the
   computer's state (processor, memory, system drive, battery), the newest notifications and a note that is
-  kept (`%LOCALAPPDATA%\NewDesk\notes.txt`). Nothing is fetched from the internet.
+  kept (`%LOCALAPPDATA%\NewDesk\notes.txt`). By default the button opens Windows' own widgets board
+  (Win+W) while Explorer runs, and NewDesk's board otherwise. Like Windows 11, the button can show the weather
+  and news headlines taking turns: read every quarter of an hour from Open-Meteo (free, no account; only the
+  city typed in settings is sent) and from the news site's RSS feed chosen in settings. Can be turned off.
 - **Notifications in short**: new notifications on the bar, one after the other when there are several,
   until the notification panel is opened. Can be turned off in settings or from its right-click menu.
 - **Own text**: a line of text of the user's own, always on the bar.

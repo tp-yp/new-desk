@@ -146,15 +146,28 @@
 
             <!-- The widgets board: a drawing of its own, a large card beside two small ones. -->
             <Button x:Name="WidgetsButton" Style="{StaticResource BarButton}" Click="OnWidgetsClick" Padding="8,0">
-                <Viewbox Height="{Binding Metrics.GlyphSize, RelativeSource={RelativeSource AncestorType=Window}}" Stretch="Uniform">
-                    <Canvas Width="20" Height="20">
-                        <Rectangle Width="9" Height="20" RadiusX="2.6" RadiusY="2.6" Fill="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                        <Rectangle Canvas.Left="11" Width="9" Height="9" RadiusX="2.6" RadiusY="2.6" StrokeThickness="1.6"
-                                   Stroke="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                        <Rectangle Canvas.Left="11" Canvas.Top="11" Width="9" Height="9" RadiusX="2.6" RadiusY="2.6" StrokeThickness="1.6"
-                                   Stroke="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                    </Canvas>
-                </Viewbox>
+                <Grid>
+                    <Viewbox x:Name="WidgetsGlyph" Height="{Binding Metrics.GlyphSize, RelativeSource={RelativeSource AncestorType=Window}}" Stretch="Uniform">
+                        <Canvas Width="20" Height="20">
+                            <Rectangle Width="9" Height="20" RadiusX="2.6" RadiusY="2.6" Fill="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <Rectangle Canvas.Left="11" Width="9" Height="9" RadiusX="2.6" RadiusY="2.6" StrokeThickness="1.6"
+                                       Stroke="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <Rectangle Canvas.Left="11" Canvas.Top="11" Width="9" Height="9" RadiusX="2.6" RadiusY="2.6" StrokeThickness="1.6"
+                                       Stroke="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        </Canvas>
+                    </Viewbox>
+                    <!-- Like Windows 11: the weather on the button, and the news headlines taking turns. -->
+                    <StackPanel x:Name="WidgetsInfo" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                        <TextBlock x:Name="WeatherGlyph" FontFamily="Segoe UI Symbol" FontSize="20" VerticalAlignment="Center" Margin="0,0,8,0"
+                                   Foreground="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <StackPanel x:Name="WidgetsLines" VerticalAlignment="Center">
+                            <TextBlock x:Name="WeatherLine" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="220"
+                                       Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <TextBlock x:Name="HeadlineLine" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="220"
+                                       Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" Opacity="0.8" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
             </Button>
 
             <!-- The user's own line of text, always on the bar. -->

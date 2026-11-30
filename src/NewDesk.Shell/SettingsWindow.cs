@@ -137,6 +137,20 @@ public sealed class SettingsWindow : Window
         bar.Children.Add(new TextBlock { Text = Strings.SetDateHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
         Section(s.Style == ShellStyle.Mac ? Strings.SetDock : Strings.SetTaskbar, Card(bar));
 
+        // ---- The widgets button ----
+        var widgets = new StackPanel();
+        widgets.Children.Add(Toggle(Strings.SetWidgetsWindows, Strings.SetWidgetsWindowsHint, s.WidgetsWindowsBoard,
+            on => { UiSettings.Current.WidgetsWindowsBoard = on; UiSettings.Save(); }));
+        widgets.Children.Add(Toggle(Strings.SetWidgetsOnline, Strings.SetWidgetsOnlineHint, s.WidgetsOnline,
+            on => { UiSettings.Current.WidgetsOnline = on; UiSettings.Save(); }, top: 12));
+        widgets.Children.Add(Label(Strings.SetWeatherPlace, top: 16));
+        widgets.Children.Add(DelayedTextBox(s.WeatherPlace, text => UiSettings.Current.WeatherPlace = text));
+        widgets.Children.Add(Label(Strings.SetNewsSite, top: 16));
+        var feeds = OnlineFeeds.NewsSites.Select(f => (f.Url, f.Name)).ToArray();
+        widgets.Children.Add(Choice(feeds, feeds.Any(f => f.Url == s.NewsFeed) ? s.NewsFeed! : feeds[0].Url,
+            value => { UiSettings.Current.NewsFeed = value; UiSettings.Save(); }));
+        Section(Strings.SetWidgets, Card(widgets));
+
         var items = new StackPanel();
         items.Children.Add(new TextBlock { Text = s.Style == ShellStyle.Mac ? Strings.SetItemsHintMac : Strings.SetItemsHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
         items.Children.Add(_itemRows);
@@ -320,6 +334,22 @@ public sealed class SettingsWindow : Window
         };
         box.TextChanged += (_, _) => { timer.Stop(); timer.Start(); };
         box.LostKeyboardFocus += (_, _) => { if (timer.IsEnabled) { timer.Stop(); timer.Start(); } };
+        return box;
+    }
+
+    /// <summary>A text box whose text is saved a moment after typing stops.</summary>
+    private static UIElement DelayedTextBox(string? text, Action<string?> save)
+    {
+        var box = new TextBox { Text = text ?? "", MaxLength = 80, Padding = new Thickness(6, 4, 6, 4), MinWidth = 300, HorizontalAlignment = HorizontalAlignment.Left };
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            var value = box.Text.Trim();
+            save(value.Length == 0 ? null : value);
+            UiSettings.Save();
+        };
+        box.TextChanged += (_, _) => { timer.Stop(); timer.Start(); };
         return box;
     }
 

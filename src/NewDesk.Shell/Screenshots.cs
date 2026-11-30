@@ -100,6 +100,7 @@ internal static class Screenshots
 
                     // Three parts, centred: the user's own text at the start, new notifications in short
                     // in the corner, and the programs close together.
+                    OnlineFeeds.UseSamplesForScreenshot(true);
                     UiSettings.Current.TaskbarCompact = true;
                     UiSettings.Current.TaskbarText = Strings.SampleBarText;
                     UiSettings.Current.TaskbarItems = NewDesk.Core.TaskbarLayout.SetVisible(NewDesk.Core.TaskbarLayout.Default, NewDesk.Core.BarItem.CustomText, true);
@@ -110,6 +111,7 @@ internal static class Screenshots
                     parts.AllowClose = true;
                     parts.Close();
                     NotificationCenter.MarkRead();
+                    OnlineFeeds.UseSamplesForScreenshot(false);
                     (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems,
                      UiSettings.Current.TaskbarCompact, UiSettings.Current.TaskbarText) = saved;
                 }
@@ -151,6 +153,7 @@ internal static class Screenshots
                 }
 
                 NotificationCenter.ShowSamplesForScreenshot();
+                OnlineFeeds.UseSamplesForScreenshot(true);
                 foreach (var panel in new PanelWindow[] { new QuickSettingsPanel(status, network), new CalendarPanel(), new WidgetsPanel(status) })
                 {
                     panel.ShowForScreenshot();
@@ -159,6 +162,7 @@ internal static class Screenshots
                     panel.Close();
                 }
                 NotificationCenter.MarkRead();
+                OnlineFeeds.UseSamplesForScreenshot(false);
 
                 var settings = new SettingsWindow { ShowActivated = false, Left = 0, Top = 0, Height = 2000 };
                 settings.Show();

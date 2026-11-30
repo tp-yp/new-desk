@@ -33,6 +33,9 @@ internal sealed class WidgetsPanel : PanelWindow
     private readonly (TextBlock Value, Border Fill) _cpu, _memory, _disk, _battery;
     private readonly FrameworkElement _batteryRow;
     private readonly StackPanel _notifications = new();
+    private readonly TextBlock _weather = new() { FontSize = 14, Margin = new Thickness(0, 8, 0, 0) };
+    private readonly StackPanel _headlines = new();
+    private readonly Border _headlinesCard;
     private readonly TextBox _notes;
 
     public WidgetsPanel(SystemStatus status)
@@ -54,8 +57,17 @@ internal sealed class WidgetsPanel : PanelWindow
         todayPanel.Children.Add(_time);
         todayPanel.Children.Add(_date);
         todayPanel.Children.Add(_hebrewDate);
+        todayPanel.Children.Add(_weather);
         today.Child = todayPanel;
         page.Children.Add(today);
+
+        // ---- News headlines (when the user turned on weather and headlines) ----
+        var headlines = new StackPanel();
+        headlines.Children.Add(Heading(Strings.WidgetsHeadlines, "\uE789"));
+        headlines.Children.Add(_headlines);
+        _headlinesCard = Card();
+        _headlinesCard.Child = headlines;
+        page.Children.Add(_headlinesCard);
 
         // ---- The computer ----
         var machine = new StackPanel();
@@ -121,7 +133,13 @@ internal sealed class WidgetsPanel : PanelWindow
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _timer.Tick += (_, _) => UpdateAll();
         NotificationCenter.Changed += UpdateNotifications;
-        Closed += (_, _) => NotificationCenter.Changed -= UpdateNotifications;
+        OnlineFeeds.Changed += UpdateOnline;
+        Closed += (_, _) =>
+        {
+            NotificationCenter.Changed -= UpdateNotifications;
+            OnlineFeeds.Changed -= UpdateOnline;
+        };
+        UpdateOnline();
     }
 
     protected override void OnOpening()
@@ -170,6 +188,36 @@ internal sealed class WidgetsPanel : PanelWindow
         }
         _batteryRow.Visibility = _status.HasBattery ? Visibility.Visible : Visibility.Collapsed;
         if (_status.HasBattery) Show(_battery, _status.BatteryPercent, _status.BatteryText);
+    }
+
+    private void UpdateOnline()
+    {
+        var weather = OnlineFeeds.Weather;
+        _weather.Text = weather is null ? "" : $"{weather.Glyph}  {weather.Degrees} {weather.Sky} · {weather.Place}";
+        _weather.FontFamily = new FontFamily("Segoe UI Symbol, Segoe UI");
+        _weather.Visibility = weather is null ? Visibility.Collapsed : Visibility.Visible;
+        _headlines.Children.Clear();
+        foreach (var headline in OnlineFeeds.Headlines.Take(5))
+        {
+            var button = new Button
+            {
+                Content = new TextBlock { Text = headline.Title, TextWrapping = TextWrapping.Wrap, FontSize = 13 },
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(6, 4, 6, 4),
+                ToolTip = headline.Link,
+            };
+            button.SetResourceReference(StyleProperty, "FlatButton");
+            var link = headline.Link;
+            button.Click += (_, _) =>
+            {
+                if (link is null || !Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return;
+                HidePanel(fromDeactivate: false);
+                Popups.AllowAnyForeground();
+                Shell.Open(uri.AbsoluteUri);
+            };
+            _headlines.Children.Add(button);
+        }
+        _headlinesCard.Visibility = _headlines.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private static string Gigabytes(ulong bytes) => (bytes / 1024.0 / 1024 / 1024).ToString("0.#", CultureInfo.CurrentCulture) + " GB";

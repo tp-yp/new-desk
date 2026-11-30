@@ -64,6 +64,18 @@ internal sealed class UiSettings
     /// <summary>The user's own line of text on the bar (shown where the "own text" item is placed).</summary>
     public string? TaskbarText { get; set; }
 
+    /// <summary>The widgets button opens Windows' own widgets board (when Explorer runs), else NewDesk's.</summary>
+    public bool WidgetsWindowsBoard { get; set; } = true;
+
+    /// <summary>The widgets button shows the weather and news headlines, read from the internet.</summary>
+    public bool WidgetsOnline { get; set; } = true;
+
+    /// <summary>The place for the weather, as the user typed it (a city).</summary>
+    public string? WeatherPlace { get; set; } = "ירושלים";
+
+    /// <summary>The news feed (RSS) for the headlines.</summary>
+    public string? NewsFeed { get; set; } = "https://www.ynet.co.il/Integration/StoryRss2.xml";
+
     /// <summary>Program buttons close together on the bar, with less space around each.</summary>
     public bool TaskbarCompact { get; set; }
 

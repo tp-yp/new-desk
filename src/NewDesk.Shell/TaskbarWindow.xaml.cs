@@ -37,6 +37,7 @@ public partial class TaskbarWindow : AppBarWindow
     private readonly DispatcherTimer _languageTimer;
     private readonly DispatcherTimer _hoverTimer;
     private readonly DispatcherTimer _tickerTimer;
+    private readonly DispatcherTimer _headlineTimer;
     private readonly TaskGrouper? _grouper;
 
     // Snapshot taken when a mouse button goes down on the bar, before anything changes focus.
@@ -171,6 +172,16 @@ public partial class TaskbarWindow : AppBarWindow
         UpdateLanguage();
         _languageTimer.Start();
 
+        _headlineTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
+        _headlineTimer.Tick += (_, _) =>
+        {
+            if (OnlineFeeds.Headlines.Count < 2) return;
+            _headlineAt = (_headlineAt + 1) % OnlineFeeds.Headlines.Count;
+            ShowHeadline(animate: true);
+        };
+        OnlineFeeds.Changed += UpdateWidgetsInfo;
+        UpdateWidgetsInfo();
+
         _tickerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _tickerTimer.Tick += (_, _) => NextTicker();
         UpdateTicker();
@@ -301,6 +312,8 @@ public partial class TaskbarWindow : AppBarWindow
         NotificationCenter.Changed -= UpdateUnread;
         NotificationCenter.Changed -= UpdateTicker;
         _tickerTimer.Stop();
+        OnlineFeeds.Changed -= UpdateWidgetsInfo;
+        _headlineTimer.Stop();
         UiSettings.Changed -= OnSettingsChanged;
         _network.PropertyChanged -= OnStatusChanged;
         _status.PropertyChanged -= OnStatusChanged;
@@ -725,7 +738,61 @@ public partial class TaskbarWindow : AppBarWindow
 
     // ---- The widgets board ----
 
-    private void OnWidgetsClick(object sender, RoutedEventArgs e) => TogglePanel(PanelKind.Widgets, WidgetsButton);
+    /// <summary>
+    /// Windows' own widgets board while Explorer runs (Win+W; the user's choice in settings), else NewDesk's.
+    /// After a full replacement of Explorer, Windows' board can't open, so NewDesk's opens instead.
+    /// </summary>
+    private void OnWidgetsClick(object sender, RoutedEventArgs e)
+    {
+        if (_flyoutWasOpen) return;
+        if (UiSettings.Current.WidgetsWindowsBoard && ExplorerTaskbar.FindAll().Count > 0)
+        {
+            Input.OpenWindowsWidgets();
+            return;
+        }
+        TogglePanel(PanelKind.Widgets, WidgetsButton);
+    }
+
+    // ---- Weather and headlines on the widgets button ----
+
+    private int _headlineAt;
+
+    private void UpdateWidgetsInfo()
+    {
+        var weather = OnlineFeeds.Weather;
+        var news = OnlineFeeds.Headlines;
+        var any = weather is not null || news.Count > 0;
+        WidgetsInfo.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        WidgetsGlyph.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        if (!any)
+        {
+            _headlineTimer.Stop();
+            WidgetsButton.ToolTip = Strings.ItemWidgets;
+            return;
+        }
+        WeatherGlyph.Text = weather?.Glyph ?? "";
+        WeatherGlyph.Visibility = weather is null ? Visibility.Collapsed : Visibility.Visible;
+        WeatherLine.Text = weather is null ? "" : $"{weather.Degrees} {weather.Sky}";
+        WeatherLine.Visibility = weather is null ? Visibility.Collapsed : Visibility.Visible;
+        // A bar too low for two lines: the headline goes in the tooltip only.
+        HeadlineLine.Visibility = news.Count > 0 && (weather is null || Metrics.ButtonHeight >= 34) ? Visibility.Visible : Visibility.Collapsed;
+        _headlineAt = news.Count == 0 ? 0 : _headlineAt % news.Count;
+        ShowHeadline(animate: false);
+        if (news.Count > 1) _headlineTimer.Start();
+        else _headlineTimer.Stop();
+    }
+
+    private void ShowHeadline(bool animate)
+    {
+        var weather = OnlineFeeds.Weather;
+        var news = OnlineFeeds.Headlines;
+        HeadlineLine.Text = news.Count > 0 ? news[_headlineAt].Title : "";
+        var tip = weather is null ? "" : $"{weather.Place}: {weather.Degrees} {weather.Sky}";
+        if (news.Count > 0) tip += (tip.Length > 0 ? Environment.NewLine : "") + news[_headlineAt].Title;
+        WidgetsButton.ToolTip = tip;
+        if (!animate) return;
+        HeadlineLine.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 0.8, TimeSpan.FromMilliseconds(300)));
+    }
 
     // ---- The notifications in short: the newest ones that arrived since the clock panel was last opened ----
 

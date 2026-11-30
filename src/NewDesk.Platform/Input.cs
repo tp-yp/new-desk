@@ -14,6 +14,9 @@ public static class Input
     /// <summary>Win+N: opens Windows' notification centre with the calendar.</summary>
     public static void OpenNotificationCenter() => WinPlus(0x4E);
 
+    /// <summary>Win+W: Windows' own widgets board (while Explorer runs).</summary>
+    public static void OpenWindowsWidgets() => WinPlus(0x57);
+
     /// <summary>Presses Win together with one key.</summary>
     private static void WinPlus(byte key)
     {
