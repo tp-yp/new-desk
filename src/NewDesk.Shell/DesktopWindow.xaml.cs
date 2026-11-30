@@ -444,6 +444,8 @@ public partial class DesktopWindow : Window
         var page = Page;
         var path = page.Wallpaper ?? WindowsWallpaper.PicturePath();
         var fit = page.Wallpaper is null ? WallpaperCache.ParseFit(WindowsWallpaper.Fit()) : page.Fit;
+        // The Mac look's glass bars show this same picture, blurred.
+        Glass.UsePicture(path is not null && File.Exists(path) ? path : null, fit);
         if (path is null || !File.Exists(path))
         {
             Wall.Background = null;

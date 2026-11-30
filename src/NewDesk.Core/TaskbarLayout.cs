@@ -20,13 +20,24 @@ public enum BarItem
     Battery,
     Time,
     Date,
+    /// <summary>A button that opens quick settings by itself (the Mac look's "control centre").</summary>
+    ControlCenter,
+    /// <summary>A button with NewDesk's menu: its settings, Windows' settings, the task manager, exit.</summary>
+    Settings,
 }
 
-/// <summary>The two parts of the bar: with the program buttons (centre or side), and the far corner.</summary>
+/// <summary>
+/// The parts of the bar. Windows 11 and Android: with the program buttons (centre or side), and the far
+/// corner. Mac: the dock (<see cref="Main"/>) and the two ends of the bar at the top of the screen.
+/// </summary>
 public enum BarZone
 {
     Main,
     Corner,
+    /// <summary>Mac look: the top bar's left end (left to right, whatever the language).</summary>
+    TopLeft,
+    /// <summary>Mac look: the top bar's right end (left to right, whatever the language).</summary>
+    TopRight,
 }
 
 /// <summary>One item's place on the bar.</summary>
@@ -73,7 +84,32 @@ public static class TaskbarLayout
         new(BarItem.Battery, BarZone.Corner, true),
         new(BarItem.Time, BarZone.Corner, true),
         new(BarItem.Date, BarZone.Corner, true),
+        new(BarItem.ControlCenter, BarZone.Corner, false),
+        new(BarItem.Settings, BarZone.Corner, false),
     ];
+
+    /// <summary>
+    /// The Mac look: Start and the programs in the dock; at the top, the date and time at the right end
+    /// and everything else at the left end, NewDesk's menu first (like the menu at the corner of a Mac).
+    /// </summary>
+    public static IReadOnlyList<BarSlot> MacDefault { get; } =
+    [
+        new(BarItem.Start, BarZone.Main, true),
+        new(BarItem.Apps, BarZone.Main, true),
+        new(BarItem.Settings, BarZone.TopLeft, true),
+        new(BarItem.ControlCenter, BarZone.TopLeft, true),
+        new(BarItem.Network, BarZone.TopLeft, true),
+        new(BarItem.Volume, BarZone.TopLeft, true),
+        new(BarItem.Battery, BarZone.TopLeft, true),
+        new(BarItem.Language, BarZone.TopLeft, true),
+        new(BarItem.TrayIcons, BarZone.TopLeft, true),
+        new(BarItem.TrayArrow, BarZone.TopLeft, true),
+        new(BarItem.Date, BarZone.TopRight, true),
+        new(BarItem.Time, BarZone.TopRight, true),
+    ];
+
+    /// <summary>The parts each look has, in the order settings lists them.</summary>
+    public static IReadOnlyList<BarZone> Zones(bool mac) => mac ? [BarZone.Main, BarZone.TopLeft, BarZone.TopRight] : [BarZone.Main, BarZone.Corner];
 
     public static bool IsQuickSettings(BarItem item) => item is BarItem.Network or BarItem.Volume or BarItem.Battery;
 
@@ -83,18 +119,25 @@ public static class TaskbarLayout
     /// A saved layout made whole: unknown or repeated items dropped, missing ones added where Windows has
     /// them, and the program buttons always shown in the main part.
     /// </summary>
-    public static List<BarSlot> Normalize(IEnumerable<BarSlot>? saved)
+    public static List<BarSlot> Normalize(IEnumerable<BarSlot>? saved) => Normalize(saved, mac: false);
+
+    /// <summary>The same for one look's layout (the Mac look keeps its own, with its own parts).</summary>
+    public static List<BarSlot> Normalize(IEnumerable<BarSlot>? saved, bool mac)
     {
+        var defaults = mac ? MacDefault : Default;
+        var zones = Zones(mac);
         var result = new List<BarSlot>();
         foreach (var slot in saved ?? [])
         {
             if (!Enum.IsDefined(slot.Item) || !Enum.IsDefined(slot.Zone) || result.Any(s => s.Item == slot.Item)) continue;
-            result.Add(slot.Item == BarItem.Apps ? slot with { Zone = BarZone.Main, Visible = true } : slot);
+            // A part this look doesn't have: the item goes where this look keeps it by default.
+            var fixedSlot = zones.Contains(slot.Zone) ? slot : slot with { Zone = defaults.First(d => d.Item == slot.Item).Zone };
+            result.Add(fixedSlot.Item == BarItem.Apps ? fixedSlot with { Zone = BarZone.Main, Visible = true } : fixedSlot);
         }
-        foreach (var missing in Default.Where(d => result.All(s => s.Item != d.Item)))
+        foreach (var missing in defaults.Where(d => result.All(s => s.Item != d.Item)))
         {
-            // After the item that comes before it in Windows' order, if that one is in the same part.
-            var before = Default.TakeWhile(d => d.Item != missing.Item).Reverse()
+            // After the item that comes before it in the default order, if that one is in the same part.
+            var before = defaults.TakeWhile(d => d.Item != missing.Item).Reverse()
                 .Select(d => result.FindIndex(s => s.Item == d.Item && s.Zone == missing.Zone))
                 .FirstOrDefault(i => i >= 0, -1);
             var lastOfZone = result.FindLastIndex(s => s.Zone == missing.Zone);
@@ -125,10 +168,18 @@ public static class TaskbarLayout
     /// <summary>Moves an item to the other part of the bar (it lands at that part's end).</summary>
     public static List<BarSlot> SwitchZone(IReadOnlyList<BarSlot> layout, BarItem item)
     {
+        var at = layout.ToList().FindIndex(s => s.Item == item);
+        if (at < 0) return layout.ToList();
+        return MoveToZone(layout, item, layout[at].Zone == BarZone.Main ? BarZone.Corner : BarZone.Main);
+    }
+
+    /// <summary>Moves an item to the given part of the bar (it lands at that part's end).</summary>
+    public static List<BarSlot> MoveToZone(IReadOnlyList<BarSlot> layout, BarItem item, BarZone zone)
+    {
         var list = layout.ToList();
         var at = list.FindIndex(s => s.Item == item);
-        if (at < 0 || item == BarItem.Apps) return list;
-        var slot = list[at] with { Zone = list[at].Zone == BarZone.Main ? BarZone.Corner : BarZone.Main };
+        if (at < 0 || item == BarItem.Apps || list[at].Zone == zone) return list;
+        var slot = list[at] with { Zone = zone };
         list.RemoveAt(at);
         var end = list.FindLastIndex(s => s.Zone == slot.Zone);
         list.Insert(end + 1, slot);
@@ -169,6 +220,20 @@ public static class TaskbarLayout
     public static IReadOnlyList<int> Heights { get; } = [32, 40, 48, 56, 64];
 
     public static int ClampHeight(int height) => Math.Clamp(height, Heights[0], Heights[^1]);
+
+    /// <summary>Mac look: the dock's heights (the space at the bottom of the screen it takes; 72 is usual).</summary>
+    public static IReadOnlyList<int> DockHeights { get; } = [56, 64, 72, 80, 88];
+
+    public const int DefaultDockHeight = 72;
+
+    public static int ClampDockHeight(int height) => Math.Clamp(height, DockHeights[0], DockHeights[^1]);
+
+    /// <summary>Mac look: the top bar's heights (30 is usual).</summary>
+    public static IReadOnlyList<int> TopBarHeights { get; } = [26, 30, 34, 40];
+
+    public const int DefaultTopBarHeight = 30;
+
+    public static int ClampTopBarHeight(int height) => Math.Clamp(height, TopBarHeights[0], TopBarHeights[^1]);
 }
 
 /// <summary>The date line on the taskbar.</summary>

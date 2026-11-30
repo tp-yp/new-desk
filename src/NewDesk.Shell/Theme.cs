@@ -11,7 +11,7 @@ public enum ShellStyle
     Windows11,
     /// <summary>Like Android (Material You): app drawer, rounded tiles, desktop-mode taskbar.</summary>
     Material,
-    /// <summary>Reserved for a later stage (a macOS-like look). Falls back to Windows 11 for now.</summary>
+    /// <summary>Like a Mac with the "glass" look: a dock at the bottom, a bar at the top of the screen.</summary>
     Mac,
 }
 
@@ -33,6 +33,19 @@ public sealed class ShellTheme
     public ShellStyle Style { get; }
     public bool IsLight { get; }
     public bool IsMaterial => Style == ShellStyle.Material;
+    public bool IsMac => Style == ShellStyle.Mac;
+
+    /// <summary>Start opens as a grid of every program (Android's drawer; the Mac's apps screen).</summary>
+    public bool UsesDrawer => IsMaterial || IsMac;
+
+    /// <summary>The Mac look's glass: frosted, see-through surfaces with a light rim.</summary>
+    public bool Glass => IsMac && Transparent;
+
+    /// <summary>Mac: the light edge around glass surfaces (the dock, the top bar's pills).</summary>
+    public Brush GlassRim { get; } = Brushes.Transparent;
+
+    /// <summary>Mac: the tint laid over the blurred picture behind the dock and the top bar.</summary>
+    public Brush GlassTint { get; } = Brushes.Transparent;
 
     /// <summary>Material draws its own large rounded corners, so its pop-ups are transparent windows.</summary>
     public bool RoundedByWpf => IsMaterial;
@@ -99,7 +112,7 @@ public sealed class ShellTheme
 
     public ShellTheme(ShellStyle style, bool light, Color? accent, bool transparency)
     {
-        Style = style == ShellStyle.Mac ? ShellStyle.Windows11 : style; // Mac look: not built yet
+        Style = style;
         IsLight = light;
         Transparent = transparency;
         var a = accent ?? WindowsAccent(light, Style);
@@ -153,6 +166,57 @@ public sealed class ShellTheme
             return;
         }
 
+        if (IsMac)
+        {
+            // A Mac with the glass look: neutral greys, the accent only where something is chosen,
+            // large soft corners, and frosted see-through surfaces with a thin light rim.
+            UseBackdrop = transparency && Environment.OSVersion.Version.Build >= 22621;
+            AccentColor = a;
+            Accent = Frozen(a);
+            OnAccent = Frozen(Colors.White);
+            AccentSoft = Frozen(Color.FromArgb(light ? (byte)0x2E : (byte)0x44, a.R, a.G, a.B));
+            OnAccentSoft = Frozen(light ? Rgb(0x1D, 0x1D, 0x1F) : Rgb(0xF5, 0xF5, 0xF7));
+            Text = Frozen(light ? Rgb(0x1D, 0x1D, 0x1F) : Rgb(0xF5, 0xF5, 0xF7));
+            SubtleText = Frozen(light ? Rgb(0x6E, 0x6E, 0x73) : Rgb(0xA1, 0xA1, 0xA6));
+            Hover = Frozen(light ? Color.FromArgb(0x1A, 0, 0, 0) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+            Active = Brushes.Transparent; // the Mac marks running programs with a dot only
+            MenuBorder = Frozen(light ? Color.FromArgb(0x22, 0, 0, 0) : Color.FromArgb(0x2C, 0xFF, 0xFF, 0xFF));
+            GlassRim = Frozen(light ? Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x3A, 0xFF, 0xFF, 0xFF));
+            GlassTint = Frozen(light ? Color.FromArgb(0x66, 0xFA, 0xFA, 0xFC) : Color.FromArgb(0x70, 0x1C, 0x1C, 0x1E));
+            SolidMenu = Frozen(light ? Rgb(0xF5, 0xF5, 0xF7) : Rgb(0x2A, 0x2A, 0x2D));
+            MenuBackground = Frozen(UseBackdrop
+                ? (light ? Color.FromArgb(0xB4, 0xF5, 0xF5, 0xF7) : Color.FromArgb(0xB4, 0x26, 0x26, 0x29))
+                : (light ? Rgb(0xF5, 0xF5, 0xF7) : Rgb(0x2A, 0x2A, 0x2D)));
+            MenuFooter = Frozen(UseBackdrop
+                ? (light ? Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x30, 0x10, 0x10, 0x10))
+                : (light ? Rgb(0xEC, 0xEC, 0xEF) : Rgb(0x24, 0x24, 0x27)));
+            Card = Frozen(UseBackdrop
+                ? (light ? Color.FromArgb(0xA8, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF))
+                : (light ? Rgb(0xFF, 0xFF, 0xFF) : Rgb(0x36, 0x36, 0x3A)));
+            TileOff = Frozen(UseBackdrop
+                ? (light ? Color.FromArgb(0xC8, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF))
+                : (light ? Rgb(0xFF, 0xFF, 0xFF) : Rgb(0x3A, 0x3A, 0x3E)));
+            // Solid (no glass): the top bar and the dock in the window colour.
+            BarBackground = Frozen(light ? Rgb(0xEC, 0xEC, 0xEF) : Rgb(0x26, 0x26, 0x29));
+            Dock = Frozen(light ? Rgb(0xE4, 0xE4, 0xE8) : Rgb(0x2E, 0x2E, 0x32));
+            Chip = Frozen(light ? Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+
+            PanelRadius = new CornerRadius(16);
+            ControlRadius = new CornerRadius(8);
+            BarButtonRadius = new CornerRadius(8);
+            TileRadius = new CornerRadius(14);
+            SearchRadius = new CornerRadius(10);
+            CardRadius = new CornerRadius(14);
+            IndicatorWidth = 4;
+            IndicatorActiveWidth = 4;
+            IndicatorHeight = 4;
+            TaskButtonWidth = 56;
+            TaskIconSize = 48;
+            PillHeight = 24;
+            PillPadding = new Thickness(8, 0, 8, 0);
+            return;
+        }
+
         // Windows 11.
         UseBackdrop = transparency && Environment.OSVersion.Version.Build >= 22621;
         AccentColor = a;
@@ -201,7 +265,7 @@ public sealed class ShellTheme
     {
         try
         {
-            if (style == ShellStyle.Material) return SystemColors.AccentColor;
+            if (style is ShellStyle.Material or ShellStyle.Mac) return SystemColors.AccentColor;
             return light ? SystemColors.AccentColorDark1 : SystemColors.AccentColorLight2;
         }
         catch

@@ -257,8 +257,8 @@ public partial class CalendarPanel : PanelWindow
     private void UpdateTime()
     {
         var now = DateTime.Now;
-        // Android shows hours and minutes only; the Windows 11 look keeps the seconds.
-        BigTime.Text = now.ToString(Look.IsMaterial ? "t" : "T", CultureInfo.CurrentCulture);
+        // Android and the Mac show hours and minutes only; the Windows 11 look keeps the seconds.
+        BigTime.Text = now.ToString(Look.IsMaterial || Look.IsMac ? "t" : "T", CultureInfo.CurrentCulture);
         LongDate.Text = now.ToString("D", CultureInfo.CurrentCulture);
         var hebrew = HebrewDate.Format(now);
         HebrewDateText.Text = hebrew ?? "";

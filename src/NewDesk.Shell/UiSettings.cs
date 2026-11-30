@@ -25,7 +25,7 @@ internal sealed class UiSettings
     /// <summary>The bar shows the battery percentage instead of the battery icon.</summary>
     public bool BatteryPercent { get; set; }
 
-    /// <summary>The overall look: Windows 11 or Material (Android). Mac is reserved for later.</summary>
+    /// <summary>The overall look: Windows 11, Material (Android) or Mac.</summary>
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<ShellStyle>))]
     public ShellStyle Style { get; set; } = ShellStyle.Windows11;
 
@@ -41,6 +41,15 @@ internal sealed class UiSettings
 
     /// <summary>The taskbar's items: order, which part of the bar, shown or hidden. Null: Windows' layout.</summary>
     public List<NewDesk.Core.BarSlot>? TaskbarItems { get; set; }
+
+    /// <summary>The Mac look's own items (dock, top bar's two ends). Null: the Mac layout.</summary>
+    public List<NewDesk.Core.BarSlot>? MacTaskbarItems { get; set; }
+
+    /// <summary>Mac look: the space the dock takes at the bottom of the screen.</summary>
+    public int DockHeight { get; set; } = NewDesk.Core.TaskbarLayout.DefaultDockHeight;
+
+    /// <summary>Mac look: the height of the bar at the top of the screen.</summary>
+    public int TopBarHeight { get; set; } = NewDesk.Core.TaskbarLayout.DefaultTopBarHeight;
 
     /// <summary>Program buttons in the middle of the bar or at its start (right, in Hebrew).</summary>
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<NewDesk.Core.AppsAlignment>))]
@@ -90,7 +99,16 @@ internal sealed class UiSettings
 
     /// <summary>The taskbar's items made whole (see <see cref="NewDesk.Core.TaskbarLayout.Normalize"/>).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public List<NewDesk.Core.BarSlot> Layout => NewDesk.Core.TaskbarLayout.Normalize(TaskbarItems);
+    public List<NewDesk.Core.BarSlot> Layout => Style == ShellStyle.Mac
+        ? NewDesk.Core.TaskbarLayout.Normalize(MacTaskbarItems, mac: true)
+        : NewDesk.Core.TaskbarLayout.Normalize(TaskbarItems);
+
+    /// <summary>Keeps a layout for the look in use (null: that look's own default).</summary>
+    public void SetLayout(List<NewDesk.Core.BarSlot>? layout)
+    {
+        if (Style == ShellStyle.Mac) MacTaskbarItems = layout;
+        else TaskbarItems = layout;
+    }
 
     /// <summary>Raised after a choice was saved, so every bar can update.</summary>
     public static event Action? Changed;

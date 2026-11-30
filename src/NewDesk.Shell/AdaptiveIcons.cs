@@ -21,22 +21,31 @@ internal static class AdaptiveIcons
     private const int Size = 128;
 
     private static readonly ConditionalWeakTable<ImageSource, ImageSource> Cache = [];
+    private static readonly ConditionalWeakTable<ImageSource, ImageSource> SquareLight = [];
+    private static readonly ConditionalWeakTable<ImageSource, ImageSource> SquareDark = [];
 
     /// <summary>The round picture for this icon (made once per icon).</summary>
-    public static ImageSource Make(ImageSource icon)
+    public static ImageSource Make(ImageSource icon) => Make(icon, square: false);
+
+    /// <summary>
+    /// The round picture (Android), or with <paramref name="square"/> the Mac look's: the icon on a
+    /// rounded square with soft corners, lit a little from the top like glass.
+    /// </summary>
+    public static ImageSource Make(ImageSource icon, bool square)
     {
-        if (Cache.TryGetValue(icon, out var made)) return made;
+        var cache = !square ? Cache : Theme.Current.IsLight ? SquareLight : SquareDark;
+        if (cache.TryGetValue(icon, out var made)) return made;
         ImageSource result;
         try
         {
-            result = Build(icon);
+            result = Build(icon, square);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException or System.Runtime.InteropServices.COMException)
         {
             Log.Write($"Adaptive icon failed: {ex.Message}");
             result = icon;
         }
-        Cache.AddOrUpdate(icon, result);
+        cache.AddOrUpdate(icon, result);
         return result;
     }
 
@@ -48,10 +57,12 @@ internal static class AdaptiveIcons
         return bitmap;
     }
 
-    private static ImageSource Build(ImageSource icon)
+    private static ImageSource Build(ImageSource icon, bool square)
     {
         var bitmap = Pixels(icon, out var width, out var height, out var pixels);
         var look = Analyse(pixels, width, height);
+        // The Mac look: plain icons sit on white (light grey in the dark), like the Mac's own.
+        if (square && !look.Plate) look = look with { Fill = Theme.Current.IsLight ? Color.FromRgb(0xFB, 0xFB, 0xFD) : Color.FromRgb(0x3A, 0x3A, 0x3E) };
 
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
@@ -59,8 +70,12 @@ internal static class AdaptiveIcons
             var centre = new Point(Size / 2.0, Size / 2.0);
             var fill = new SolidColorBrush(look.Fill);
             fill.Freeze();
-            dc.DrawEllipse(fill, null, centre, Size / 2.0, Size / 2.0);
-            dc.PushClip(new EllipseGeometry(centre, Size / 2.0 - 0.5, Size / 2.0 - 0.5));
+            Geometry shape = square
+                ? new RectangleGeometry(new Rect(Size * 0.04, Size * 0.04, Size * 0.92, Size * 0.92), Size * 0.21, Size * 0.21)
+                : new EllipseGeometry(centre, Size / 2.0 - 0.5, Size / 2.0 - 0.5);
+            if (square) dc.DrawGeometry(fill, null, shape);
+            else dc.DrawEllipse(fill, null, centre, Size / 2.0, Size / 2.0);
+            dc.PushClip(shape);
             // The icon's visible part (its transparent margin left out), scaled to fit the safe middle.
             var content = look.Bounds;
             var scale = Size * look.Share / Math.Max(content.Width, content.Height);
@@ -71,6 +86,19 @@ internal static class AdaptiveIcons
             RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
             dc.DrawImage(bitmap, new Rect(x, y, w, h));
             dc.Pop();
+            if (square)
+            {
+                // Glass: a soft light from the top and a thin bright rim.
+                var shine = new LinearGradientBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), new Point(0.5, 0), new Point(0.5, 0.55));
+                shine.Freeze();
+                dc.DrawGeometry(shine, null, shape);
+                var rim = new Pen(new SolidColorBrush(Color.FromArgb(0x50, 0xFF, 0xFF, 0xFF)), Size * 0.012);
+                rim.Freeze();
+                var edge = new Pen(new SolidColorBrush(Color.FromArgb(0x26, 0, 0, 0)), Size * 0.008);
+                edge.Freeze();
+                dc.DrawGeometry(null, edge, shape);
+                dc.DrawGeometry(null, rim, new RectangleGeometry(new Rect(Size * 0.05, Size * 0.05, Size * 0.90, Size * 0.90), Size * 0.20, Size * 0.20));
+            }
         }
         var target = new RenderTargetBitmap(Size, Size, 96, 96, PixelFormats.Pbgra32);
         target.Render(visual);
@@ -101,7 +129,7 @@ internal static class AdaptiveIcons
         return bitmap;
     }
 
-    private readonly record struct Look(Color Fill, Rect Bounds, double Share);
+    private readonly record struct Look(Color Fill, Rect Bounds, double Share, bool Plate = false);
 
     /// <summary>Finds the icon's visible part, whether it stands on a plate, and the colour around it.</summary>
     private static Look Analyse(byte[] p, int width, int height)
@@ -141,7 +169,7 @@ internal static class AdaptiveIcons
             var spread = edge.Average(c => Math.Abs(c.R - mean.R) + Math.Abs(c.G - mean.G) + Math.Abs(c.B - mean.B));
             var squareish = Math.Abs(bounds.Width - bounds.Height) <= Math.Max(bounds.Width, bounds.Height) * 0.12;
             if (spread < 36 && squareish)
-                return new Look(mean, bounds, 0.80);
+                return new Look(mean, bounds, 0.80, Plate: true);
         }
 
         // No plate: a pale tint of the icon's main colour, weighted towards its most colourful pixels.
@@ -214,7 +242,7 @@ internal static class AdaptiveIcons
 public sealed class AdaptiveIconConverter : IValueConverter
 {
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is ImageSource icon && Theme.Current.IsMaterial ? AdaptiveIcons.Make(icon) : value;
+        value is ImageSource icon && Theme.Current.UsesDrawer ? AdaptiveIcons.Make(icon, square: Theme.Current.IsMac) : value;
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }

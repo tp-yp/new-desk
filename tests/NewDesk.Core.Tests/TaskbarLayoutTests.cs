@@ -39,6 +39,64 @@ public class TaskbarLayoutTests
     }
 
     [Fact]
+    public void Mac_layout_has_dock_and_two_top_ends()
+    {
+        var layout = TaskbarLayout.Normalize(null, mac: true);
+        Assert.Equal(TaskbarLayout.MacDefault, layout);
+        Assert.Equal([BarItem.Start, BarItem.Apps], TaskbarLayout.InZone(layout, BarZone.Main).Select(s => s.Item));
+        Assert.Equal([BarItem.Date, BarItem.Time], TaskbarLayout.InZone(layout, BarZone.TopRight).Select(s => s.Item));
+        Assert.Equal(BarItem.Settings, TaskbarLayout.InZone(layout, BarZone.TopLeft)[0].Item);
+        Assert.Empty(TaskbarLayout.InZone(layout, BarZone.Corner));
+        Assert.Equal(Enum.GetValues<BarItem>().Length, layout.Count);
+    }
+
+    [Fact]
+    public void Each_look_moves_items_out_of_parts_it_does_not_have()
+    {
+        var mac = TaskbarLayout.Normalize([new(BarItem.Time, BarZone.Corner, true)], mac: true);
+        Assert.Equal(BarZone.TopRight, mac.Single(s => s.Item == BarItem.Time).Zone);
+        var windows = TaskbarLayout.Normalize([new(BarItem.Volume, BarZone.TopLeft, false)]);
+        Assert.Equal(new BarSlot(BarItem.Volume, BarZone.Corner, false), windows.Single(s => s.Item == BarItem.Volume));
+    }
+
+    [Fact]
+    public void New_buttons_are_hidden_in_the_windows_look()
+    {
+        var layout = TaskbarLayout.Normalize(TaskbarLayout.Default.Take(10));
+        Assert.False(layout.Single(s => s.Item == BarItem.ControlCenter).Visible);
+        Assert.False(layout.Single(s => s.Item == BarItem.Settings).Visible);
+        Assert.Equal(5, TaskbarLayout.Segments(layout, BarZone.Corner).Count);
+    }
+
+    [Fact]
+    public void Move_to_zone_puts_item_at_that_part_end()
+    {
+        var moved = TaskbarLayout.MoveToZone(TaskbarLayout.MacDefault, BarItem.Time, BarZone.TopLeft);
+        Assert.Equal(BarItem.Time, TaskbarLayout.InZone(moved, BarZone.TopLeft).Last().Item);
+        Assert.Equal([BarItem.Date], TaskbarLayout.InZone(moved, BarZone.TopRight).Select(s => s.Item));
+        moved = TaskbarLayout.MoveToZone(moved, BarItem.Language, BarZone.Main);
+        Assert.Equal(BarItem.Language, TaskbarLayout.InZone(moved, BarZone.Main).Last().Item);
+        Assert.Equal(TaskbarLayout.MacDefault, TaskbarLayout.MoveToZone(TaskbarLayout.MacDefault, BarItem.Apps, BarZone.TopLeft));
+    }
+
+    [Fact]
+    public void Mac_top_left_groups_network_volume_battery()
+    {
+        var segments = TaskbarLayout.Segments(TaskbarLayout.MacDefault, BarZone.TopLeft);
+        Assert.Equal([BarItem.Settings], segments[0].Items);
+        Assert.Equal([BarItem.ControlCenter], segments[1].Items);
+        Assert.True(segments[2].IsQuickSettings);
+        Assert.Equal([BarItem.Network, BarItem.Volume, BarItem.Battery], segments[2].Items);
+        Assert.True(TaskbarLayout.Segments(TaskbarLayout.MacDefault, BarZone.TopRight).Single().IsClock);
+    }
+
+    [Theory]
+    [InlineData(10, 56)]
+    [InlineData(72, 72)]
+    [InlineData(500, 88)]
+    public void Dock_height_is_kept_in_range(int asked, int expected) => Assert.Equal(expected, TaskbarLayout.ClampDockHeight(asked));
+
+    [Fact]
     public void Move_stays_inside_its_part()
     {
         var layout = TaskbarLayout.Default;

@@ -60,7 +60,7 @@ public partial class StartMenuWindow : Window
 {
     private const double Gap = 12;
     /// <summary>Material: as wide as the drawer's columns (the user chooses how many, and the icon size).</summary>
-    private double MenuWidth => Look.IsMaterial ? Math.Max(440, Drawer.Columns * Drawer.TileWidth + 2 * 20 + 2 + 20) : 660;
+    private double MenuWidth => Look.UsesDrawer ? Math.Max(440, Drawer.Columns * Drawer.TileWidth + 2 * 20 + 2 + 20) : 660;
 
     public static readonly DependencyProperty DrawerProperty =
         DependencyProperty.Register(nameof(Drawer), typeof(DrawerMetrics), typeof(StartMenuWindow), new PropertyMetadata(DrawerMetrics.FromSettings()));
@@ -71,7 +71,7 @@ public partial class StartMenuWindow : Window
         get => (DrawerMetrics)GetValue(DrawerProperty);
         set => SetValue(DrawerProperty, value);
     }
-    private double MenuHeight => Look.IsMaterial ? 740 : 730;
+    private double MenuHeight => Look.UsesDrawer ? 740 : 730;
 
     private readonly AppCatalog _catalog;
     private readonly DispatcherTimer _searchDelay;
@@ -187,22 +187,22 @@ public partial class StartMenuWindow : Window
     /// </summary>
     private void ApplyStyle(ShellTheme theme)
     {
-        if (!theme.RoundedByWpf)
-        {
-            Root.CornerRadius = theme.PanelRadius;
-            return;
-        }
         Root.CornerRadius = theme.PanelRadius;
-        Root.Background = theme.MenuBackground;
-        WindowLook.ClipToRadius(RootGrid, theme.PanelRadius.TopLeft - 1);
-        SearchRow.Margin = new Thickness(24, 24, 24, 8);
-        SearchPill.Height = 52;
+        if (!theme.UsesDrawer) return;
+        if (theme.RoundedByWpf)
+        {
+            Root.Background = theme.MenuBackground;
+            WindowLook.ClipToRadius(RootGrid, theme.PanelRadius.TopLeft - 1);
+        }
+        // Android: a tall search pill. Mac: a search field like the Mac's search, a rounded box.
+        SearchRow.Margin = theme.IsMac ? new Thickness(20, 20, 20, 8) : new Thickness(24, 24, 24, 8);
+        SearchPill.Height = theme.IsMac ? 44 : 52;
         SearchPill.BorderThickness = new Thickness(0);
         SearchGlyph.FontSize = 16;
-        SearchGlyph.Margin = new Thickness(20, 0, 0, 0);
+        SearchGlyph.Margin = new Thickness(theme.IsMac ? 14 : 20, 0, 0, 0);
         SearchGlyph.Foreground = TextBrush;
-        SearchHint.Margin = new Thickness(50, 0, 0, 0);
-        SearchBox.Margin = new Thickness(48, 0, 20, 0);
+        SearchHint.Margin = new Thickness(theme.IsMac ? 42 : 50, 0, 0, 0);
+        SearchBox.Margin = new Thickness(theme.IsMac ? 40 : 48, 0, 20, 0);
         SearchBox.FontSize = 15;
         SearchHint.FontSize = 15;
         DrawerActions.Visibility = Visibility.Visible;
@@ -211,11 +211,11 @@ public partial class StartMenuWindow : Window
     }
 
     /// <summary>The page the menu opens on: pinned apps (Windows 11) or the app drawer (Material).</summary>
-    private FrameworkElement Home => Look.IsMaterial ? DrawerPage : PinnedPage;
+    private FrameworkElement Home => Look.UsesDrawer ? DrawerPage : PinnedPage;
 
     private void UpdateSuggested()
     {
-        if (!Look.IsMaterial) return;
+        if (!Look.UsesDrawer) return;
         var apps = _catalog.Pinned.OfType<AppItem>().Take(Drawer.Columns).ToList();
         SuggestedList.ItemsSource = apps;
         SuggestedList.Visibility = DrawerDivider.Visibility = apps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -322,14 +322,25 @@ public partial class StartMenuWindow : Window
 
         var scale = HwndSource.FromHwnd(barHandle)?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
         var gap = (int)(Gap * scale);
-        var bottom = Math.Min(bar.Top, work.Bottom) - gap;
         var width = (int)Math.Min(MenuWidth * scale, work.Width - 2 * gap);
-        var height = (int)Math.Min(MenuHeight * scale, bottom - work.Top - gap);
         var x = (bar.Left + bar.Right) / 2 - width / 2;
         x = Math.Clamp(x, work.Left + gap, Math.Max(work.Left + gap, work.Right - gap - width));
+        int top, height;
+        if ((bar.Top + bar.Bottom) / 2 < (work.Top + work.Bottom) / 2)
+        {
+            // Opened from the Mac look's bar at the top of the screen: below it.
+            top = Math.Max(bar.Bottom, work.Top) + gap;
+            height = (int)Math.Min(MenuHeight * scale, work.Bottom - top - gap);
+        }
+        else
+        {
+            var bottom = Math.Min(bar.Top, work.Bottom) - gap;
+            height = (int)Math.Min(MenuHeight * scale, bottom - work.Top - gap);
+            top = bottom - height;
+        }
         // Twice: the first move may cross to a monitor with other scaling, and WPF then resizes itself.
-        Popups.Place(_handle, x, bottom - height, width, height);
-        Popups.Place(_handle, x, bottom - height, width, height);
+        Popups.Place(_handle, x, top, width, height);
+        Popups.Place(_handle, x, top, width, height);
     }
 
     // ---- Pages ----
@@ -601,11 +612,11 @@ public partial class StartMenuWindow : Window
     private void OpenPinFolder(PinFolderItem folder, bool rename = false)
     {
         _openFolder = folder;
-        _folderInDrawer = Look.IsMaterial;
+        _folderInDrawer = Look.UsesDrawer;
         FolderName.Text = folder.Name;
-        FolderApps.ItemTemplate = (DataTemplate)Resources[Look.IsMaterial ? "DrawerAppTile" : "FolderAppTile"];
+        FolderApps.ItemTemplate = (DataTemplate)Resources[Look.UsesDrawer ? "DrawerAppTile" : "FolderAppTile"];
         FolderApps.ItemsSource = folder.Apps;
-        if (Look.IsMaterial)
+        if (Look.UsesDrawer)
         {
             // Android: a round-cornered sheet as wide as up to four of its programs.
             var columns = Math.Clamp(folder.Apps.Count, 2, 4);
@@ -911,7 +922,7 @@ public partial class StartMenuWindow : Window
             else menu.Items.Add(MenuItem(Strings.StartPin, () => _catalog.Pin(app)));
 
             // Folders: the drawer's in the Material look, the pinned area's in the Windows 11 look.
-            if (Look.IsMaterial)
+            if (Look.UsesDrawer)
             {
                 if (_catalog.DrawerFolderOf(app) is not null)
                     menu.Items.Add(MenuItem(Strings.StartTakeOutOfFolder, () => { _catalog.DrawerTakeOut(app); FolderPopup.IsOpen = false; }));
@@ -969,7 +980,7 @@ public partial class StartMenuWindow : Window
         {
             menu.Items.Add(MenuItem(Strings.StartOpenFolder, () => OpenPinFolder(pinFolder)));
             menu.Items.Add(MenuItem(Strings.StartRenameFolder, () => OpenPinFolder(pinFolder, rename: true)));
-            if (Look.IsMaterial)
+            if (Look.UsesDrawer)
             {
                 menu.Items.Add(new Separator());
                 menu.Items.Add(MenuItem(Strings.StartUngroup, () => _catalog.DrawerUngroup(pinFolder)));
