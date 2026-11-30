@@ -9,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write   # to publish the package as a GitHub release (faster to download than an artifact)
     steps:
       - uses: actions/checkout@v4
 
@@ -45,3 +47,25 @@ jobs:
         with:
           name: NewDesk-win-x64
           path: out/NewDesk
+
+      # The same package as a release: a pre-release "pr-<number>" for each pull request (replaced on
+      # every push), and "latest" for main. Releases download from GitHub's fast file servers.
+      - name: Publish as a release
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          Compress-Archive -Path out/NewDesk/* -DestinationPath NewDesk-win-x64.zip -Force
+          if ('${{ github.event_name }}' -eq 'pull_request') {
+            $tag = 'pr-${{ github.event.pull_request.number }}'
+            $title = 'NewDesk - PR ${{ github.event.pull_request.number }} (test build)'
+            $extra = '--prerelease'
+          } else {
+            $tag = 'latest'
+            $title = 'NewDesk - latest'
+            $extra = '--latest'
+          }
+          gh release delete $tag --yes --cleanup-tag 2>$null
+          $global:LASTEXITCODE = 0
+          gh release create $tag NewDesk-win-x64.zip --target ${{ github.sha }} --title $title --notes "Built from ${{ github.sha }}. Unzip and run NewDesk.Shell.exe." $extra
