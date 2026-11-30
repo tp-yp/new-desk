@@ -68,4 +68,4 @@ jobs:
           }
           gh release delete $tag --yes --cleanup-tag 2>$null
           $global:LASTEXITCODE = 0
-          gh release create $tag NewDesk-win-x64.zip --target ${{ github.sha }} --title $title --notes "Built from ${{ github.sha }}. Unzip and run NewDesk.Shell.exe." $extra
+          gh release create $tag NewDesk-win-x64.zip --target ${{ github.event.pull_request.head.sha || github.sha }} --title $title --notes "Built from ${{ github.event.pull_request.head.sha || github.sha }}. Unzip and run NewDesk.Shell.exe." $extra
