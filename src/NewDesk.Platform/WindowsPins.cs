@@ -130,6 +130,18 @@ public static class WindowsPins
     public static void Launch(PinnedApp pin)
     {
         if (FilesApp.TryOpenFolder(pin.LaunchPath)) return;
+        // Store apps through Windows' activation service (works without Explorer); Explorer if that fails.
+        const string appsFolder = @"shell:AppsFolder\";
+        if (pin.LaunchPath.StartsWith(appsFolder, StringComparison.OrdinalIgnoreCase) && pin.LaunchPath.Contains('!'))
+        {
+            AppActivation.Start(pin.LaunchPath[appsFolder.Length..], failed: () => LaunchThroughExplorer(pin));
+            return;
+        }
+        LaunchThroughExplorer(pin);
+    }
+
+    private static void LaunchThroughExplorer(PinnedApp pin)
+    {
         try
         {
             var start = pin.LaunchPath.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)

@@ -12,17 +12,74 @@ public static class FilesApp
     /// <summary>The user's choice in NewDesk's settings.</summary>
     public static bool Enabled { get; set; } = true;
 
-    /// <summary>Files' command (an app execution alias), or null when Files is not installed.</summary>
-    public static string? CommandPath
+    private static (string? Alias, string? AppId)? _found;
+    private static DateTime _foundAt;
+
+    /// <summary>
+    /// Files' command (an app execution alias such as files.exe), or null. Looked for by listing
+    /// Windows' alias folder rather than asking whether the file exists: aliases are special links that
+    /// a plain "does it exist" check can miss.
+    /// </summary>
+    public static string? CommandPath => Find().Alias;
+
+    /// <summary>Files' Store app id (package family + "!App"), for when its command is turned off in Windows' settings.</summary>
+    public static string? AppId => Find().AppId;
+
+    public static bool IsInstalled => Find() is { Alias: not null } or { AppId: not null };
+
+    private static (string? Alias, string? AppId) Find()
     {
-        get
+        // Looked up again at most once a minute (Files may be installed while NewDesk runs).
+        if (_found is { } known && DateTime.UtcNow - _foundAt < TimeSpan.FromMinutes(1)) return known;
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string? alias = null, appId = null;
+        try
         {
-            var alias = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "files.exe");
-            return File.Exists(alias) ? alias : null;
+            var aliases = Path.Combine(local, "Microsoft", "WindowsApps");
+            if (Directory.Exists(aliases))
+            {
+                alias = Directory.EnumerateFiles(aliases, "files*.exe").OrderBy(f => f.Length).FirstOrDefault();
+                // Each package also has its own folder of aliases, named by its package family.
+                alias ??= Directory.EnumerateDirectories(aliases)
+                    .Where(d => IsFilesPackage(Path.GetFileName(d)))
+                    .SelectMany(d => Directory.EnumerateFiles(d, "files*.exe"))
+                    .OrderBy(f => f.Length)
+                    .FirstOrDefault();
+            }
+            var packages = Path.Combine(local, "Packages");
+            if (Directory.Exists(packages))
+                appId = Directory.EnumerateDirectories(packages)
+                    .Select(Path.GetFileName)
+                    .Where(n => n is not null && IsFilesPackage(n))
+                    .OrderBy(n => n!.Contains("Preview", StringComparison.OrdinalIgnoreCase)) // the stable one first
+                    .Select(n => n + "!App")
+                    .FirstOrDefault();
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"Looking for Files failed: {ex.Message}");
+        }
+        if (_found is null || _found.Value != (alias, appId))
+            Log.Write($"Files: command {alias ?? "not found"}, app {appId ?? "not found"}.");
+        _foundAt = DateTime.UtcNow;
+        return (_found = (alias, appId)).Value;
     }
 
-    public static bool IsInstalled => CommandPath is not null;
+    /// <summary>
+    /// Files' package families: the Store's "49306atecsolution.FilesUWP_…", and the website's
+    /// "Files_…" and "FilesPreview_…" (also "FilesStable_…" / "FilesDev_…" in some builds).
+    /// </summary>
+    internal static bool IsFilesPackage(string? family)
+    {
+        if (string.IsNullOrEmpty(family)) return false;
+        var name = family.Split('_')[0];
+        var dot = name.LastIndexOf('.');
+        var last = dot >= 0 ? name[(dot + 1)..] : name;
+        return last.Equals("Files", StringComparison.OrdinalIgnoreCase)
+               || last.Equals("FilesUWP", StringComparison.OrdinalIgnoreCase)
+               || last.StartsWith("Files", StringComparison.OrdinalIgnoreCase) && last.Length <= 12
+                  && (last.EndsWith("Preview", StringComparison.OrdinalIgnoreCase) || last.EndsWith("Stable", StringComparison.OrdinalIgnoreCase) || last.EndsWith("Dev", StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>True when folders open in Files right now.</summary>
     public static bool InUse => Enabled && IsInstalled;
@@ -57,18 +114,28 @@ public static class FilesApp
 
     private static bool Run(string? folder)
     {
-        try
+        var (alias, appId) = Find();
+        if (alias is not null)
         {
-            var start = new ProcessStartInfo(CommandPath!) { UseShellExecute = true };
-            if (folder is not null) start.ArgumentList.Add(folder);
-            Process.Start(start)?.Dispose();
-            return true;
+            try
+            {
+                var start = new ProcessStartInfo(alias) { UseShellExecute = false };
+                if (folder is not null) start.ArgumentList.Add(folder);
+                Process.Start(start)?.Dispose();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"Files' command could not open {folder ?? "its start page"}: {ex.Message}");
+            }
         }
-        catch (Exception ex)
+        if (appId is not null)
         {
-            Log.Write($"Files could not open {folder ?? "its start page"}; using File Explorer: {ex.Message}");
-            return false;
+            // Its command is turned off: start the app itself, with the folder for it to open.
+            if (AppActivation.TryStart(appId, folder is null ? null : $"\"{folder}\"")) return true;
         }
+        Log.Write($"Files could not open {folder ?? "its start page"}; using File Explorer.");
+        return false;
     }
 }
 
