@@ -146,9 +146,28 @@ public sealed class SettingsWindow : Window
         widgets.Children.Add(Label(Strings.SetWeatherPlace, top: 16));
         widgets.Children.Add(DelayedTextBox(s.WeatherPlace, text => UiSettings.Current.WeatherPlace = text));
         widgets.Children.Add(Label(Strings.SetNewsSite, top: 16));
+        // A site from the list, or the address of any other site (its news feed is found by itself).
         var feeds = OnlineFeeds.NewsSites.Select(f => (f.Url, f.Name)).ToArray();
-        widgets.Children.Add(Choice(feeds, feeds.Any(f => f.Url == s.NewsFeed) ? s.NewsFeed! : feeds[0].Url,
-            value => { UiSettings.Current.NewsFeed = value; UiSettings.Save(); }));
+        var ownSite = new TextBox
+        {
+            Text = feeds.Any(f => f.Url == s.NewsFeed) ? "" : s.NewsFeed ?? "",
+            MaxLength = 200, Padding = new Thickness(6, 4, 6, 4), MinWidth = 300, HorizontalAlignment = HorizontalAlignment.Left,
+            FlowDirection = FlowDirection.LeftToRight,
+        };
+        widgets.Children.Add(Choice(feeds, feeds.Any(f => f.Url == s.NewsFeed) ? s.NewsFeed! : "",
+            value => { ownSite.Text = ""; UiSettings.Current.NewsFeed = value; UiSettings.Save(); }));
+        widgets.Children.Add(Label(Strings.SetNewsOther, top: 8));
+        var ownTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+        ownTimer.Tick += (_, _) =>
+        {
+            ownTimer.Stop();
+            var address = ownSite.Text.Trim();
+            if (address.Length == 0) return;
+            UiSettings.Current.NewsFeed = address;
+            UiSettings.Save();
+        };
+        ownSite.TextChanged += (_, _) => { ownTimer.Stop(); ownTimer.Start(); };
+        widgets.Children.Add(ownSite);
         Section(Strings.SetWidgets, Card(widgets));
 
         var items = new StackPanel();

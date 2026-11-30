@@ -51,12 +51,14 @@ public sealed record Headline(string Title, string? Link);
 /// </summary>
 internal static class OnlineFeeds
 {
-    /// <summary>Feeds offered in settings: Hebrew news sites' RSS.</summary>
+    /// <summary>
+    /// Haredi news sites offered in settings, by their home page; the user can also type any other site.
+    /// The site's news feed is found from its home page (see <see cref="FindFeed"/>).
+    /// </summary>
     public static readonly (string Name, string Url)[] NewsSites =
     [
-        ("ynet", "https://www.ynet.co.il/Integration/StoryRss2.xml"),
-        ("וואלה", "https://rss.walla.co.il/feed/1?type=main"),
-        ("מעריב", "https://www.maariv.co.il/Rss/RssChadashot"),
+        ("אמס", "https://www.emess.co.il/"),
+        ("המחדש", "https://hm-news.co.il/"),
     ];
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
@@ -77,7 +79,8 @@ internal static class OnlineFeeds
     {
         if (_timer is null)
         {
-            Http.DefaultRequestHeaders.UserAgent.ParseAdd("NewDesk/1.0");
+            // Like a browser: some news sites turn away requests that don't look like one.
+            Http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) NewDesk/1.0");
             _timer = new DispatcherTimer(TimeSpan.FromMinutes(15), DispatcherPriority.Background, (_, _) => Refresh(), ui);
             UiSettings.Changed += () => ui.BeginInvoke(Refresh);
         }
@@ -164,12 +167,66 @@ internal static class OnlineFeeds
         }
     }
 
+    /// <summary>Feeds already found for a site's address, so the home page is read only once.</summary>
+    private static readonly Dictionary<string, string> Found = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The news feed for an address: the address itself when it is a feed; else the feed the home page
+    /// names (&lt;link rel="alternate" type="application/rss+xml"&gt;); else the usual "/feed/" of
+    /// WordPress sites, which most Hebrew news sites are.
+    /// </summary>
+    private static async Task<XDocument?> FindFeed(string address)
+    {
+        if (!address.Contains("://", StringComparison.Ordinal)) address = "https://" + address;
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var start) || start.Scheme is not ("http" or "https")) return null;
+        if (Found.TryGetValue(start.AbsoluteUri, out var known) && await TryFeed(known) is { } again) return again;
+
+        var text = await Http.GetStringAsync(start);
+        if (AsFeed(text) is { } direct) { Found[start.AbsoluteUri] = start.AbsoluteUri; return direct; }
+        var candidates = new List<string>();
+        foreach (System.Text.RegularExpressions.Match tag in System.Text.RegularExpressions.Regex.Matches(text, "<link[^>]+>", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        {
+            if (!tag.Value.Contains("alternate", StringComparison.OrdinalIgnoreCase)
+                || !(tag.Value.Contains("rss+xml", StringComparison.OrdinalIgnoreCase) || tag.Value.Contains("atom+xml", StringComparison.OrdinalIgnoreCase))) continue;
+            var href = System.Text.RegularExpressions.Regex.Match(tag.Value, "href\\s*=\\s*[\"']([^\"']+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (href.Success && Uri.TryCreate(start, System.Net.WebUtility.HtmlDecode(href.Groups[1].Value), out var link)) candidates.Add(link.AbsoluteUri);
+        }
+        // Comment feeds are listed too; the site's own feed first.
+        candidates = candidates.OrderBy(c => c.Contains("comments", StringComparison.OrdinalIgnoreCase)).ToList();
+        candidates.Add(new Uri(start, "/feed/").AbsoluteUri);
+        foreach (var candidate in candidates.Distinct())
+            if (await TryFeed(candidate) is { } feed)
+            {
+                Found[start.AbsoluteUri] = candidate;
+                return feed;
+            }
+        Log.Write($"Widgets: no news feed found at {start}.");
+        return null;
+    }
+
+    private static async Task<XDocument?> TryFeed(string url)
+    {
+        try { return AsFeed(await Http.GetStringAsync(url)); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return null; }
+    }
+
+    private static XDocument? AsFeed(string text)
+    {
+        var head = text.TrimStart();
+        if (!head.StartsWith('<') || head.StartsWith("<!DOCTYPE html", StringComparison.OrdinalIgnoreCase) || head.StartsWith("<html", StringComparison.OrdinalIgnoreCase)) return null;
+        try
+        {
+            var doc = XDocument.Parse(text);
+            return doc.Root?.Name.LocalName is "rss" or "feed" or "RDF" ? doc : null;
+        }
+        catch (System.Xml.XmlException) { return null; }
+    }
+
     private static async Task<List<Headline>> ReadNews(string url)
     {
         try
         {
-            var xml = await Http.GetStringAsync(url);
-            var doc = XDocument.Parse(xml);
+            if (await FindFeed(url) is not { } doc) return [];
             return doc.Descendants().Where(e => e.Name.LocalName is "item" or "entry")
                 .Select(e => new Headline(
                     Clean(e.Elements().FirstOrDefault(c => c.Name.LocalName == "title")?.Value),

@@ -74,7 +74,7 @@ internal sealed class UiSettings
     public string? WeatherPlace { get; set; } = "ירושלים";
 
     /// <summary>The news feed (RSS) for the headlines.</summary>
-    public string? NewsFeed { get; set; } = "https://www.ynet.co.il/Integration/StoryRss2.xml";
+    public string? NewsFeed { get; set; } = "https://www.emess.co.il/";
 
     /// <summary>Program buttons close together on the bar, with less space around each.</summary>
     public bool TaskbarCompact { get; set; }
