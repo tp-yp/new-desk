@@ -167,7 +167,7 @@
                     MouseUp="OnTickerMouseUp" MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave" Visibility="Collapsed">
                 <StackPanel x:Name="TickerContent" Orientation="Horizontal" VerticalAlignment="Center">
                     <Image x:Name="TickerIcon" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
-                    <TextBlock x:Name="TickerText" FontSize="12" VerticalAlignment="Center" MaxWidth="300" TextTrimming="CharacterEllipsis"
+                    <TextBlock x:Name="TickerText" FontSize="12" VerticalAlignment="Center" MaxWidth="260" TextTrimming="CharacterEllipsis"
                                Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                     <TextBlock x:Name="TickerCount" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0" Visibility="Collapsed"
                                Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" Opacity="0.65" />

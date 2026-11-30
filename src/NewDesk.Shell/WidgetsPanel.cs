@@ -247,7 +247,7 @@ internal sealed class WidgetsPanel : PanelWindow
         top.Children.Add(value);
         top.Children.Add(new TextBlock { Text = name, FontSize = 13 });
         host.Children.Add(top);
-        var track = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = TileOffBrush, Margin = new Thickness(0, 0, 0, 6) };
+        var track = new Border { Height = 6, CornerRadius = new CornerRadius(3), Background = HoverBrush, Margin = new Thickness(0, 0, 0, 6) };
         var fill = new Border { CornerRadius = new CornerRadius(3), Background = AccentBrush, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
         track.Child = fill;
         track.SizeChanged += (_, _) => fill.Width = track.ActualWidth * ((fill.Tag as double?) ?? 0);
