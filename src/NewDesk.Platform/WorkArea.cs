@@ -73,12 +73,53 @@ public static partial class WorkArea
     private static bool Apply(Rect rect)
     {
         const uint SPI_SETWORKAREA = 0x2F, SPIF_SENDCHANGE = 0x2;
+        var before = Of((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
         var r = new Native.RECT { Left = rect.Left, Top = rect.Top, Right = rect.Right, Bottom = rect.Bottom };
         // No SPIF_UPDATEINIFILE: nothing is written to the user's profile.
-        var ok = SystemParametersInfo(SPI_SETWORKAREA, 0, ref r, SPIF_SENDCHANGE);
+        // uiParam 1: as Explorer does, so Windows also refits windows that are already maximized.
+        var ok = SystemParametersInfo(SPI_SETWORKAREA, 1, ref r, SPIF_SENDCHANGE);
         Log.Write($"Work area: {(ok ? "set" : "could not set")} {rect.Left},{rect.Top}-{rect.Right},{rect.Bottom}.");
+        if (ok && before is { } old && old != rect) FitMaximizedWindows(old, rect);
         return ok;
     }
+
+    /// <summary>
+    /// Windows leaves windows that are already maximized as they were when the work area changes; they
+    /// are moved here to fill the new area (still maximized), as they would be when maximized now.
+    /// </summary>
+    public static void FitMaximizedWindows(Rect oldArea, Rect newArea)
+    {
+        var from = new Core.PixelBox(oldArea.Left, oldArea.Top, oldArea.Right, oldArea.Bottom);
+        var to = new Core.PixelBox(newArea.Left, newArea.Top, newArea.Right, newArea.Bottom);
+        var moves = new List<(nint Window, Core.PixelBox Place)>();
+        EnumWindows((hwnd, _) =>
+        {
+            if (!Native.IsWindowVisible(hwnd) || !IsZoomed(hwnd) || !Native.GetWindowRect(hwnd, out var r)) return true;
+            var box = new Core.PixelBox(r.Left, r.Top, r.Right, r.Bottom);
+            if (!from.Contains(box.CenterX, box.CenterY)) return true;
+            if (Core.MaximizedFit.Refit(box, from, to) is { } place) moves.Add((hwnd, place));
+            return true;
+        }, 0);
+        const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200, SWP_ASYNCWINDOWPOS = 0x4000;
+        foreach (var (window, place) in moves)
+            SetWindowPos(window, 0, place.Left, place.Top, place.Width, place.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+        if (moves.Count > 0) Log.Write($"Work area: fitted {moves.Count} maximized window(s) to it.");
+    }
+
+    private delegate bool EnumWindowsProc(nint hwnd, nint lParam);
+
+    // A callback: the classic import marshals the delegate (kept alive for the call's duration).
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowsProc callback, nint lParam);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsZoomed(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
 
     private static List<Rect> Load()
     {

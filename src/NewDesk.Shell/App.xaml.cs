@@ -149,8 +149,10 @@ public partial class App : Application
         {
             if (IsExiting || _taskbars.Count == 0) return;
             var foreground = Flyouts.Foreground();
-            var bar = _taskbars.FirstOrDefault(b => Popups.SameMonitor(b.Handle, foreground))
-                      ?? _taskbars.FirstOrDefault(b => b.Screen.Primary) ?? _taskbars[0];
+            // The bar that has Start on this monitor (the Mac look has two bars on each).
+            var bars = _taskbars.OrderByDescending(b => b.ShowsStart).ThenBy(b => b.Role == BarRole.TopBar).ToList();
+            var bar = bars.FirstOrDefault(b => Popups.SameMonitor(b.Handle, foreground))
+                      ?? bars.FirstOrDefault(b => b.Screen.Primary) ?? bars[0];
             ToggleStartMenu(bar.Handle);
         });
     }
@@ -211,6 +213,7 @@ public partial class App : Application
             Log.Write($"Closing the desktop failed: {ex.Message}");
         }
         _desktop = null;
+        Glass.UseWindowsPicture();
     }
 
     public bool IsDesktopEnabled => _desktop is not null;
@@ -267,22 +270,33 @@ public partial class App : Application
             _previews = null;
         }
 
+        // One screen at a time (the Mac look has two bars on each screen, the others one).
         var oldBars = _taskbars.ToList();
         _taskbars.Clear();
-        foreach (var bar in oldBars)
+        foreach (var screenBars in oldBars.GroupBy(b => b.Screen.DeviceName))
         {
+            var opened = _taskbars.Count;
             try
             {
-                OpenTaskbar(bar.Screen);
+                OpenTaskbar(screenBars.First().Screen);
             }
             catch (Exception ex)
             {
                 Log.Write($"Rebuilding a taskbar failed; keeping the old one: {ex}");
-                _taskbars.Add(bar);
+                foreach (var made in _taskbars.Skip(opened).ToList())
+                {
+                    made.AllowClose = true;
+                    CloseQuietly(made, "half-built taskbar");
+                    _taskbars.Remove(made);
+                }
+                _taskbars.AddRange(screenBars);
                 continue;
             }
-            bar.AllowClose = true;
-            CloseQuietly(bar, "old taskbar");
+            foreach (var bar in screenBars)
+            {
+                bar.AllowClose = true;
+                CloseQuietly(bar, "old taskbar");
+            }
         }
 
         if (_settings is { } settings)
@@ -321,7 +335,7 @@ public partial class App : Application
             if (s.ColorMode != ColorMode.System && s.Accent is not null) return;
             var now = Theme.Current;
             var wantLight = s.ColorMode switch { ColorMode.Light => true, ColorMode.Dark => false, _ => Theme.WindowsIsLight() };
-            var probe = new ShellTheme(s.Style, wantLight, Theme.ParseColor(s.Accent), s.Transparency);
+            var probe = new ShellTheme(s.Style, wantLight, Theme.ParseColor(s.Accent), s.Transparency, s.TransparencyLevel);
             if (probe.IsLight != now.IsLight || probe.AccentColor != now.AccentColor) Theme.Reload();
         });
     }
@@ -340,12 +354,17 @@ public partial class App : Application
     /// <summary>The window previews above taskbar buttons (one pop-up for every bar).</summary>
     internal ThumbnailPreview Previews => _previews ??= new ThumbnailPreview();
 
+    /// <summary>The bars of one screen: the taskbar, or (Mac look) the dock and the bar at the top.</summary>
     private void OpenTaskbar(AppBarScreen screen)
     {
-        var bar = new TaskbarWindow(_shellManager!, _network!, _status!, screen, _hotkey?.Description);
-        bar.Show();
-        _taskbars.Add(bar);
-        Log.Write($"Taskbar opened on {screen.DeviceName}{(screen.Primary ? " (primary)" : "")}.");
+        var roles = Theme.Current.IsMac ? new[] { BarRole.Dock, BarRole.TopBar } : [BarRole.Taskbar];
+        foreach (var role in roles)
+        {
+            var bar = new TaskbarWindow(_shellManager!, _network!, _status!, screen, _hotkey?.Description, role);
+            bar.Show();
+            _taskbars.Add(bar);
+            Log.Write($"{role} opened on {screen.DeviceName}{(screen.Primary ? " (primary)" : "")}.");
+        }
     }
 
     private void CloseTaskbars()
@@ -443,13 +462,16 @@ public partial class App : Application
             using var network = new NetworkStatus(Dispatcher.CurrentDispatcher);
             using var status = new SystemStatus(Dispatcher.CurrentDispatcher);
             // Every window in every look, light and dark (all their XAML), without showing them.
-            foreach (var style in new[] { ShellStyle.Windows11, ShellStyle.Material })
+            foreach (var style in new[] { ShellStyle.Windows11, ShellStyle.Material, ShellStyle.Mac })
             foreach (var light in new[] { true, false })
             {
                 Theme.Use(new ShellTheme(style, light, null, transparency: true));
-                var bar = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "self-check");
-                bar.AllowClose = true;
-                bar.Close();
+                foreach (var role in style == ShellStyle.Mac ? new[] { BarRole.Dock, BarRole.TopBar } : [BarRole.Taskbar])
+                {
+                    var bar = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "self-check", role);
+                    bar.AllowClose = true;
+                    bar.Close();
+                }
                 var start = new StartMenuWindow(new AppCatalog(Dispatcher.CurrentDispatcher)) { AllowClose = true };
                 start.Close();
                 new Panels(null, status, network).Close();
@@ -457,6 +479,8 @@ public partial class App : Application
                 new SettingsWindow().Close();
                 Log.Write($"Self-check: {style} {(light ? "light" : "dark")} windows built.");
             }
+            var glass = Glass.Strip(new Size(1920, 1080), new Rect(0, 1008, 1920, 72));
+            Log.Write($"Self-check: Mac glass {(glass is null ? "NOT made" : $"made ({glass.Width:0}x{glass.Height:0})")}.");
             var languages = KeyboardLanguage.Installed();
             Log.Write($"Self-check: keyboard languages {string.Join(", ", languages.Select(l => l.Short))}; current {KeyboardLanguage.Current()?.Short ?? "-"}; layout fix example \"שדג\" -> \"{NewDesk.Core.KeyboardLayouts.OtherLayout("שדג")}\".");
             var toasts = WindowsNotifications.Read();
@@ -558,7 +582,11 @@ public partial class App : Application
     {
         if (_restored) return;
         _restored = true;
+        // From here on closing bars must not move the work area again (Windows gets its own back).
+        TaskbarWindow.ManagesWorkArea = false;
         Log.Write($"Restoring Windows ({reason}).");
+        try { TaskbarWindow.ReleaseAllStrips(); }
+        catch (Exception ex) { Log.Write($"Giving the bars' strips back failed: {ex.Message}"); }
         ExplorerTaskbar.Restore();
     }
 

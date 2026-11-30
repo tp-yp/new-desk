@@ -128,7 +128,11 @@ public partial class DesktopWindow : Window
         ContentRendered += (_, _) => _layer?.Sink();
     }
 
-    private void OnSettingsChanged() => Dispatcher.BeginInvoke(ApplyDesktopSettings);
+    private void OnSettingsChanged() => Dispatcher.BeginInvoke(() =>
+    {
+        ApplyDesktopSettings();
+        PlaceOnScreen(); // the look or the bars' heights may have changed
+    });
 
     // ---- Window and screen ----
 
@@ -153,16 +157,23 @@ public partial class DesktopWindow : Window
         var screen = System.Windows.Forms.Screen.PrimaryScreen;
         if (screen is null) return;
         var b = screen.Bounds;
-        var w = screen.WorkingArea;
+        // Read fresh from Windows: the Forms value can still be the old one right after the work area
+        // changed (the Mac look's top bar, another taskbar height), which put icons under the bar.
+        var w = NewDesk.Platform.WorkArea.Of(b.X + b.Width / 2, b.Y + b.Height / 2) is { } area
+            ? System.Drawing.Rectangle.FromLTRB(area.Left, area.Top, area.Right, area.Bottom)
+            : screen.WorkingArea;
         _screenWidthPx = b.Width;
         _screenHeightPx = b.Height;
         Popups.Place(_handle, b.X, b.Y, b.Width, b.Height);
         var dpi = VisualTreeHelper.GetDpi(this);
+        // The Mac look's bars are kept clear even if Windows did not take the new work area.
+        var mac = Theme.Current.IsMac;
+        var settings = UiSettings.Current;
         WorkArea.Margin = new Thickness(
             Math.Max(0, w.Left - b.Left) / dpi.DpiScaleX,
-            Math.Max(0, w.Top - b.Top) / dpi.DpiScaleY,
+            Math.Max(mac ? NewDesk.Core.TaskbarLayout.ClampTopBarHeight(settings.TopBarHeight) : 0, Math.Max(0, w.Top - b.Top) / dpi.DpiScaleY),
             Math.Max(0, b.Right - w.Right) / dpi.DpiScaleX,
-            Math.Max(0, b.Bottom - w.Bottom) / dpi.DpiScaleY);
+            Math.Max(mac ? NewDesk.Core.TaskbarLayout.ClampDockHeight(settings.DockHeight) : 0, Math.Max(0, b.Bottom - w.Bottom) / dpi.DpiScaleY));
         _layer?.Sink();
     }
 
@@ -444,6 +455,8 @@ public partial class DesktopWindow : Window
         var page = Page;
         var path = page.Wallpaper ?? WindowsWallpaper.PicturePath();
         var fit = page.Wallpaper is null ? WallpaperCache.ParseFit(WindowsWallpaper.Fit()) : page.Fit;
+        // The Mac look's glass bars show this same picture, blurred.
+        Glass.UsePicture(path is not null && File.Exists(path) ? path : null, fit);
         if (path is null || !File.Exists(path))
         {
             Wall.Background = null;

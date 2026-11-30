@@ -11,7 +11,7 @@ public enum ShellStyle
     Windows11,
     /// <summary>Like Android (Material You): app drawer, rounded tiles, desktop-mode taskbar.</summary>
     Material,
-    /// <summary>Reserved for a later stage (a macOS-like look). Falls back to Windows 11 for now.</summary>
+    /// <summary>Like a Mac with the "glass" look: a dock at the bottom, a bar at the top of the screen.</summary>
     Mac,
 }
 
@@ -33,11 +33,36 @@ public sealed class ShellTheme
     public ShellStyle Style { get; }
     public bool IsLight { get; }
     public bool IsMaterial => Style == ShellStyle.Material;
+    public bool IsMac => Style == ShellStyle.Mac;
 
-    /// <summary>Material draws its own large rounded corners, so its pop-ups are transparent windows.</summary>
-    public bool RoundedByWpf => IsMaterial;
+    /// <summary>Start opens as a grid of every program (Android's drawer; the Mac's apps screen).</summary>
+    public bool UsesDrawer => IsMaterial || IsMac;
 
-    /// <summary>Windows 11 see-through (acrylic) background for Start and the panels.</summary>
+    /// <summary>
+    /// Frosted glass bars (every look, when transparency is on): NewDesk blurs the desktop picture behind
+    /// the bar itself, so it works whatever Windows' own transparency switch says.
+    /// </summary>
+    public bool Glass => Transparent;
+
+    /// <summary>How see-through the glass is, in percent (the user's choice in settings).</summary>
+    public int TransparencyLevel { get; }
+
+    /// <summary>The bar's colour with nothing see-through (under the glass until the picture is ready).</summary>
+    public Brush SolidBar { get; } = Brushes.Transparent;
+
+    /// <summary>Mac: the light edge around glass surfaces (the dock, the top bar's pills).</summary>
+    public Brush GlassRim { get; } = Brushes.Transparent;
+
+    /// <summary>The tint laid over the blurred picture behind the bars (its strength follows the level).</summary>
+    public Brush GlassTint { get; } = Brushes.Transparent;
+
+    /// <summary>
+    /// The pop-ups are transparent windows that draw their own rounded sheet: Material's large corners,
+    /// and every look's glass (a blurred picture of what is behind, taken as the pop-up opens).
+    /// </summary>
+    public bool RoundedByWpf => IsMaterial || Glass;
+
+    /// <summary>Start and the panels are see-through (frosted glass), as much as the level says.</summary>
     public bool UseBackdrop { get; }
 
     /// <summary>The user turned on transparency: the taskbar is see-through with a blur behind it.</summary>
@@ -97,9 +122,14 @@ public sealed class ShellTheme
 
     public FontFamily HeadingFont { get; }
 
-    public ShellTheme(ShellStyle style, bool light, Color? accent, bool transparency)
+    public ShellTheme(ShellStyle style, bool light, Color? accent, bool transparency, int transparencyLevel = DefaultTransparencyLevel)
     {
-        Style = style == ShellStyle.Mac ? ShellStyle.Windows11 : style; // Mac look: not built yet
+        TransparencyLevel = Math.Clamp(transparencyLevel, 0, 100);
+        var level = TransparencyLevel;
+        // The tint over the glass, and the panels' see-through surfaces, follow the level.
+        byte Tint() => (byte)Math.Round(255 * (1 - level / 100.0));
+        byte Panel() => (byte)Math.Round(255 * (1 - level / 100.0 * 0.56));
+        Style = style;
         IsLight = light;
         Transparent = transparency;
         var a = accent ?? WindowsAccent(light, Style);
@@ -124,8 +154,12 @@ public sealed class ShellTheme
             OnAccentSoft = Frozen(light ? Tone(0.12, 0.80) : Tone(0.92, 0.80));
 
             var surface = light ? Tone(0.975, 0.30) : Tone(0.07, 0.18);
-            BarBackground = Frozen(SeeThrough(light ? Tone(0.94, 0.25) : Tone(0.10, 0.16), transparency));
-            MenuBackground = SolidMenu = Frozen(surface);
+            var materialBar = light ? Tone(0.94, 0.25) : Tone(0.10, 0.16);
+            SolidBar = Frozen(materialBar);
+            BarBackground = Frozen(SeeThrough(materialBar, transparency, level));
+            GlassTint = Frozen(Color.FromArgb(Tint(), materialBar.R, materialBar.G, materialBar.B));
+            SolidMenu = Frozen(surface);
+            MenuBackground = Frozen(transparency ? Color.FromArgb(Panel(), surface.R, surface.G, surface.B) : surface);
             MenuFooter = Frozen(light ? Tone(0.93, 0.25) : Tone(0.12, 0.16));
             Card = Frozen(light ? Tone(0.93, 0.25) : Tone(0.13, 0.16));
             TileOff = Frozen(light ? Tone(0.89, 0.22) : Tone(0.19, 0.14));
@@ -153,14 +187,68 @@ public sealed class ShellTheme
             return;
         }
 
+        if (IsMac)
+        {
+            // A Mac with the glass look: neutral greys, the accent only where something is chosen,
+            // large soft corners, and frosted see-through surfaces with a thin light rim.
+            UseBackdrop = transparency;
+            AccentColor = a;
+            Accent = Frozen(a);
+            OnAccent = Frozen(Colors.White);
+            AccentSoft = Frozen(Color.FromArgb(light ? (byte)0x2E : (byte)0x44, a.R, a.G, a.B));
+            OnAccentSoft = Frozen(light ? Rgb(0x1D, 0x1D, 0x1F) : Rgb(0xF5, 0xF5, 0xF7));
+            Text = Frozen(light ? Rgb(0x1D, 0x1D, 0x1F) : Rgb(0xF5, 0xF5, 0xF7));
+            SubtleText = Frozen(light ? Rgb(0x6E, 0x6E, 0x73) : Rgb(0xA1, 0xA1, 0xA6));
+            Hover = Frozen(light ? Color.FromArgb(0x1A, 0, 0, 0) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+            Active = Brushes.Transparent; // the Mac marks running programs with a dot only
+            MenuBorder = Frozen(light ? Color.FromArgb(0x22, 0, 0, 0) : Color.FromArgb(0x2C, 0xFF, 0xFF, 0xFF));
+            GlassRim = Frozen(light ? Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x3A, 0xFF, 0xFF, 0xFF));
+            GlassTint = Frozen(light ? Color.FromArgb(Tint(), 0xFA, 0xFA, 0xFC) : Color.FromArgb(Tint(), 0x1C, 0x1C, 0x1E));
+            SolidMenu = Frozen(light ? Rgb(0xF5, 0xF5, 0xF7) : Rgb(0x2A, 0x2A, 0x2D));
+            MenuBackground = Frozen(UseBackdrop
+                ? (light ? Color.FromArgb(Panel(), 0xF5, 0xF5, 0xF7) : Color.FromArgb(Panel(), 0x26, 0x26, 0x29))
+                : (light ? Rgb(0xF5, 0xF5, 0xF7) : Rgb(0x2A, 0x2A, 0x2D)));
+            MenuFooter = Frozen(UseBackdrop
+                ? (light ? Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x30, 0x10, 0x10, 0x10))
+                : (light ? Rgb(0xEC, 0xEC, 0xEF) : Rgb(0x24, 0x24, 0x27)));
+            Card = Frozen(UseBackdrop
+                ? (light ? Color.FromArgb(0xA8, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF))
+                : (light ? Rgb(0xFF, 0xFF, 0xFF) : Rgb(0x36, 0x36, 0x3A)));
+            TileOff = Frozen(UseBackdrop
+                ? (light ? Color.FromArgb(0xC8, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF))
+                : (light ? Rgb(0xFF, 0xFF, 0xFF) : Rgb(0x3A, 0x3A, 0x3E)));
+            // Solid (no glass): the top bar and the dock in the window colour.
+            BarBackground = SolidBar = Frozen(light ? Rgb(0xEC, 0xEC, 0xEF) : Rgb(0x26, 0x26, 0x29));
+            Dock = Frozen(light ? Rgb(0xE4, 0xE4, 0xE8) : Rgb(0x2E, 0x2E, 0x32));
+            Chip = Frozen(light ? Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+
+            PanelRadius = new CornerRadius(16);
+            ControlRadius = new CornerRadius(8);
+            BarButtonRadius = new CornerRadius(8);
+            TileRadius = new CornerRadius(14);
+            SearchRadius = new CornerRadius(10);
+            CardRadius = new CornerRadius(14);
+            IndicatorWidth = 4;
+            IndicatorActiveWidth = 4;
+            IndicatorHeight = 4;
+            TaskButtonWidth = 56;
+            TaskIconSize = 48;
+            PillHeight = 24;
+            PillPadding = new Thickness(8, 0, 8, 0);
+            return;
+        }
+
         // Windows 11.
-        UseBackdrop = transparency && Environment.OSVersion.Version.Build >= 22621;
+        UseBackdrop = transparency;
         AccentColor = a;
         Accent = Frozen(a);
         OnAccent = Frozen(light ? Colors.White : Colors.Black);
         AccentSoft = Frozen(Color.FromArgb(light ? (byte)0x24 : (byte)0x38, a.R, a.G, a.B));
         OnAccentSoft = Frozen(light ? Rgb(0x1A, 0x1A, 0x1A) : Rgb(0xF0, 0xF0, 0xF0));
-        BarBackground = Frozen(SeeThrough(light ? Rgb(0xF3, 0xF3, 0xF3) : Rgb(0x20, 0x20, 0x20), transparency));
+        var windowsBar = light ? Rgb(0xF3, 0xF3, 0xF3) : Rgb(0x20, 0x20, 0x20);
+        SolidBar = Frozen(windowsBar);
+        BarBackground = Frozen(SeeThrough(windowsBar, transparency, level));
+        GlassTint = Frozen(Color.FromArgb(Tint(), windowsBar.R, windowsBar.G, windowsBar.B));
         Text = Frozen(light ? Rgb(0x1A, 0x1A, 0x1A) : Rgb(0xF0, 0xF0, 0xF0));
         SubtleText = Frozen(light ? Rgb(0x5F, 0x5F, 0x5F) : Rgb(0xC5, 0xC5, 0xC5));
         Hover = Frozen(light ? Color.FromArgb(0x16, 0, 0, 0) : Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
@@ -169,7 +257,7 @@ public sealed class ShellTheme
         SolidMenu = Frozen(light ? Rgb(0xF9, 0xF9, 0xF9) : Rgb(0x2B, 0x2B, 0x2B));
         // With the acrylic backdrop the surfaces are partly see-through, like Windows' own Start.
         MenuBackground = Frozen(UseBackdrop
-            ? (light ? Color.FromArgb(0xB8, 0xF6, 0xF6, 0xF6) : Color.FromArgb(0xB8, 0x24, 0x24, 0x24))
+            ? (light ? Color.FromArgb(Panel(), 0xF6, 0xF6, 0xF6) : Color.FromArgb(Panel(), 0x24, 0x24, 0x24))
             : (light ? Rgb(0xF9, 0xF9, 0xF9) : Rgb(0x2B, 0x2B, 0x2B)));
         MenuFooter = Frozen(UseBackdrop
             ? (light ? Color.FromArgb(0x50, 0xE6, 0xE6, 0xE6) : Color.FromArgb(0x50, 0x10, 0x10, 0x10))
@@ -201,7 +289,7 @@ public sealed class ShellTheme
     {
         try
         {
-            if (style == ShellStyle.Material) return SystemColors.AccentColor;
+            if (style is ShellStyle.Material or ShellStyle.Mac) return SystemColors.AccentColor;
             return light ? SystemColors.AccentColorDark1 : SystemColors.AccentColorLight2;
         }
         catch
@@ -212,8 +300,15 @@ public sealed class ShellTheme
 
     private static Color Rgb(byte r, byte g, byte b) => Color.FromRgb(r, g, b);
 
+    /// <summary>How see-through glass is unless the user chooses otherwise, in percent.</summary>
+    public const int DefaultTransparencyLevel = 50;
+
+    /// <summary>The levels offered in settings.</summary>
+    public static readonly int[] TransparencyLevels = [20, 35, 50, 65, 80];
+
     /// <summary>The bar's colour, partly see-through when transparency is on (a blur sits behind it).</summary>
-    private static Color SeeThrough(Color c, bool transparent) => transparent ? Color.FromArgb(0xB0, c.R, c.G, c.B) : c;
+    private static Color SeeThrough(Color c, bool transparent, int level) =>
+        transparent ? Color.FromArgb((byte)Math.Round(255 * (1 - level / 100.0)), c.R, c.G, c.B) : c;
 
     private static SolidColorBrush Frozen(Color color)
     {
@@ -308,7 +403,7 @@ internal static class Theme
         // NewDesk's own switch decides (the user asked for it there), even when Windows' switch is off.
         if (s.Transparency && !WindowsTransparency())
             NewDesk.Platform.Log.Write("Look: transparency is on in NewDesk although Windows' transparency effects are off.");
-        return new ShellTheme(s.Style, light, ParseColor(s.Accent), s.Transparency);
+        return new ShellTheme(s.Style, light, ParseColor(s.Accent), s.Transparency, s.TransparencyLevel);
     }
 
     public static Color? ParseColor(string? hex)

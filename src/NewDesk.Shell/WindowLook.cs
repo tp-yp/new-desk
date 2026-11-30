@@ -47,21 +47,25 @@ internal static class WindowLook
     /// <summary>Call once the window has its handle (OnSourceInitialized).</summary>
     public static void Apply(Window window, nint handle, Brush solidBackground)
     {
-        var theme = Theme.Current;
-        if (theme.RoundedByWpf)
+        if (Theme.Current.RoundedByWpf) Popups.SquareCorners(handle);
+        else Popups.RoundCorners(handle);
+    }
+
+    /// <summary>
+    /// Glass: just before the pop-up shows (already in place, still hidden), a blurred picture of what
+    /// is behind it goes under <paramref name="surface"/>'s tint. Nothing changes when the look has no glass.
+    /// </summary>
+    public static void Frost(Border surface, nint handle, Brush tint)
+    {
+        if (!Theme.Current.Glass || handle == 0) return;
+        var place = Popups.WindowRect(handle);
+        var size = new Size(surface.ActualWidth > 0 ? surface.ActualWidth : surface.Width, surface.ActualHeight > 0 ? surface.ActualHeight : surface.Height);
+        if (double.IsNaN(size.Width) || double.IsNaN(size.Height) || size.Width < 1 || size.Height < 1)
         {
-            Popups.SquareCorners(handle);
-            return;
+            var scale = HwndSource.FromHwnd(handle)?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+            size = new Size(place.Width / scale, place.Height / scale);
         }
-        Popups.RoundCorners(handle);
-        if (!theme.UseBackdrop) return;
-        if (HwndSource.FromHwnd(handle)?.CompositionTarget is { } target && Popups.UseAcrylic(handle, !theme.IsLight))
-        {
-            target.BackgroundColor = Colors.Transparent;
-            return;
-        }
-        Log.Write($"{window.Title}: Windows did not accept the acrylic background; using a solid one.");
-        window.Background = solidBackground;
+        surface.Background = Glass.Frosted(place, size, tint) ?? tint;
     }
 
     /// <summary>A rounded clip for a panel of the given radius (used for Start's own root).</summary>

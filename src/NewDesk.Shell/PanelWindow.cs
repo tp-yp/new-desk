@@ -27,8 +27,8 @@ public class PanelWindow : Window
     private const double Gap = 12;
     private nint _handle;
     private DateTime _hiddenAt;
-    private int _bottomPx, _anchorXPx;
-    private bool _alignRight, _centered;
+    private int _bottomPx, _topPx, _anchorXPx;
+    private bool _alignRight, _centered, _below;
 
     public Brush TextBrush { get; }
     public Brush SubtleBrush { get; }
@@ -158,7 +158,10 @@ public class PanelWindow : Window
             var a1 = anchor.PointToScreen(new Point(0, 0));
             var a2 = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
             var anchorCenter = (int)((a1.X + a2.X) / 2);
+            // Above a bar at the bottom of the screen; below the Mac look's bar at the top.
+            _below = (bar.Top + bar.Bottom) / 2 < (work.Top + work.Bottom) / 2;
             _bottomPx = Math.Min(bar.Top, work.Bottom) - gap;
+            _topPx = Math.Max(bar.Bottom, work.Top) + gap;
             _centered = centered;
             _alignRight = anchorCenter > (bar.Left + bar.Right) / 2;
             _anchorXPx = centered ? anchorCenter : _alignRight ? work.Right - gap : work.Left + gap;
@@ -171,6 +174,7 @@ public class PanelWindow : Window
                 Place(width, height, work);
             }
         }
+        if (Content is System.Windows.Controls.Border sheet) WindowLook.Frost(sheet, _handle, PanelBrush);
         Show();
         Activate();
         if (!Popups.BringToFront(_handle)) Log.Write($"{Kind}: Windows did not let the panel come to the front.");
@@ -194,7 +198,7 @@ public class PanelWindow : Window
     {
         var x = _centered ? _anchorXPx - width / 2 : _alignRight ? _anchorXPx - width : _anchorXPx;
         if (work.Width > 0) x = Math.Clamp(x, work.Left + 4, Math.Max(work.Left + 4, work.Right - 4 - width));
-        var top = Math.Max(work.Top + 4, _bottomPx - height);
+        var top = _below ? Math.Max(work.Top + 4, Math.Min(_topPx, work.Bottom - 4 - height)) : Math.Max(work.Top + 4, _bottomPx - height);
         var now = Popups.WindowRect(_handle);
         if (now.Left == x && now.Top == top && now.Width == width && now.Height == height) return;
         Popups.Place(_handle, x, top, width, height);

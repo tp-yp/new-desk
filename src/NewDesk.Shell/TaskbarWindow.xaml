@@ -83,6 +83,16 @@
     </appbar:AppBarWindow.Resources>
 
     <Grid x:Name="Root">
+        <!-- Mac look: the top bar's frosted glass (the blurred desktop picture, a tint over it). -->
+        <Border x:Name="BarGlass" Visibility="Collapsed" Grid.ColumnSpan="3">
+            <Border x:Name="BarTint" />
+        </Border>
+        <!-- Mac look: the dock, a rounded glass plate as wide as the programs on it, in the middle. -->
+        <Grid x:Name="DockPlate" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top" Grid.ColumnSpan="3">
+            <Border x:Name="DockGlass" />
+            <Border x:Name="DockTint" BorderThickness="1" />
+        </Grid>
+
         <!-- Two parts: the program buttons with the items the user put next to them (in the middle, or at
              the start of the bar), and the corner. Which item goes where, and in what order, is the
              user's choice in NewDesk's settings; ArrangeItems() moves the parts below into place. -->
@@ -112,8 +122,33 @@
                         <Border x:Name="StartGlyphMaterial" Width="36" Height="36" Visibility="Collapsed">
                             <UniformGrid x:Name="DrawerDots" Columns="3" Rows="3" Width="16" Height="16" />
                         </Border>
+                        <!-- Mac look: a program icon of its own, nine small squares on a rounded square
+                             in the accent colour (drawn by NewDesk). -->
+                        <Border x:Name="StartGlyphMac" Width="40" Height="40" CornerRadius="10" Visibility="Collapsed"
+                                Background="{Binding StartBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+                            <UniformGrid x:Name="MacStartSquares" Columns="3" Rows="3" Width="22" Height="22" />
+                        </Border>
                     </Grid>
                 </Viewbox>
+            </Button>
+
+            <!-- Quick settings on a button of its own: two switches (the Mac look's "control centre"). -->
+            <Button x:Name="ControlCenterButton" Style="{StaticResource BarButton}" Click="OnControlCenterClick" Padding="8,0">
+                <Canvas Width="16" Height="14">
+                    <Rectangle Width="16" Height="6" RadiusX="3" RadiusY="3" StrokeThickness="1.3" Stroke="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <Ellipse Canvas.Left="10.6" Canvas.Top="1.2" Width="3.6" Height="3.6" Fill="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <Rectangle Canvas.Top="8" Width="16" Height="6" RadiusX="3" RadiusY="3" StrokeThickness="1.3" Stroke="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <Ellipse Canvas.Left="1.8" Canvas.Top="9.2" Width="3.6" Height="3.6" Fill="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </Canvas>
+            </Button>
+
+            <!-- NewDesk's menu (its settings, Windows' settings, exit): the same as Start's right-click menu. -->
+            <Button x:Name="SettingsButton" Style="{StaticResource BarButton}" Click="OnSettingsButtonClick" Padding="8,0">
+                <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center"
+                           Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                <Button.ContextMenu>
+                    <ContextMenu x:Name="SettingsMenu" />
+                </Button.ContextMenu>
             </Button>
 
             <ItemsControl x:Name="TaskList"

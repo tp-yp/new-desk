@@ -14,6 +14,16 @@ using NewDesk.Platform;
 
 namespace NewDesk.Shell;
 
+/// <summary>What a bar window is: the one taskbar (Windows 11, Android), or one of the Mac look's two.</summary>
+public enum BarRole
+{
+    Taskbar,
+    /// <summary>Mac look: the bar across the top of the screen (clock, status, NewDesk's menu).</summary>
+    TopBar,
+    /// <summary>Mac look: the dock at the bottom, as wide as the programs on it.</summary>
+    Dock,
+}
+
 /// <summary>
 /// One taskbar on one monitor. It sits exactly where Explorer's taskbar was, inside the strip
 /// Explorer still reserves, so it does not register an app bar or change the work area.
@@ -49,11 +59,38 @@ public partial class TaskbarWindow : AppBarWindow
     /// <summary>Sizes of the bar's buttons and icons for the height the user chose.</summary>
     public BarMetrics Metrics { get; private set; }
 
-    public TaskbarWindow(ShellManager shell, NetworkStatus network, SystemStatus status, AppBarScreen screen, string? hotkey)
-        : base(shell.AppBarManager, shell.ExplorerHelper, shell.FullScreenHelper, screen, AppBarEdge.Bottom, AppBarMode.None,
-               NewDesk.Core.TaskbarLayout.ClampHeight(UiSettings.Current.TaskbarHeight))
+    /// <summary>Which bar this is (the Mac look has two on each screen).</summary>
+    public BarRole Role { get; }
+
+    /// <summary>The height the user chose for this kind of bar.</summary>
+    private static int HeightFor(BarRole role) => role switch
+    {
+        BarRole.TopBar => NewDesk.Core.TaskbarLayout.ClampTopBarHeight(UiSettings.Current.TopBarHeight),
+        BarRole.Dock => NewDesk.Core.TaskbarLayout.ClampDockHeight(UiSettings.Current.DockHeight),
+        _ => NewDesk.Core.TaskbarLayout.ClampHeight(UiSettings.Current.TaskbarHeight),
+    };
+
+    /// <summary>The parts of the layout this bar shows: the first on its left (or start), the second on its right.</summary>
+    private NewDesk.Core.BarZone[] ZonesShown => Role switch
+    {
+        BarRole.TopBar => [NewDesk.Core.BarZone.TopLeft, NewDesk.Core.BarZone.TopRight],
+        BarRole.Dock => [NewDesk.Core.BarZone.Main],
+        _ => [NewDesk.Core.BarZone.Main, NewDesk.Core.BarZone.Corner],
+    };
+
+    /// <summary>Whether the user put Start on this bar (the Windows key opens Start from it).</summary>
+    public bool ShowsStart => UiSettings.Current.Layout.Any(s => s.Item == NewDesk.Core.BarItem.Start && s.Visible && ZonesShown.Contains(s.Zone));
+
+    /// <summary>Menus open away from the screen edge: up from a bottom bar, down from the top bar.</summary>
+    private System.Windows.Controls.Primitives.PlacementMode MenuSide =>
+        Role == BarRole.TopBar ? System.Windows.Controls.Primitives.PlacementMode.Bottom : System.Windows.Controls.Primitives.PlacementMode.Top;
+
+    public TaskbarWindow(ShellManager shell, NetworkStatus network, SystemStatus status, AppBarScreen screen, string? hotkey, BarRole role = BarRole.Taskbar)
+        : base(shell.AppBarManager, shell.ExplorerHelper, shell.FullScreenHelper, screen,
+               role == BarRole.TopBar ? AppBarEdge.Top : AppBarEdge.Bottom, AppBarMode.None, HeightFor(role))
     {
         RequiresScreenEdge = true;
+        Role = role;
 
         var theme = Look = Theme.Current;
         TextBrush = theme.Text;
@@ -67,19 +104,24 @@ public partial class TaskbarWindow : AppBarWindow
         KnockoutBrush = theme.BarBackground is SolidColorBrush { Color: var bar }
             ? new SolidColorBrush(Color.FromRgb(bar.R, bar.G, bar.B))
             : theme.BarBackground;
-        _height = NewDesk.Core.TaskbarLayout.ClampHeight(UiSettings.Current.TaskbarHeight);
-        Metrics = BarMetrics.For(theme, _height);
+        _height = HeightFor(role);
+        Metrics = BarMetrics.For(theme, _height, role);
 
         InitializeComponent();
 
-        // See-through bar: a layered window with Windows' blur behind it (switched on once it has a handle).
-        if (theme.Transparent) AllowsTransparency = true;
-        Background = theme.BarBackground;
+        if (theme.IsMac || theme.Glass)
+        {
+            // NewDesk draws the glass (and the Mac look's rounded dock) itself: a layered window whose
+            // empty parts are fully clear, so clicks there go to the desktop below.
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+        }
+        else Background = theme.BarBackground;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
-        ApplyStyle(theme);
         FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        ApplyStyle(theme);
 
-        if (shell.Tasks is { } tasks
+        if (role != BarRole.TopBar && shell.Tasks is { } tasks
             && tasks.CreateGroupedWindowsCollection() is CollectionView { SourceCollection: System.Collections.ObjectModel.ObservableCollection<ApplicationWindow> windows })
         {
             _grouper = new TaskGrouper(windows);
@@ -104,7 +146,10 @@ public partial class TaskbarWindow : AppBarWindow
         OverflowButton.ToolTip = Strings.TrayMore;
         NotificationCenter.Changed += UpdateUnread;
 
-        BuildStartMenu(hotkey);
+        BuildStartMenu(StartMenu, hotkey);
+        BuildStartMenu(SettingsMenu, hotkey);
+        ControlCenterButton.ToolTip = Strings.ItemControlCenter;
+        SettingsButton.ToolTip = Strings.NewDeskMenu;
 
         PreviewMouseDown += OnBarPreviewMouseDown;
 
@@ -134,6 +179,19 @@ public partial class TaskbarWindow : AppBarWindow
     /// <summary>The parts of the bar that differ between the Windows 11 and Material looks.</summary>
     private void ApplyStyle(ShellTheme theme)
     {
+        if (theme.Glass && !theme.IsMac)
+        {
+            // Every look's glass: the blurred desktop picture under the whole bar, the bar's colour over it.
+            BarGlass.Visibility = Visibility.Visible;
+            BarGlass.Background = theme.SolidBar;
+            BarTint.Background = theme.GlassTint;
+            WatchGlass();
+        }
+        if (theme.IsMac)
+        {
+            ApplyMacStyle(theme);
+            return;
+        }
         if (!theme.IsMaterial) return;
         StartGlyphWindows.Visibility = Visibility.Collapsed;
         StartGlyphMaterial.Visibility = Visibility.Visible;
@@ -147,6 +205,78 @@ public partial class TaskbarWindow : AppBarWindow
         ClockTime.FontWeight = FontWeights.SemiBold;
     }
 
+    /// <summary>
+    /// The Mac look: the top bar is a strip of frosted glass right across the screen, its two ends laid
+    /// out left to right whatever the language; the dock is a rounded glass plate in the middle.
+    /// </summary>
+    private void ApplyMacStyle(ShellTheme theme)
+    {
+        StartGlyphWindows.Visibility = Visibility.Collapsed;
+        StartGlyphMac.Visibility = Visibility.Visible;
+        for (var i = 0; i < 9; i++)
+            MacStartSquares.Children.Add(new System.Windows.Shapes.Rectangle
+            {
+                Width = 4.6, Height = 4.6, RadiusX = 1.3, RadiusY = 1.3, Fill = Brushes.White, Opacity = 0.95,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            });
+        ClockTime.FontSize = ClockDate.FontSize = 13;
+        ClockTime.FontWeight = ClockDate.FontWeight = FontWeights.Medium;
+        LanguageText.FontSize = 13;
+
+        if (Role == BarRole.TopBar)
+        {
+            // The ends are where the user asked for them: left is left, also in Hebrew.
+            Root.FlowDirection = FlowDirection.LeftToRight;
+            BarGlass.Visibility = Visibility.Visible;
+            BarGlass.Background = theme.SolidBar;
+            BarTint.Background = theme.Glass ? theme.GlassTint : Brushes.Transparent;
+            MainZone.Margin = new Thickness(8, 0, 0, 0);
+            // The ends are laid out left to right, but the words in them keep the language's direction.
+            ClockTime.FlowDirection = ClockDate.FlowDirection = LanguageText.FlowDirection = BatteryPercentView.FlowDirection = FlowDirection;
+        }
+        else if (Role == BarRole.Dock)
+        {
+            Root.Children.Remove(MainZone);
+            DockPlate.Children.Add(MainZone);
+            DockPlate.Visibility = Visibility.Visible;
+            DockPlate.Height = Metrics.ButtonHeight;
+            var radius = new CornerRadius(Math.Round(Metrics.ButtonHeight * 0.3));
+            DockGlass.CornerRadius = DockTint.CornerRadius = radius;
+            DockGlass.Background = theme.Dock;
+            DockTint.Background = theme.Glass ? theme.GlassTint : Brushes.Transparent;
+            DockTint.BorderBrush = theme.Glass ? theme.GlassRim : theme.MenuBorder;
+            MainZone.Margin = new Thickness(Math.Round(Metrics.ButtonHeight * 0.12), 0, Math.Round(Metrics.ButtonHeight * 0.12), 0);
+            MainZone.VerticalAlignment = VerticalAlignment.Stretch;
+            // A soft shadow under the dock, as if it floats over the desktop.
+            DockGlass.Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                BlurRadius = 18, ShadowDepth = 3, Direction = 270, Opacity = theme.IsLight ? 0.18 : 0.4, Color = Colors.Black,
+            };
+        }
+        if (theme.Glass) WatchGlass();
+    }
+
+    /// <summary>The glass follows the bar's place and size, and the desktop picture.</summary>
+    private void WatchGlass()
+    {
+        Glass.Changed += UpdateGlass;
+        Root.SizeChanged += (_, _) => UpdateGlass();
+        DockPlate.SizeChanged += (_, _) => UpdateGlass();
+        LocationChanged += (_, _) => UpdateGlass();
+        Loaded += (_, _) => Dispatcher.BeginInvoke(UpdateGlass, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>The blurred desktop picture behind the glass, for where the bar or the dock is now.</summary>
+    private void UpdateGlass()
+    {
+        if (!Look.Glass || !IsLoaded || AllowClose) return;
+        var bounds = Screen.Bounds;
+        var screen = new Rect(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+        var scale = DpiScale > 0 ? DpiScale : 1.0;
+        var target = Role == BarRole.Dock ? DockGlass : BarGlass;
+        if (Glass.BehindElement(target, screen, scale) is { } glass) target.Background = glass;
+    }
+
     private static Brush StartGradient(ShellTheme theme)
     {
         var c = theme.AccentColor;
@@ -158,6 +288,8 @@ public partial class TaskbarWindow : AppBarWindow
 
     protected override void CustomClosing()
     {
+        Glass.Changed -= UpdateGlass;
+        ReleaseWorkArea();
         NotificationCenter.Changed -= UpdateUnread;
         UiSettings.Changed -= OnSettingsChanged;
         _network.PropertyChanged -= OnStatusChanged;
@@ -174,8 +306,6 @@ public partial class TaskbarWindow : AppBarWindow
         // Like Windows' taskbar, clicking the bar must not take focus away from the app the user is in.
         // Otherwise every click makes the bar active, and "click the active window to minimize it" can't work.
         NoActivate.Apply(Handle);
-        if (Look.Transparent && !Popups.BlurBehind(Handle, true))
-            Log.Write("Taskbar: Windows did not accept the blur; the bar stays see-through without it.");
         KeepWorkArea();
     }
 
@@ -186,7 +316,7 @@ public partial class TaskbarWindow : AppBarWindow
         var settings = UiSettings.Current;
         ClockTime.Text = now.ToString("t", culture);
         ClockDate.Text = NewDesk.Core.BarDate.Format(now, settings.TaskbarDate,
-            settings.HebrewCalendar && NewDesk.Core.MonthGrid.HebrewAvailable, culture, longStyle: Look.IsMaterial);
+            settings.HebrewCalendar && NewDesk.Core.MonthGrid.HebrewAvailable, culture, longStyle: Look.IsMaterial || Look.IsMac);
         if (now.Date != _tooltipDay)
         {
             _tooltipDay = now.Date;
@@ -233,29 +363,41 @@ public partial class TaskbarWindow : AppBarWindow
         if (!_flyoutWasOpen) App.ToggleStartMenu(Handle);
     }
 
-    private void BuildStartMenu(string? hotkey)
+    private void BuildStartMenu(ContextMenu menu, string? hotkey)
     {
-        StartMenu.Items.Add(MenuItem(Strings.MenuWindowsStart, Input.TapWindowsKey));
-        StartMenu.Items.Add(new Separator());
+        menu.Items.Add(MenuItem(Strings.MenuWindowsStart, Input.TapWindowsKey));
+        menu.Items.Add(new Separator());
         var desktop = new MenuItem { Header = Strings.MenuNewDeskDesktop, IsCheckable = true };
         desktop.Click += (_, _) => App.SetDesktopEnabled(desktop.IsChecked);
-        StartMenu.Opened += (_, _) => desktop.IsChecked = App.IsDesktopEnabled;
-        StartMenu.Items.Add(desktop);
-        StartMenu.Items.Add(MenuItem(Strings.NewDeskSettings, () => App.OpenSettings()));
-        StartMenu.Items.Add(MenuItem(Strings.MenuTaskManager, () => Launch("taskmgr.exe")));
-        StartMenu.Items.Add(MenuItem(Strings.MenuSettings, () => Launch("ms-settings:")));
-        StartMenu.Items.Add(new Separator());
-        StartMenu.Items.Add(MenuItem(Strings.CrashButton, () =>
+        menu.Opened += (_, _) => desktop.IsChecked = App.IsDesktopEnabled;
+        menu.Items.Add(desktop);
+        menu.Items.Add(MenuItem(Strings.NewDeskSettings, () => App.OpenSettings()));
+        menu.Items.Add(MenuItem(Strings.MenuTaskManager, () => Launch("taskmgr.exe")));
+        menu.Items.Add(MenuItem(Strings.MenuSettings, () => Launch("ms-settings:")));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuItem(Strings.CrashButton, () =>
         {
             if (MessageBox.Show(Strings.CrashConfirm, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
                 App.SimulateHardCrash();
         }));
-        StartMenu.Items.Add(MenuItem(Strings.RestoreButton, () => ((App)Application.Current).RestoreAndExit()));
-        StartMenu.Items.Add(new MenuItem
+        menu.Items.Add(MenuItem(Strings.RestoreButton, () => ((App)Application.Current).RestoreAndExit()));
+        menu.Items.Add(new MenuItem
         {
             Header = hotkey is null ? Strings.HotkeyMissing : string.Format(CultureInfo.InvariantCulture, Strings.HotkeyHint, hotkey),
             IsEnabled = false,
         });
+    }
+
+    // ---- The control centre and NewDesk's menu buttons ----
+
+    private void OnControlCenterClick(object sender, RoutedEventArgs e) => TogglePanel(PanelKind.QuickSettings, ControlCenterButton);
+
+    private void OnSettingsButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (_flyoutWasOpen) return;
+        SettingsMenu.PlacementTarget = SettingsButton;
+        SettingsMenu.Placement = MenuSide;
+        SettingsMenu.IsOpen = true;
     }
 
     private static MenuItem MenuItem(string header, Action action)
@@ -456,7 +598,7 @@ public partial class TaskbarWindow : AppBarWindow
     /// <summary>Right-click menu for a program's button.</summary>
     private void ShowWindowMenu(FrameworkElement anchor, TaskGroup group)
     {
-        var menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = MenuSide };
         AddJumpList(menu, group);
 
         if (group.Count == 0)
@@ -604,7 +746,7 @@ public partial class TaskbarWindow : AppBarWindow
         var target = _foregroundAtPress;
         if (e.ChangedButton == MouseButton.Right)
         {
-            var settings = new ContextMenu { PlacementTarget = LanguageButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+            var settings = new ContextMenu { PlacementTarget = LanguageButton, Placement = MenuSide };
             settings.Items.Add(MenuItem(Strings.LanguageSettings, () => Launch("ms-settings:regionlanguage")));
             settings.IsOpen = true;
             e.Handled = true;
@@ -612,7 +754,7 @@ public partial class TaskbarWindow : AppBarWindow
         }
         if (e.ChangedButton != MouseButton.Left || _flyoutWasOpen) return;
         var current = KeyboardLanguage.Current();
-        var menu = new ContextMenu { PlacementTarget = LanguageButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
+        var menu = new ContextMenu { PlacementTarget = LanguageButton, Placement = MenuSide };
         foreach (var language in KeyboardLanguage.Installed())
         {
             var item = MenuItem($"{language.Short}   {language.Name}", () =>
@@ -675,7 +817,7 @@ public partial class TaskbarWindow : AppBarWindow
     private void OnSettingsChanged()
     {
         UpdateBatteryMode();
-        var height = NewDesk.Core.TaskbarLayout.ClampHeight(UiSettings.Current.TaskbarHeight);
+        var height = HeightFor(Role);
         if (height != _height) ApplyHeight(height);
         else ArrangeItems();
         _tooltipDay = default;
@@ -735,6 +877,8 @@ public partial class TaskbarWindow : AppBarWindow
         NewDesk.Core.BarItem.Volume => VolumeIcon,
         NewDesk.Core.BarItem.Battery => BatteryGroup,
         NewDesk.Core.BarItem.Time => ClockTime,
+        NewDesk.Core.BarItem.ControlCenter => ControlCenterButton,
+        NewDesk.Core.BarItem.Settings => SettingsButton,
         _ => ClockDate,
     };
 
@@ -756,6 +900,7 @@ public partial class TaskbarWindow : AppBarWindow
     {
         var settings = UiSettings.Current;
         var layout = settings.Layout;
+        var zones = ZonesShown;
 
         foreach (var item in Enum.GetValues<NewDesk.Core.BarItem>()) Detach(Part(item));
         Detach(UnreadDot);
@@ -765,7 +910,7 @@ public partial class TaskbarWindow : AppBarWindow
         _clockButtons.Clear();
         _percentItems.Clear();
 
-        foreach (var (zone, panel) in new[] { (NewDesk.Core.BarZone.Main, MainZone), (NewDesk.Core.BarZone.Corner, CornerZone) })
+        foreach (var (zone, panel) in zones.Zip(new[] { MainZone, CornerZone }))
         {
             foreach (var segment in NewDesk.Core.TaskbarLayout.Segments(layout, zone, IsAvailable))
             {
@@ -780,8 +925,25 @@ public partial class TaskbarWindow : AppBarWindow
             }
         }
 
-        // Middle (Windows 11) or start of the bar (right, in Hebrew), with the corner at the end.
         Root.ColumnDefinitions.Clear();
+        if (Role != BarRole.Taskbar)
+        {
+            // Mac: the dock alone in the middle; the top bar's two ends at the left and right.
+            Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(MainZone, 0);
+            Grid.SetColumn(CornerZone, 2);
+            CornerZone.HorizontalAlignment = HorizontalAlignment.Right;
+            CornerZone.Margin = new Thickness(0, 0, 8, 0);
+            Grid.SetColumnSpan(DropLayer, 3);
+            UpdateQuickSettingsTooltips();
+            UpdateUnread();
+            _tooltipDay = default;
+            return;
+        }
+
+        // Middle (Windows 11) or start of the bar (right, in Hebrew), with the corner at the end.
         var centred = settings.AppsAlignment == NewDesk.Core.AppsAlignment.Center;
         Root.ColumnDefinitions.Add(new ColumnDefinition { Width = centred ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         Root.ColumnDefinitions.Add(new ColumnDefinition { Width = centred ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
@@ -806,7 +968,7 @@ public partial class TaskbarWindow : AppBarWindow
             Padding = Look.PillPadding,
             Background = PillBrush,
             // Material: a true pill (fully round ends), whatever the bar's height.
-            CornerRadius = Look.IsMaterial ? new CornerRadius(Metrics.PillHeight / 2) : Look.BarButtonRadius,
+            CornerRadius = Look.IsMaterial || Role == BarRole.TopBar ? new CornerRadius(Metrics.PillHeight / 2) : Look.BarButtonRadius,
         };
         button.MouseEnter += OnHoverEnter;
         button.MouseLeave += OnHoverLeave;
@@ -840,7 +1002,7 @@ public partial class TaskbarWindow : AppBarWindow
     {
         var button = BarPill();
         // Windows 11: the time above the date. Material, or a bar too low for two lines: one line.
-        var twoLines = !Look.IsMaterial && Metrics.ButtonHeight >= 36;
+        var twoLines = !Look.IsMaterial && !Look.IsMac && Metrics.ButtonHeight >= 36;
         var lines = new StackPanel
         {
             Orientation = twoLines ? Orientation.Vertical : Orientation.Horizontal,
@@ -850,7 +1012,7 @@ public partial class TaskbarWindow : AppBarWindow
         {
             var text = Part(item);
             text.HorizontalAlignment = twoLines ? HorizontalAlignment.Right : HorizontalAlignment.Center;
-            text.Margin = !twoLines && lines.Children.Count > 0 ? new Thickness(Look.IsMaterial ? 10 : 8, 0, 0, 0) : new Thickness(0);
+            text.Margin = !twoLines && lines.Children.Count > 0 ? new Thickness(Look.IsMaterial || Look.IsMac ? 10 : 8, 0, 0, 0) : new Thickness(0);
             lines.Children.Add(text);
         }
         var grid = new Grid();
@@ -876,8 +1038,13 @@ public partial class TaskbarWindow : AppBarWindow
     private void ApplyHeight(int height)
     {
         _height = height;
-        Metrics = BarMetrics.For(Look, height);
+        Metrics = BarMetrics.For(Look, height, Role);
         OnPropertyChanged(nameof(Metrics));
+        if (Role == BarRole.Dock)
+        {
+            DockPlate.Height = Metrics.ButtonHeight;
+            DockGlass.CornerRadius = DockTint.CornerRadius = new CornerRadius(Math.Round(Metrics.ButtonHeight * 0.3));
+        }
         DesiredHeight = height;
         UpdatePosition();
         ArrangeItems();
@@ -890,31 +1057,96 @@ public partial class TaskbarWindow : AppBarWindow
     private int _workAreaFixes;
     private DateTime _workAreaWindow;
 
+    /// <summary>The space every open bar takes at the top and the bottom of its screen, in pixels.</summary>
+    private static readonly Dictionary<TaskbarWindow, (string Screen, bool Top, int Pixels)> Reserved = [];
+
     /// <summary>
     /// Explorer's hidden taskbar keeps its strip at the bottom of the screen. When NewDesk's bar is lower
     /// or higher than that strip, the work area (where maximized windows end) is moved to the bar's edge,
-    /// so nothing is hidden behind the bar and no gap is left. Windows does not save this; NewDesk puts
-    /// the original back when it exits (and the watchdog does after a crash).
+    /// so nothing is hidden behind the bar and no gap is left. The Mac look's top bar takes its strip at
+    /// the top the same way. Windows does not save this; NewDesk puts the original back when it exits
+    /// (and the watchdog does after a crash).
     /// </summary>
     private void KeepWorkArea()
     {
         if (!ManagesWorkArea || Handle == 0 || AllowClose) return;
-        var bounds = Screen.Bounds;
+        Reserved[this] = (Screen.DeviceName, Role == BarRole.TopBar, (int)Math.Round(DesiredHeight * DpiScale));
+        ApplyWorkArea(this);
+    }
+
+    /// <summary>A bar closes: its strip is given back, unless NewDesk is closing altogether (it restores the original).</summary>
+    private void ReleaseWorkArea()
+    {
+        if (!Reserved.Remove(this)) return;
+        var screen = Screen.DeviceName;
+        if (Reserved.FirstOrDefault(r => r.Value.Screen == screen && !r.Key.AllowClose).Key is { } other)
+        {
+            if (ManagesWorkArea) ApplyWorkArea(other);
+        }
+        else if (Strips.Remove(screen, out var strips))
+        {
+            // The last bar on this screen: Windows gets the strips back.
+            strips.Top.Dispose();
+            strips.Bottom.Dispose();
+        }
+    }
+
+    /// <summary>The strips kept for NewDesk's bars on each screen (see <see cref="AppBarReservation"/>).</summary>
+    private static readonly Dictionary<string, (AppBarReservation Top, AppBarReservation Bottom)> Strips = [];
+
+    /// <summary>Gives every strip back to Windows (NewDesk is exiting).</summary>
+    internal static void ReleaseAllStrips()
+    {
+        foreach (var (top, bottom) in Strips.Values)
+        {
+            top.Dispose();
+            bottom.Dispose();
+        }
+        Strips.Clear();
+    }
+
+    /// <summary>
+    /// Sets the work area of one bar's screen from every NewDesk bar open on it. The strips go through
+    /// Windows' app bar list, so Windows keeps them (Explorer recalculates the work area from that list
+    /// and would undo a work area set directly) and fits maximized windows itself. At the bottom only the
+    /// part beyond Explorer's own hidden taskbar strip is added; a bar lower than that strip can only be
+    /// had by setting the work area directly, as before.
+    /// </summary>
+    private static void ApplyWorkArea(TaskbarWindow bar)
+    {
+        var bounds = bar.Screen.Bounds;
+        var onScreen = Reserved.Values.Where(r => r.Screen == bar.Screen.DeviceName).ToList();
+        var bottomPixels = onScreen.Where(r => !r.Top).Select(r => r.Pixels).DefaultIfEmpty(0).Max();
+        var topPixels = onScreen.Where(r => r.Top).Select(r => r.Pixels).DefaultIfEmpty(0).Max();
+        var explorerStrip = ExplorerTaskbar.BottomStripOn(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+        var extra = bottomPixels - explorerStrip;
+
+        if (!Strips.TryGetValue(bar.Screen.DeviceName, out var strips))
+            Strips[bar.Screen.DeviceName] = strips = (new AppBarReservation(top: true), new AppBarReservation(top: false));
+        var monitor = (bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+
+        // A work area set directly by an earlier version or a lower bar: back to Windows' own first.
         var current = WorkArea.Of(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+        if (extra >= 0 && current is { } area && WorkArea.SavedFor(area) is not null) WorkArea.RestoreSaved();
+
+        strips.Top.Set(monitor, topPixels);
+        strips.Bottom.Set(monitor, Math.Max(0, extra));
+        if (extra >= 0 || explorerStrip == 0) return;
+
+        // Lower than Explorer's strip: move the work area's bottom edge directly (Windows may undo it).
+        current = WorkArea.Of(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
         if (current is not { } now) return;
         var original = WorkArea.SavedFor(now) ?? now;
-        var barPixels = (int)Math.Round(DesiredHeight * DpiScale);
-        var wanted = original with { Bottom = bounds.Bottom - barPixels };
-        // Only the bottom edge, and only when Explorer's strip is really at the bottom.
-        if (original.Bottom < bounds.Bottom - 4 * barPixels || original.Bottom > bounds.Bottom) return;
-        if (now == wanted) return;
-        if (WorkArea.SavedFor(now) is null && bounds.Bottom - original.Bottom == barPixels) return;
-        WorkArea.Set(original, wanted);
+        var wanted = now with { Bottom = bounds.Bottom - bottomPixels };
+        if (now != wanted) WorkArea.Set(original, wanted);
     }
 
     protected override nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
         const int WM_SETTINGCHANGE = 0x1A, SPI_SETWORKAREA = 0x2F;
+        // Windows' background changed while NewDesk's desktop is off: the glass shows the new picture.
+        if (msg == WM_SETTINGCHANGE && wParam == WindowsWallpaper.SettingChanged && Look.Glass && !App.IsDesktopEnabled)
+            Dispatcher.BeginInvoke(Glass.UseWindowsPicture, DispatcherPriority.Background);
         if (msg == WM_SETTINGCHANGE && wParam == SPI_SETWORKAREA)
         {
             // Explorer may set its own work area again; follow up, but never fight it in a loop.
@@ -1043,9 +1275,49 @@ public partial class TaskbarWindow : AppBarWindow
 public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, double TaskIconSize, double StartWidth, double StartGlyph, double PillHeight,
     double HighlightSize, CornerRadius HighlightRadius, Thickness IndicatorMargin, double ControlSize, CornerRadius ControlRadius, double TrayWidth)
 {
-    public static BarMetrics For(ShellTheme theme, int height)
+    public static BarMetrics For(ShellTheme theme, int height, BarRole role = BarRole.Taskbar)
     {
         var scale = height / 48.0;
+        if (role == BarRole.Dock)
+        {
+            // The Mac dock: a plate a little above the screen's edge, large rounded-square icons with a
+            // small dot under the running ones, and a rounded square behind the icon on hover.
+            var plate = height - Math.Max(4, Math.Round(height * 0.08));
+            var icon = Math.Round(plate * 0.72);
+            var room = Math.Max(1, Math.Floor((plate - icon) / 2 - theme.IndicatorHeight) / 2);
+            var control = Math.Round(icon * 0.7);
+            return new BarMetrics(
+                ButtonHeight: plate,
+                TaskButtonWidth: icon + Math.Round(plate * 0.12),
+                TaskIconSize: icon,
+                StartWidth: icon + Math.Round(plate * 0.12),
+                StartGlyph: icon,
+                PillHeight: Math.Round(icon * 0.75),
+                HighlightSize: icon + 6,
+                HighlightRadius: new CornerRadius(Math.Round((icon + 6) * 0.26)),
+                IndicatorMargin: new Thickness(0, 0, 0, room),
+                ControlSize: control,
+                ControlRadius: new CornerRadius(Math.Round(control * 0.3)),
+                TrayWidth: control);
+        }
+        if (role == BarRole.TopBar)
+        {
+            // The Mac top bar: small items whose highlight is a capsule.
+            var item = height - 4;
+            return new BarMetrics(
+                ButtonHeight: item,
+                TaskButtonWidth: Math.Round(height * 1.2),
+                TaskIconSize: Math.Round(height * 0.6),
+                StartWidth: height + 8,
+                StartGlyph: Math.Max(14, height - 10),
+                PillHeight: item,
+                HighlightSize: double.NaN,
+                HighlightRadius: new CornerRadius(item / 2),
+                IndicatorMargin: new Thickness(0),
+                ControlSize: item,
+                ControlRadius: new CornerRadius(item / 2),
+                TrayWidth: height - 2);
+        }
         if (theme.IsMaterial)
         {
             // Android's desktop taskbar: round icons, a slightly larger circle on hover, and the

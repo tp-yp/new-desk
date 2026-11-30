@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Rectangle = System.Windows.Shapes.Rectangle;
 using System.Windows.Threading;
 using ManagedShell;
 using ManagedShell.AppBar;
@@ -35,46 +36,76 @@ internal static class Screenshots
 
             Icons(Path.Combine(folder, "icons.png"));
             DesktopIcons(Path.Combine(folder, "desktop-checkboxes.png"));
+            // A known "desktop picture" for the Mac look's glass, so the pictures show what it does.
+            var picture = new LinearGradientBrush(
+                [new GradientStop(Color.FromRgb(0x2E, 0x6F, 0xE8), 0), new GradientStop(Color.FromRgb(0xB9, 0x5C, 0xE0), 0.45),
+                 new GradientStop(Color.FromRgb(0xF2, 0x9B, 0x52), 0.8), new GradientStop(Color.FromRgb(0x3C, 0xC4, 0xA8), 1)],
+                new Point(0, 0), new Point(1, 1));
+            picture.Freeze();
+            Glass.UseBrush(picture);
+            UiSettings.Current.Style = ShellStyle.Mac; // only in memory: the Mac look's own layout below
+            foreach (var light in new[] { true, false })
+                MacBars(shell, network, status, folder, light, picture);
+            // The same glass on the other looks' taskbars, at the usual level and at a very clear one.
             foreach (var style in new[] { ShellStyle.Windows11, ShellStyle.Material })
+            foreach (var light in new[] { true, false })
+            foreach (var level in new[] { ShellTheme.DefaultTransparencyLevel, 80 })
+            {
+                UiSettings.Current.Style = style;
+                Theme.Use(new ShellTheme(style, light, null, transparency: true, level));
+                status.ApplyTheme();
+                var glassBar = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "Ctrl+Alt+Shift+F12");
+                glassBar.Show();
+                SaveOver(glassBar, picture, Path.Combine(folder, $"{(style == ShellStyle.Material ? "material" : "win11")}-{(light ? "light" : "dark")}-taskbar-glass{level}.png"));
+                glassBar.AllowClose = true;
+                glassBar.Close();
+            }
+            UiSettings.Current.Style = ShellStyle.Windows11;
+
+            foreach (var style in new[] { ShellStyle.Windows11, ShellStyle.Material, ShellStyle.Mac })
             foreach (var light in new[] { true, false })
             {
                 Theme.Use(new ShellTheme(style, light, null, transparency: false));
+                UiSettings.Current.Style = style;
                 status.ApplyTheme();
-                var tag = $"{(style == ShellStyle.Material ? "material" : "win11")}-{(light ? "light" : "dark")}";
-
-                var bar = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "Ctrl+Alt+Shift+F12");
-                bar.Show();
-                Save(bar, Path.Combine(folder, $"{tag}-taskbar.png"));
-                bar.AllowClose = true;
-                bar.Close();
-
-                // The taskbar choices from settings: icons at the side, a low bar, both dates,
-                // the clock moved next to the apps and the volume apart from the network.
-                var saved = (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems);
-                var layout = NewDesk.Core.TaskbarLayout.SwitchZone(NewDesk.Core.TaskbarLayout.Default, NewDesk.Core.BarItem.Time);
-                layout = NewDesk.Core.TaskbarLayout.Move(layout, NewDesk.Core.BarItem.Language, +1);
-                layout = NewDesk.Core.TaskbarLayout.SetVisible(layout, NewDesk.Core.BarItem.TrayArrow, false);
-                foreach (var (height, name) in new[] { (32, "low"), (64, "tall") })
+                var tag = $"{style switch { ShellStyle.Material => "material", ShellStyle.Mac => "mac", _ => "win11" }}-{(light ? "light" : "dark")}";
+                // The Mac look's bars were taken above, with their glass.
+                if (style != ShellStyle.Mac)
                 {
-                    UiSettings.Current.AppsAlignment = NewDesk.Core.AppsAlignment.Start;
-                    UiSettings.Current.TaskbarHeight = height;
-                    UiSettings.Current.TaskbarDate = NewDesk.Core.BarDateMode.Both;
-                    UiSettings.Current.TaskbarItems = height == 32 ? layout : null;
-                    var custom = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "Ctrl+Alt+Shift+F12");
-                    custom.Show();
-                    Save(custom, Path.Combine(folder, $"{tag}-taskbar-{name}.png"));
-                    custom.AllowClose = true;
-                    custom.Close();
+                    var bar = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "Ctrl+Alt+Shift+F12");
+                    bar.Show();
+                    Save(bar, Path.Combine(folder, $"{tag}-taskbar.png"));
+                    bar.AllowClose = true;
+                    bar.Close();
+
+                    // The taskbar choices from settings: icons at the side, a low bar, both dates,
+                    // the clock moved next to the apps and the volume apart from the network.
+                    var saved = (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems);
+                    var layout = NewDesk.Core.TaskbarLayout.SwitchZone(NewDesk.Core.TaskbarLayout.Default, NewDesk.Core.BarItem.Time);
+                    layout = NewDesk.Core.TaskbarLayout.Move(layout, NewDesk.Core.BarItem.Language, +1);
+                    layout = NewDesk.Core.TaskbarLayout.SetVisible(layout, NewDesk.Core.BarItem.TrayArrow, false);
+                    foreach (var (height, name) in new[] { (32, "low"), (64, "tall") })
+                    {
+                        UiSettings.Current.AppsAlignment = NewDesk.Core.AppsAlignment.Start;
+                        UiSettings.Current.TaskbarHeight = height;
+                        UiSettings.Current.TaskbarDate = NewDesk.Core.BarDateMode.Both;
+                        UiSettings.Current.TaskbarItems = height == 32 ? layout : null;
+                        var custom = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "Ctrl+Alt+Shift+F12");
+                        custom.Show();
+                        Save(custom, Path.Combine(folder, $"{tag}-taskbar-{name}.png"));
+                        custom.AllowClose = true;
+                        custom.Close();
+                    }
+                    (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems) = saved;
                 }
-                (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems) = saved;
 
                 var start = new StartMenuWindow(catalog) { ShowActivated = false, Left = 0, Top = 0 };
-                start.Width = style == ShellStyle.Material ? 5 * start.Drawer.TileWidth + 62 : 660;
-                start.Height = style == ShellStyle.Material ? 740 : 730;
+                start.Width = style != ShellStyle.Windows11 ? 5 * start.Drawer.TileWidth + 62 : 660;
+                start.Height = style != ShellStyle.Windows11 ? 740 : 730;
                 start.PrepareForScreenshot();
                 start.Show();
                 Save(start, Path.Combine(folder, $"{tag}-start.png"));
-                if (style == ShellStyle.Material && start.OpenFirstFolderForScreenshot() is { } sheet)
+                if (style != ShellStyle.Windows11 && start.OpenFirstFolderForScreenshot() is { } sheet)
                 {
                     Pump(() => false, TimeSpan.FromMilliseconds(1500));
                     sheet.UpdateLayout();
@@ -118,6 +149,7 @@ internal static class Screenshots
                 }
                 settings.Close();
             }
+            UiSettings.Current.Style = ShellStyle.Windows11;
             Log.Write($"Screenshots saved to {Path.GetFullPath(folder)}.");
             return 0;
         }
@@ -126,6 +158,62 @@ internal static class Screenshots
             Log.Write($"Screenshots FAILED: {ex}");
             return 1;
         }
+    }
+
+    /// <summary>
+    /// The Mac look's two bars with glass, over the known picture (as they sit on the desktop): the usual
+    /// layout, then one the user changed (clock moved left, NewDesk's menu hidden, a lower dock).
+    /// </summary>
+    private static void MacBars(ShellManager shell, NetworkStatus network, SystemStatus status, string folder, bool light, Brush picture)
+    {
+        Theme.Use(new ShellTheme(ShellStyle.Mac, light, null, transparency: true));
+        status.ApplyTheme();
+        var tag = $"mac-{(light ? "light" : "dark")}";
+        var saved = (UiSettings.Current.MacTaskbarItems, UiSettings.Current.DockHeight, UiSettings.Current.TopBarHeight);
+        foreach (var custom in new[] { false, true })
+        {
+            if (custom)
+            {
+                var layout = NewDesk.Core.TaskbarLayout.MoveToZone(NewDesk.Core.TaskbarLayout.MacDefault, NewDesk.Core.BarItem.Time, NewDesk.Core.BarZone.TopLeft);
+                layout = NewDesk.Core.TaskbarLayout.SetVisible(layout, NewDesk.Core.BarItem.Settings, false);
+                layout = NewDesk.Core.TaskbarLayout.MoveToZone(layout, NewDesk.Core.BarItem.Volume, NewDesk.Core.BarZone.Main);
+                UiSettings.Current.MacTaskbarItems = layout;
+                UiSettings.Current.DockHeight = 56;
+                UiSettings.Current.TopBarHeight = 26;
+            }
+            foreach (var role in new[] { BarRole.Dock, BarRole.TopBar })
+            {
+                var bar = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "Ctrl+Alt+Shift+F12", role);
+                bar.Show();
+                SaveOver(bar, picture, Path.Combine(folder, $"{tag}-{(role == BarRole.Dock ? "dock" : "topbar")}{(custom ? "-custom" : "")}.png"));
+                bar.AllowClose = true;
+                bar.Close();
+            }
+        }
+        (UiSettings.Current.MacTaskbarItems, UiSettings.Current.DockHeight, UiSettings.Current.TopBarHeight) = saved;
+    }
+
+    /// <summary>A see-through window drawn over the part of the screen's picture it covers.</summary>
+    private static void SaveOver(Window window, Brush picture, string file)
+    {
+        Pump(() => false, TimeSpan.FromMilliseconds(1500));
+        window.UpdateLayout();
+        var width = (int)Math.Ceiling(Math.Max(1, window.ActualWidth));
+        var height = (int)Math.Ceiling(Math.Max(1, window.ActualHeight));
+        var screen = new Rectangle { Width = SystemParameters.PrimaryScreenWidth, Height = SystemParameters.PrimaryScreenHeight, Fill = picture };
+        var canvas = new Canvas { Width = width, Height = height, ClipToBounds = true };
+        Canvas.SetLeft(screen, -window.Left);
+        Canvas.SetTop(screen, -window.Top);
+        canvas.Children.Add(screen);
+        canvas.Measure(new Size(width, height));
+        canvas.Arrange(new Rect(0, 0, width, height));
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(canvas);
+        bitmap.Render(window);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using (var stream = File.Create(file)) encoder.Save(stream);
+        Log.Write($"Screenshot {Path.GetFileName(file)} ({width}x{height}).");
     }
 
     /// <summary>The status icons at a large size, both looks, a few levels.</summary>

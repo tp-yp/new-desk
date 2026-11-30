@@ -58,7 +58,7 @@ public sealed class SettingsWindow : Window
         var styles = new UniformGrid { Columns = 3, Margin = new Thickness(-6, 0, -6, 0) };
         styles.Children.Add(StyleCard(ShellStyle.Windows11, Strings.SetStyleWindows, Strings.SetStyleWindowsHint, s.Style == ShellStyle.Windows11, enabled: true));
         styles.Children.Add(StyleCard(ShellStyle.Material, Strings.SetStyleMaterial, Strings.SetStyleMaterialHint, s.Style == ShellStyle.Material, enabled: true));
-        styles.Children.Add(StyleCard(ShellStyle.Mac, Strings.SetStyleMac, Strings.SetStyleMacHint, false, enabled: false));
+        styles.Children.Add(StyleCard(ShellStyle.Mac, Strings.SetStyleMac, Strings.SetStyleMacHint, s.Style == ShellStyle.Mac, enabled: true));
         Section(Strings.SetStyle, styles);
 
         // ---- Colours ----
@@ -77,30 +77,55 @@ public sealed class SettingsWindow : Window
         colors.Children.Add(Label(Strings.SetAccent, top: 16));
         colors.Children.Add(swatches);
         colors.Children.Add(Toggle(Strings.SetTransparency,
-            s.Style == ShellStyle.Material ? Strings.SetTransparencyHintMaterial : Strings.SetTransparencyHint, s.Transparency,
+            s.Style switch
+            {
+                ShellStyle.Material => Strings.SetTransparencyHintMaterial,
+                ShellStyle.Mac => Strings.SetTransparencyHintMac,
+                _ => Strings.SetTransparencyHint,
+            }, s.Transparency,
             on => { UiSettings.Current.Transparency = on; SaveLook(); }, top: 16));
+        colors.Children.Add(Label(Strings.SetTransparencyLevel, top: 12));
+        colors.Children.Add(Choice(
+            ShellTheme.TransparencyLevels.Select(l => (l, l == ShellTheme.DefaultTransparencyLevel ? $"{l}% ({Strings.SetHeightNormal})" : $"{l}%")).ToArray(),
+            ShellTheme.TransparencyLevels.Contains(s.TransparencyLevel) ? s.TransparencyLevel : ShellTheme.DefaultTransparencyLevel,
+            value => { UiSettings.Current.TransparencyLevel = value; SaveLook(); }));
         Section(Strings.SetColors, Card(colors));
 
-        // ---- Taskbar ----
+        // ---- Taskbar (the Mac look: the dock and the top bar) ----
         var bar = new StackPanel();
-        bar.Children.Add(Label(Strings.SetAlignment));
-        bar.Children.Add(Choice(
-            [(NewDesk.Core.AppsAlignment.Center, Strings.SetAlignCenter), (NewDesk.Core.AppsAlignment.Start, Strings.SetAlignStart)],
-            s.AppsAlignment, value => { UiSettings.Current.AppsAlignment = value; UiSettings.Save(); }));
-        bar.Children.Add(Label(Strings.SetHeight, top: 16));
-        bar.Children.Add(Choice(
-            NewDesk.Core.TaskbarLayout.Heights.Select(h => (h, h == 48 ? $"{h} ({Strings.SetHeightNormal})" : h.ToString(CultureInfo.CurrentCulture))).ToArray(),
-            NewDesk.Core.TaskbarLayout.ClampHeight(s.TaskbarHeight), value => { UiSettings.Current.TaskbarHeight = value; UiSettings.Save(); }));
+        string Size(int h, int usual) => h == usual ? $"{h} ({Strings.SetHeightNormal})" : h.ToString(CultureInfo.CurrentCulture);
+        if (s.Style == ShellStyle.Mac)
+        {
+            bar.Children.Add(Label(Strings.SetDockHeight));
+            bar.Children.Add(Choice(
+                NewDesk.Core.TaskbarLayout.DockHeights.Select(h => (h, Size(h, NewDesk.Core.TaskbarLayout.DefaultDockHeight))).ToArray(),
+                NewDesk.Core.TaskbarLayout.ClampDockHeight(s.DockHeight), value => { UiSettings.Current.DockHeight = value; UiSettings.Save(); }));
+            bar.Children.Add(Label(Strings.SetTopBarHeight, top: 16));
+            bar.Children.Add(Choice(
+                NewDesk.Core.TaskbarLayout.TopBarHeights.Select(h => (h, Size(h, NewDesk.Core.TaskbarLayout.DefaultTopBarHeight))).ToArray(),
+                NewDesk.Core.TaskbarLayout.ClampTopBarHeight(s.TopBarHeight), value => { UiSettings.Current.TopBarHeight = value; UiSettings.Save(); }));
+        }
+        else
+        {
+            bar.Children.Add(Label(Strings.SetAlignment));
+            bar.Children.Add(Choice(
+                [(NewDesk.Core.AppsAlignment.Center, Strings.SetAlignCenter), (NewDesk.Core.AppsAlignment.Start, Strings.SetAlignStart)],
+                s.AppsAlignment, value => { UiSettings.Current.AppsAlignment = value; UiSettings.Save(); }));
+            bar.Children.Add(Label(Strings.SetHeight, top: 16));
+            bar.Children.Add(Choice(
+                NewDesk.Core.TaskbarLayout.Heights.Select(h => (h, Size(h, 48))).ToArray(),
+                NewDesk.Core.TaskbarLayout.ClampHeight(s.TaskbarHeight), value => { UiSettings.Current.TaskbarHeight = value; UiSettings.Save(); }));
+        }
         bar.Children.Add(Label(Strings.SetBarDate, top: 16));
         bar.Children.Add(Choice(
             [(NewDesk.Core.BarDateMode.FollowCalendar, Strings.SetDateFollow), (NewDesk.Core.BarDateMode.Gregorian, Strings.SetDateGregorian),
              (NewDesk.Core.BarDateMode.Hebrew, Strings.SetDateHebrew), (NewDesk.Core.BarDateMode.Both, Strings.SetDateBoth)],
             s.TaskbarDate, value => { UiSettings.Current.TaskbarDate = value; UiSettings.Save(); }));
         bar.Children.Add(new TextBlock { Text = Strings.SetDateHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
-        Section(Strings.SetTaskbar, Card(bar));
+        Section(s.Style == ShellStyle.Mac ? Strings.SetDock : Strings.SetTaskbar, Card(bar));
 
         var items = new StackPanel();
-        items.Children.Add(new TextBlock { Text = Strings.SetItemsHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
+        items.Children.Add(new TextBlock { Text = s.Style == ShellStyle.Mac ? Strings.SetItemsHintMac : Strings.SetItemsHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
         items.Children.Add(_itemRows);
         items.Children.Add(PlainButton(Strings.SetResetLayout, () => SaveLayout(null)));
         BuildItemRows();
@@ -177,13 +202,25 @@ public sealed class SettingsWindow : Window
         NewDesk.Core.BarItem.Volume => Strings.ItemVolume,
         NewDesk.Core.BarItem.Battery => Strings.ItemBattery,
         NewDesk.Core.BarItem.Time => Strings.ItemTime,
+        NewDesk.Core.BarItem.ControlCenter => Strings.ItemControlCenter,
+        NewDesk.Core.BarItem.Settings => Strings.ItemSettings,
         _ => Strings.ItemDate,
+    };
+
+    private static bool IsMac => UiSettings.Current.Style == ShellStyle.Mac;
+
+    private static string ZoneName(NewDesk.Core.BarZone zone) => zone switch
+    {
+        NewDesk.Core.BarZone.Main => IsMac ? Strings.SetZoneDock : Strings.SetZoneMain,
+        NewDesk.Core.BarZone.TopLeft => Strings.SetZoneTopLeft,
+        NewDesk.Core.BarZone.TopRight => Strings.SetZoneTopRight,
+        _ => Strings.SetZoneCorner,
     };
 
     /// <summary>Saves the items' layout; the bars follow at once. Only the list is redrawn, not the window.</summary>
     private void SaveLayout(List<NewDesk.Core.BarSlot>? layout)
     {
-        UiSettings.Current.TaskbarItems = layout;
+        UiSettings.Current.SetLayout(layout);
         UiSettings.Save();
         BuildItemRows();
     }
@@ -192,9 +229,9 @@ public sealed class SettingsWindow : Window
     {
         _itemRows.Children.Clear();
         var layout = UiSettings.Current.Layout;
-        foreach (var zone in new[] { NewDesk.Core.BarZone.Main, NewDesk.Core.BarZone.Corner })
+        foreach (var zone in NewDesk.Core.TaskbarLayout.Zones(IsMac))
         {
-            _itemRows.Children.Add(Label(zone == NewDesk.Core.BarZone.Main ? Strings.SetZoneMain : Strings.SetZoneCorner, top: _itemRows.Children.Count == 0 ? 0 : 12));
+            _itemRows.Children.Add(Label(ZoneName(zone), top: _itemRows.Children.Count == 0 ? 0 : 12));
             var slots = NewDesk.Core.TaskbarLayout.InZone(layout, zone);
             for (var i = 0; i < slots.Count; i++)
                 _itemRows.Children.Add(ItemRow(layout, slots[i], first: i == 0, last: i == slots.Count - 1));
@@ -213,8 +250,27 @@ public sealed class SettingsWindow : Window
             () => SaveLayout(NewDesk.Core.TaskbarLayout.Move(layout, item, -1))));
         buttons.Children.Add(IconButton("\uE70D", Strings.SetMoveDown, !last,
             () => SaveLayout(NewDesk.Core.TaskbarLayout.Move(layout, item, +1))));
-        buttons.Children.Add(IconButton("\uE8AB", Strings.SetSwitchZone, !fixedItem,
-            () => SaveLayout(NewDesk.Core.TaskbarLayout.SwitchZone(layout, item))));
+        if (IsMac)
+        {
+            // Three parts: the button offers the other two.
+            Button? move = null;
+            move = IconButton("\uE8AB", Strings.SetMoveToZone, !fixedItem, () =>
+            {
+                var menu = new ContextMenu { PlacementTarget = move, Placement = PlacementMode.Bottom };
+                foreach (var zone in NewDesk.Core.TaskbarLayout.Zones(mac: true).Where(z => z != slot.Zone))
+                {
+                    var target = zone;
+                    var entry = new MenuItem { Header = $"{Strings.SetMoveToZone}: {ZoneName(zone)}" };
+                    entry.Click += (_, _) => SaveLayout(NewDesk.Core.TaskbarLayout.MoveToZone(layout, item, target));
+                    menu.Items.Add(entry);
+                }
+                menu.IsOpen = true;
+            });
+            buttons.Children.Add(move);
+        }
+        else
+            buttons.Children.Add(IconButton("\uE8AB", Strings.SetSwitchZone, !fixedItem,
+                () => SaveLayout(NewDesk.Core.TaskbarLayout.SwitchZone(layout, item))));
         row.Children.Add(buttons);
 
         var box = new CheckBox
@@ -416,9 +472,15 @@ public sealed class SettingsWindow : Window
                 Box(156, 100, 34, 10, new SolidColorBrush(Color.FromRgb(0xE3, 0xDE, 0xF0)), 5);
                 break;
             default:
-                Box(0, 0, 196, 9, new SolidColorBrush(Color.FromArgb(0xC0, 0xF8, 0xF8, 0xF8)), 0); // menu bar
-                Box(46, 94, 104, 14, new SolidColorBrush(Color.FromArgb(0xB0, 0xF8, 0xF8, 0xF8)), 5); // dock
-                for (var i = 0; i < 7; i++) Box(51 + i * 14, 96.5, 9, 9, new SolidColorBrush(Color.FromRgb(dark.R, dark.G, dark.B)), 2.5);
+                var glass = new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF));
+                var ink = new SolidColorBrush(Color.FromArgb(0xD0, dark.R, dark.G, dark.B));
+                Box(0, 0, 196, 10, glass, 0);                            // top bar
+                for (var i = 0; i < 4; i++) Box(5 + i * 9, 3, 5, 4, ink, 1);   // NewDesk's menu and status, left
+                Box(160, 3, 31, 4, ink, 2);                              // date and time, right
+                Box(30, 60, 136, 28, new SolidColorBrush(Color.FromArgb(0xE8, 0xF8, 0xF8, 0xF8)), 8); // apps
+                for (var i = 0; i < 6; i++) Box(40 + i * 20, 68, 12, 12, icon, 3.5);
+                Box(52, 93, 92, 15, glass, 6);                           // dock
+                for (var i = 0; i < 6; i++) Box(57 + i * 14, 95.5, 10, 10, i == 0 ? icon : new SolidColorBrush(Color.FromRgb(0xF2, 0x9B, 0x52)), 3);
                 break;
         }
         return canvas;

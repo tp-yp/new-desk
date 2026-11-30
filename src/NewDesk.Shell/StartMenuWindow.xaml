@@ -146,7 +146,7 @@
                 <StackPanel>
                     <Grid Width="{Binding Drawer.HaloSize, RelativeSource={RelativeSource AncestorType=Window}}"
                           Height="{Binding Drawer.HaloSize, RelativeSource={RelativeSource AncestorType=Window}}">
-                        <Ellipse x:Name="Halo" Fill="Transparent" />
+                        <Border x:Name="Halo" Background="Transparent" CornerRadius="{Binding Drawer.HaloRadius, RelativeSource={RelativeSource AncestorType=Window}}" />
                         <Image Source="{Binding Icon, Converter={StaticResource Adaptive}}" RenderOptions.BitmapScalingMode="HighQuality"
                                Width="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}"
                                Height="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}" />
@@ -158,11 +158,11 @@
             </Button>
             <DataTemplate.Triggers>
                 <Trigger SourceName="Tile" Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Halo" Property="Fill" Value="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <Setter TargetName="Halo" Property="Background" Value="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                 </Trigger>
                 <!-- Something is dragged onto it and will make a folder with it. -->
                 <Trigger SourceName="Tile" Property="Tag" Value="group">
-                    <Setter TargetName="Halo" Property="Fill" Value="{Binding AccentSoftBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <Setter TargetName="Halo" Property="Background" Value="{Binding AccentSoftBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                 </Trigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -177,10 +177,12 @@
                 <StackPanel>
                     <Grid Width="{Binding Drawer.HaloSize, RelativeSource={RelativeSource AncestorType=Window}}"
                           Height="{Binding Drawer.HaloSize, RelativeSource={RelativeSource AncestorType=Window}}">
-                        <Ellipse x:Name="Halo" Fill="Transparent" />
-                        <Ellipse Fill="{Binding FolderPlateBrush, RelativeSource={RelativeSource AncestorType=Window}}"
-                                 Width="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}"
-                                 Height="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <Border x:Name="Halo" Background="Transparent" CornerRadius="{Binding Drawer.HaloRadius, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <!-- The folder's plate: a circle (Android), a rounded square like the icons (Mac). -->
+                        <Border Background="{Binding FolderPlateBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CornerRadius="{Binding Drawer.PlateRadius, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Width="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Height="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}" />
                         <ItemsControl ItemsSource="{Binding Preview}" Focusable="False" HorizontalAlignment="Center" VerticalAlignment="Center">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -203,10 +205,10 @@
             </Button>
             <DataTemplate.Triggers>
                 <Trigger SourceName="Tile" Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Halo" Property="Fill" Value="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <Setter TargetName="Halo" Property="Background" Value="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                 </Trigger>
                 <Trigger SourceName="Tile" Property="Tag" Value="group">
-                    <Setter TargetName="Halo" Property="Fill" Value="{Binding AccentSoftBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <Setter TargetName="Halo" Property="Background" Value="{Binding AccentSoftBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                 </Trigger>
             </DataTemplate.Triggers>
         </DataTemplate>
