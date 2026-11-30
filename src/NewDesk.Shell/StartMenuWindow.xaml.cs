@@ -33,6 +33,24 @@ public sealed record ExplorerSearchItem(string Text)
     public string Label => string.Format(CultureInfo.CurrentCulture, Strings.StartSearchExplorer, Text);
 }
 
+/// <summary>Sizes in the Material app drawer, from the user's choices (icon size, columns, names shown).</summary>
+public sealed record DrawerMetrics(double IconSize, int Columns, bool Labels)
+{
+    /// <summary>The hover circle around an icon: a little larger than the icon.</summary>
+    public double HaloSize => IconSize + 10;
+    public double TileWidth => Labels ? Math.Max(88, IconSize + 30) : IconSize + 24;
+    public double TileHeight => 6 + HaloSize + (Labels ? 22 : 0) + 8;
+    public double LabelWidth => TileWidth - 8;
+    public double MiniIconSize => Math.Round(IconSize * 0.30);
+    public Visibility LabelVisibility => Labels ? Visibility.Visible : Visibility.Collapsed;
+
+    public static DrawerMetrics FromSettings()
+    {
+        var s = UiSettings.Current;
+        return new DrawerMetrics(s.DrawerIconSizeValid, s.DrawerColumnsValid, s.DrawerLabels);
+    }
+}
+
 /// <summary>
 /// NewDesk's Start menu: pinned programs, all programs, search, and the power and account buttons.
 /// One window serves every monitor; it opens above the taskbar it was called from, and closes as
@@ -41,7 +59,18 @@ public sealed record ExplorerSearchItem(string Text)
 public partial class StartMenuWindow : Window
 {
     private const double Gap = 12;
-    private double MenuWidth => Look.IsMaterial ? 580 : 660;
+    /// <summary>Material: as wide as the drawer's columns (the user chooses how many, and the icon size).</summary>
+    private double MenuWidth => Look.IsMaterial ? Math.Max(440, Drawer.Columns * Drawer.TileWidth + 2 * 20 + 2 + 20) : 660;
+
+    public static readonly DependencyProperty DrawerProperty =
+        DependencyProperty.Register(nameof(Drawer), typeof(DrawerMetrics), typeof(StartMenuWindow), new PropertyMetadata(DrawerMetrics.FromSettings()));
+
+    /// <summary>Sizes of the Material drawer's tiles (bound from the templates).</summary>
+    public DrawerMetrics Drawer
+    {
+        get => (DrawerMetrics)GetValue(DrawerProperty);
+        set => SetValue(DrawerProperty, value);
+    }
     private double MenuHeight => Look.IsMaterial ? 740 : 730;
 
     private readonly AppCatalog _catalog;
@@ -60,6 +89,8 @@ public partial class StartMenuWindow : Window
     public Brush AccentBrush { get; }
     public Brush AccentSoftBrush { get; }
     public Brush ChipBrush { get; }
+    /// <summary>The round plate of a folder in the Material drawer.</summary>
+    public Brush FolderPlateBrush { get; }
     public ShellTheme Look { get; }
 
     private PinFolderItem? _openFolder;
@@ -80,6 +111,8 @@ public partial class StartMenuWindow : Window
         AccentBrush = theme.Accent;
         AccentSoftBrush = theme.AccentSoft;
         ChipBrush = theme.Chip;
+        FolderPlateBrush = theme.TileOff;
+        Drawer = DrawerMetrics.FromSettings();
 
         InitializeComponent();
 
@@ -116,6 +149,7 @@ public partial class StartMenuWindow : Window
         catalog.Pinned.CollectionChanged += (_, _) => { UpdatePinnedEmpty(); UpdateSuggested(); };
         DrawerList.ItemsSource = catalog.Drawer;
         UpdateSuggested();
+        UiSettings.Changed += OnSettingsChanged;
         catalog.Loaded += UpdatePinnedEmpty;
 
         _searchDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
@@ -136,6 +170,7 @@ public partial class StartMenuWindow : Window
             e.Cancel = true;
             HideMenu(fromDeactivate: false);
         }
+        else UiSettings.Changed -= OnSettingsChanged;
         base.OnClosing(e);
     }
 
@@ -181,10 +216,22 @@ public partial class StartMenuWindow : Window
     private void UpdateSuggested()
     {
         if (!Look.IsMaterial) return;
-        var apps = _catalog.Pinned.OfType<AppItem>().Take(5).ToList();
+        var apps = _catalog.Pinned.OfType<AppItem>().Take(Drawer.Columns).ToList();
         SuggestedList.ItemsSource = apps;
         SuggestedList.Visibility = DrawerDivider.Visibility = apps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    /// <summary>The user changed the drawer's grid in settings: the tiles and the menu's width follow.</summary>
+    private void OnSettingsChanged()
+    {
+        var metrics = DrawerMetrics.FromSettings();
+        if (metrics == Drawer) return;
+        Drawer = metrics;
+        UpdateSuggested();
+        if (IsVisible && _barHandle != 0) PlaceAbove(_barHandle);
+    }
+
+    private nint _barHandle;
 
     private void OnDrawerWheel(object sender, MouseWheelEventArgs e)
     {
@@ -226,6 +273,7 @@ public partial class StartMenuWindow : Window
     {
         _catalog.Refresh();
         ResetView();
+        _barHandle = barHandle;
         PlaceAbove(barHandle);
         Show();
         Activate();
@@ -237,6 +285,14 @@ public partial class StartMenuWindow : Window
 
     /// <summary>For the screenshot check in CI: the menu as it looks when it opens.</summary>
     internal void PrepareForScreenshot() => ResetView();
+
+    /// <summary>For the screenshot check in CI: opens the drawer's first folder and returns the sheet to picture.</summary>
+    internal FrameworkElement? OpenFirstFolderForScreenshot()
+    {
+        if (_catalog.Drawer.OfType<PinFolderItem>().FirstOrDefault() is not { } folder) return null;
+        OpenPinFolder(folder);
+        return FolderSheet;
+    }
 
     private void HideMenu(bool fromDeactivate)
     {
@@ -539,12 +595,28 @@ public partial class StartMenuWindow : Window
 
     // ---- The user's own folders in the pinned area ----
 
+    /// <summary>True while the open folder is one of the Material drawer's (else one of the pinned area's).</summary>
+    private bool _folderInDrawer;
+
     private void OpenPinFolder(PinFolderItem folder, bool rename = false)
     {
         _openFolder = folder;
+        _folderInDrawer = Look.IsMaterial;
         FolderName.Text = folder.Name;
+        FolderApps.ItemTemplate = (DataTemplate)Resources[Look.IsMaterial ? "DrawerAppTile" : "FolderAppTile"];
         FolderApps.ItemsSource = folder.Apps;
-        FolderPopup.PlacementTarget = PinnedPage;
+        if (Look.IsMaterial)
+        {
+            // Android: a round-cornered sheet as wide as up to four of its programs.
+            var columns = Math.Clamp(folder.Apps.Count, 2, 4);
+            FolderSheet.Width = columns * Drawer.TileWidth + 2 * 20 + 2;
+            FolderSheet.CornerRadius = Look.PanelRadius;
+            FolderSheet.Padding = new Thickness(20, 18, 20, 14);
+            FolderName.BorderThickness = new Thickness(0);
+            FolderName.Background = Brushes.Transparent;
+            FolderName.Foreground = TextBrush;
+        }
+        FolderPopup.PlacementTarget = Home;
         FolderPopup.IsOpen = true;
         if (rename)
         {
@@ -570,12 +642,148 @@ public partial class StartMenuWindow : Window
 
     private void CommitFolderName()
     {
-        if (_openFolder is { } folder && FolderName.Text.Trim() is { Length: > 0 } name && name != folder.Name)
+        if (_openFolder is not { } folder || FolderName.Text.Trim() is not { Length: > 0 } name || name == folder.Name) return;
+        // The rename rebuilds the list; keep the open popup pointing at the new folder entry.
+        if (_folderInDrawer)
+        {
+            _catalog.DrawerRename(folder, name);
+            _openFolder = _catalog.DrawerFolders.FirstOrDefault(f => f.Name == name && f.Apps.SequenceEqual(folder.Apps));
+        }
+        else
         {
             _catalog.RenameFolder(folder, name);
-            // The rename rebuilt the pinned area; keep the open popup pointing at the new folder entry.
             _openFolder = _catalog.PinFolders.FirstOrDefault(f => f.Name == name && f.Apps.SequenceEqual(folder.Apps));
         }
+    }
+
+    // ---- Material drawer: drag a program or folder to move it, or a program onto another to make a folder ----
+
+    private const string DrawerFormat = "NewDesk.DrawerEntry";
+
+    private void OnDrawerPress(object sender, MouseButtonEventArgs e)
+    {
+        _pressAt = e.GetPosition(this);
+        _pressed = (sender as FrameworkElement)?.DataContext;
+    }
+
+    private void OnDrawerMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _pressed is not (AppItem or PinFolderItem) || sender is not FrameworkElement tile) return;
+        var moved = e.GetPosition(this) - _pressAt;
+        if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        var item = _pressed;
+        _pressed = null;
+        tile.ReleaseMouseCapture();
+        // A program dragged out of an open folder: the folder closes, the program can go anywhere in the drawer.
+        if (FolderPopup.IsOpen) FolderPopup.IsOpen = false;
+        try
+        {
+            DragDrop.DoDragDrop(tile, new DataObject(DrawerFormat, item), DragDropEffects.Move);
+        }
+        finally { ClearDrawerDrop(); }
+    }
+
+    private static object? DraggedEntry(DragEventArgs e) => e.Data.GetDataPresent(DrawerFormat) ? e.Data.GetData(DrawerFormat) : null;
+
+    private Button? _dropTile;
+
+    /// <summary>Where a drop on this tile goes: into a folder with it (middle), or before or after it (sides).</summary>
+    private static (bool Group, bool After) DropPlace(FrameworkElement tile, DragEventArgs e, object dragged)
+    {
+        // Positions inside the tile follow the reading direction, so "before" is the right side in Hebrew.
+        var x = e.GetPosition(tile).X / Math.Max(1, tile.ActualWidth);
+        var group = dragged is AppItem && tile.DataContext is AppItem or PinFolderItem && x is > 0.25 and < 0.75;
+        return (group, x >= 0.5);
+    }
+
+    private void OnDrawerDragOver(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not Button tile || DraggedEntry(e) is not { } dragged || tile.DataContext == dragged || !DrawerList.IsAncestorOf(tile))
+        {
+            e.Effects = DragDropEffects.None;
+            if (sender is Button other && DrawerList.IsAncestorOf(other) && DraggedEntry(e) is { } same && other.DataContext == same) ClearDrawerDrop();
+            return;
+        }
+        e.Effects = DragDropEffects.Move;
+        var (group, after) = DropPlace(tile, e, dragged);
+        if (_dropTile != tile && _dropTile is not null) _dropTile.Tag = null;
+        _dropTile = tile;
+        tile.Tag = group ? "group" : null;
+        if (group)
+        {
+            DrawerDropMark.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var at = tile.TranslatePoint(new Point(after ? tile.ActualWidth : 0, 0), DrawerDropLayer);
+        Canvas.SetLeft(DrawerDropMark, at.X - DrawerDropMark.Width / 2);
+        Canvas.SetTop(DrawerDropMark, at.Y + 8);
+        DrawerDropMark.Height = Math.Max(16, Drawer.HaloSize);
+        DrawerDropMark.Visibility = Visibility.Visible;
+    }
+
+    private void OnDrawerDragLeave(object sender, DragEventArgs e)
+    {
+        if (sender is Button tile) tile.Tag = null;
+    }
+
+    private void OnDrawerDrop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not Button tile || DraggedEntry(e) is not { } dragged || tile.DataContext is not { } target || target == dragged || !DrawerList.IsAncestorOf(tile))
+        {
+            ClearDrawerDrop();
+            return;
+        }
+        var (group, after) = DropPlace(tile, e, dragged);
+        ClearDrawerDrop();
+        if (group && dragged is AppItem app) _catalog.DrawerGroup(app, target);
+        else _catalog.DrawerMove(dragged, target, after);
+    }
+
+    /// <summary>Dropped on the drawer's empty space: the program or folder goes to the end.</summary>
+    private void OnDrawerEmptyDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = DraggedEntry(e) is not null ? DragDropEffects.Move : DragDropEffects.None;
+        if (_dropTile is not null) { _dropTile.Tag = null; _dropTile = null; }
+        DrawerDropMark.Visibility = Visibility.Collapsed;
+        e.Handled = true;
+    }
+
+    private void OnDrawerEmptyDrop(object sender, DragEventArgs e)
+    {
+        ClearDrawerDrop();
+        if (DraggedEntry(e) is not { } dragged || _catalog.Drawer.LastOrDefault() is not { } last || last == dragged) return;
+        _catalog.DrawerMove(dragged, last, after: true);
+        e.Handled = true;
+    }
+
+    /// <summary>While dragging near the top or bottom of the drawer, it scrolls.</summary>
+    private void OnDrawerScrollDragOver(object sender, DragEventArgs e)
+    {
+        if (DraggedEntry(e) is null) return;
+        var y = e.GetPosition(DrawerScroll).Y;
+        const double zone = 36;
+        if (y < zone) DrawerScroll.ScrollToVerticalOffset(DrawerScroll.VerticalOffset - (zone - y) / 3);
+        else if (y > DrawerScroll.ActualHeight - zone) DrawerScroll.ScrollToVerticalOffset(DrawerScroll.VerticalOffset + (y - DrawerScroll.ActualHeight + zone) / 3);
+    }
+
+    private void ClearDrawerDrop()
+    {
+        if (_dropTile is not null) _dropTile.Tag = null;
+        _dropTile = null;
+        DrawerDropMark.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>Right click on the drawer's empty space: sort by name, or the drawer's settings.</summary>
+    private void OnDrawerEmptyRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.Handled) return;
+        var menu = new ContextMenu { PlacementTarget = DrawerScroll, Placement = PlacementMode.MousePoint };
+        menu.Items.Add(MenuItem(Strings.StartSortByName, _catalog.DrawerSortByName));
+        menu.Items.Add(MenuItem(Strings.StartDrawerSettings, () => OnNewDeskSettingsClick(this, new RoutedEventArgs())));
+        menu.IsOpen = true;
+        e.Handled = true;
     }
 
     // ---- Drag a pinned program onto another, or onto a folder, to group them ----
@@ -702,8 +910,25 @@ public partial class StartMenuWindow : Window
             }
             else menu.Items.Add(MenuItem(Strings.StartPin, () => _catalog.Pin(app)));
 
-            // The user's folders in the pinned area (the Material drawer has no folders).
-            if (Look.IsMaterial) { }
+            // Folders: the drawer's in the Material look, the pinned area's in the Windows 11 look.
+            if (Look.IsMaterial)
+            {
+                if (_catalog.DrawerFolderOf(app) is not null)
+                    menu.Items.Add(MenuItem(Strings.StartTakeOutOfFolder, () => { _catalog.DrawerTakeOut(app); FolderPopup.IsOpen = false; }));
+                else
+                {
+                    var folders = new MenuItem { Header = Strings.StartAddToFolder };
+                    foreach (var f in _catalog.DrawerFolders.ToList())
+                        folders.Items.Add(MenuItem(f.Name, () => _catalog.DrawerAddToFolder(app, f)));
+                    if (folders.Items.Count > 0) folders.Items.Add(new Separator());
+                    folders.Items.Add(MenuItem(Strings.StartNewFolderItem, () =>
+                    {
+                        _catalog.DrawerNewFolder(app);
+                        if (_catalog.DrawerFolderOf(app) is { } made) OpenPinFolder(made, rename: true);
+                    }));
+                    menu.Items.Add(folders);
+                }
+            }
             else if (_catalog.FolderOf(app) is not null)
                 menu.Items.Add(MenuItem(Strings.StartTakeOutOfFolder, () => { _catalog.TakeOutOfFolder(app); FolderPopup.IsOpen = false; }));
             else
@@ -744,9 +969,17 @@ public partial class StartMenuWindow : Window
         {
             menu.Items.Add(MenuItem(Strings.StartOpenFolder, () => OpenPinFolder(pinFolder)));
             menu.Items.Add(MenuItem(Strings.StartRenameFolder, () => OpenPinFolder(pinFolder, rename: true)));
-            if (_catalog.Pinned.IndexOf(pinFolder) > 0) menu.Items.Add(MenuItem(Strings.StartMoveToFront, () => _catalog.MoveToFront(pinFolder)));
-            menu.Items.Add(new Separator());
-            menu.Items.Add(MenuItem(Strings.StartUngroup, () => _catalog.Ungroup(pinFolder)));
+            if (Look.IsMaterial)
+            {
+                menu.Items.Add(new Separator());
+                menu.Items.Add(MenuItem(Strings.StartUngroup, () => _catalog.DrawerUngroup(pinFolder)));
+            }
+            else
+            {
+                if (_catalog.Pinned.IndexOf(pinFolder) > 0) menu.Items.Add(MenuItem(Strings.StartMoveToFront, () => _catalog.MoveToFront(pinFolder)));
+                menu.Items.Add(new Separator());
+                menu.Items.Add(MenuItem(Strings.StartUngroup, () => _catalog.Ungroup(pinFolder)));
+            }
         }
         else if (item is ExplorerSearchItem search)
         {

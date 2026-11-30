@@ -108,6 +108,16 @@ internal static class Strings
     public const string StartTakeOutOfFolder = "הוצא מהתיקייה";
     public const string StartRenameFolder = "שנה שם";
     public const string StartUngroup = "פרק את התיקייה";
+    public const string StartWindowsTools = "כלי Windows";
+    public const string StartSortByName = "סדר לפי שם (מבטל את הסידור והתיקיות שלך)";
+    public const string StartDrawerSettings = "הגדרות המגש";
+    public const string SetDrawer = "מגש היישומים (מראה אנדרואיד)";
+    public const string SetDrawerHint = "גוררים יישום כדי לשנות את מקומו, או על יישום אחר כדי ליצור תיקייה. לחיצה ימנית על מקום ריק: סידור לפי שם.";
+    public const string SetDrawerColumns = "מספר עמודות ברשת";
+    public const string SetDrawerIconSize = "גודל הסמלים";
+    public const string SetDrawerLabels = "שמות היישומים מתחת לסמלים";
+    public const string SetIconSmall = "קטן";
+    public const string SetIconLarge = "גדול";
     public const string StartDragHint = "אפשר לגרור אפליקציה על אחרת כדי ליצור תיקייה.";
     public const string StartSearchExplorer = "חפש \"{0}\" בסייר הקבצים";
     public const string StartOpenFolder = "פתח תיקייה";

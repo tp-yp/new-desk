@@ -104,8 +104,11 @@ internal sealed class AppCatalog
     /// <summary>The pinned area: programs (<see cref="AppItem"/>) and the user's folders (<see cref="PinFolderItem"/>).</summary>
     public ObservableCollection<object> Pinned { get; } = [];
     public ObservableCollection<FileItem> Recent { get; } = [];
-    /// <summary>The Material app drawer: every program (folders opened up), by name.</summary>
-    public ObservableCollection<AppItem> Drawer { get; } = [];
+    /// <summary>
+    /// The Material app drawer: programs (<see cref="AppItem"/>) and folders (<see cref="PinFolderItem"/>)
+    /// in the order the user dragged them to.
+    /// </summary>
+    public ObservableCollection<object> Drawer { get; } = [];
     public bool IsLoaded { get; private set; }
     public event Action? Loaded;
 
@@ -219,9 +222,7 @@ internal sealed class AppCatalog
     /// <summary>Lays out "All apps" again, keeping open folders open.</summary>
     private void RebuildAll()
     {
-        Drawer.Clear();
-        foreach (var app in _apps.Where(a => !a.App.Hidden).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase))
-            Drawer.Add(app);
+        RebuildDrawer();
         var top = _apps.Where(a => !a.App.Hidden && a.App.Folder is null).Select(a => (Name: a.Name, Row: (object)a))
             .Concat(_folders.Values.Select(f => (Name: f.Name, Row: (object)f)))
             .OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase);
@@ -338,11 +339,137 @@ internal sealed class AppCatalog
         RebuildPinned();
     }
 
+    // ---- The Material app drawer: the user's order and folders ----
+
+    public static string DrawerFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NewDesk", "drawer.json");
+
+    private List<StartPin>? _drawer;
+
+    /// <summary>Raised after the drawer's order or folders changed.</summary>
+    public event Action? DrawerChanged;
+
+    /// <summary>Lays out the drawer from its saved order, adding newly installed programs.</summary>
+    private void RebuildDrawer()
+    {
+        if (_apps.Count == 0) return;
+        var apps = _apps.Select(a => a.App).ToList();
+        if (_drawer is null)
+        {
+            try { _drawer = StartPinList.Load(DrawerFile); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write($"Start: could not read the drawer order: {ex.Message}"); }
+            if (_drawer is null or { Count: 0 })
+            {
+                _drawer = DrawerLayout.Defaults(apps, Strings.StartWindowsTools);
+                SaveDrawerFile();
+            }
+        }
+        var merged = DrawerLayout.Merge(_drawer, apps, Strings.StartWindowsTools);
+        if (!ReferenceEquals(merged, _drawer))
+        {
+            _drawer = merged;
+            SaveDrawerFile();
+        }
+        ShowDrawer();
+    }
+
+    private void ShowDrawer()
+    {
+        Drawer.Clear();
+        foreach (var pin in _drawer ?? [])
+        {
+            if (!pin.IsFolder)
+            {
+                if (Installed(pin.AppId!) is { } item) Drawer.Add(item);
+                continue;
+            }
+            var apps = pin.Apps!.Select(Installed).OfType<AppItem>().ToList();
+            if (apps.Count > 0) Drawer.Add(new PinFolderItem(pin, apps));
+        }
+        DrawerChanged?.Invoke();
+    }
+
+    private void SaveDrawerFile()
+    {
+        try { StartPinList.Save(DrawerFile, _drawer ?? []); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write($"Start: could not save the drawer order: {ex.Message}"); }
+    }
+
+    private void SaveDrawer(List<StartPin> layout)
+    {
+        if (ReferenceEquals(layout, _drawer)) return;
+        _drawer = layout;
+        SaveDrawerFile();
+        ShowDrawer();
+    }
+
+    private StartPin? DrawerEntryOf(object entry) => entry switch
+    {
+        PinFolderItem folder => folder.Pin,
+        AppItem app => _drawer?.FirstOrDefault(p => !p.IsFolder && p.Holds(app.App.Id)),
+        _ => null,
+    };
+
+    /// <summary>The drawer folder a program is in, if any.</summary>
+    public PinFolderItem? DrawerFolderOf(AppItem item) => Drawer.OfType<PinFolderItem>().FirstOrDefault(f => f.Apps.Contains(item));
+
+    public IEnumerable<PinFolderItem> DrawerFolders => Drawer.OfType<PinFolderItem>();
+
+    /// <summary>Drag and drop: puts a program or a folder before or after another entry.</summary>
+    public void DrawerMove(object dragged, object target, bool after)
+    {
+        if (_drawer is null || DrawerEntryOf(target) is not { } to) return;
+        SaveDrawer(dragged switch
+        {
+            AppItem app => DrawerLayout.Move(_drawer, app.App.Id, null, to, after),
+            PinFolderItem folder => DrawerLayout.Move(_drawer, null, folder.Pin, to, after),
+            _ => _drawer,
+        });
+    }
+
+    /// <summary>Drag and drop: a program dropped on another makes a folder; dropped on a folder, it joins it.</summary>
+    public void DrawerGroup(AppItem dragged, object target)
+    {
+        if (_drawer is null || DrawerEntryOf(target) is not { } pin || target == dragged) return;
+        SaveDrawer(StartPinList.Group(_drawer, dragged.App.Id, pin, Strings.StartNewFolder));
+    }
+
+    public void DrawerAddToFolder(AppItem item, PinFolderItem folder)
+    {
+        if (_drawer is not null) SaveDrawer(StartPinList.Group(_drawer, item.App.Id, folder.Pin, Strings.StartNewFolder));
+    }
+
+    public void DrawerNewFolder(AppItem item) { if (_drawer is not null) SaveDrawer(StartPinList.NewFolder(_drawer, item.App.Id, Strings.StartNewFolder)); }
+
+    public void DrawerTakeOut(AppItem item) { if (_drawer is not null) SaveDrawer(StartPinList.TakeOut(_drawer, item.App.Id)); }
+
+    public void DrawerRename(PinFolderItem folder, string name)
+    {
+        name = name.Trim();
+        if (_drawer is null || name.Length == 0 || name == folder.Name) return;
+        SaveDrawer(StartPinList.Rename(_drawer, folder.Pin, name));
+    }
+
+    public void DrawerUngroup(PinFolderItem folder) { if (_drawer is not null) SaveDrawer(StartPinList.Ungroup(_drawer, folder.Pin)); }
+
+    /// <summary>Back to the first layout: programs and folders by name, the user's own folders gone.</summary>
+    public void DrawerSortByName()
+    {
+        if (_apps.Count == 0) return;
+        SaveDrawer(DrawerLayout.Defaults(_apps.Select(a => a.App).ToList(), Strings.StartWindowsTools));
+    }
+
     /// <summary>Fetches the item's icon on the worker thread and hands it to the UI when ready.</summary>
     public void LoadIcon(IconItem item, string path)
     {
         _work.Add(() =>
         {
+            // A large, sharp icon from Windows' image factory; the 32-pixel icon when it has none.
+            if (ShellImages.Icon(path, 96) is { } large)
+            {
+                var image = AdaptiveIcons.ToBitmap(large);
+                _ui.BeginInvoke(() => item.Icon = image);
+                return;
+            }
             var handle = WindowsPins.LargeIcon(new PinnedApp(path, null, null, ""));
             if (handle == 0) return;
             try

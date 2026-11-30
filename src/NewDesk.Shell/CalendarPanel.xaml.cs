@@ -257,7 +257,8 @@ public partial class CalendarPanel : PanelWindow
     private void UpdateTime()
     {
         var now = DateTime.Now;
-        BigTime.Text = now.ToString("T", CultureInfo.CurrentCulture);
+        // Android shows hours and minutes only; the Windows 11 look keeps the seconds.
+        BigTime.Text = now.ToString(Look.IsMaterial ? "t" : "T", CultureInfo.CurrentCulture);
         LongDate.Text = now.ToString("D", CultureInfo.CurrentCulture);
         var hebrew = HebrewDate.Format(now);
         HebrewDateText.Text = hebrew ?? "";
@@ -316,10 +317,13 @@ public partial class CalendarPanel : PanelWindow
         {
             var main = new TextBlock { Text = day.Main, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center };
             var secondary = new TextBlock { Text = day.Secondary, FontSize = 9, HorizontalAlignment = HorizontalAlignment.Center, Foreground = SubtleBrush };
+            // A circle (equal width and height), not an oval stretched to the column's width.
             var cell = new Border
             {
+                Width = 38,
                 Height = 38,
                 Margin = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Center,
                 CornerRadius = new CornerRadius(19),
                 Background = Brushes.Transparent,
                 Opacity = day.InMonth ? 1 : 0.4,

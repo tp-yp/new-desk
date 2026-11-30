@@ -139,6 +139,8 @@ public partial class TaskbarWindow : AppBarWindow
         StartGlyphMaterial.Visibility = Visibility.Visible;
         for (var i = 0; i < 9; i++)
             DrawerDots.Children.Add(new System.Windows.Shapes.Ellipse { Width = 3.6, Height = 3.6, Fill = theme.Text, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        // The "all apps" button is a filled circle, the same size as the circles behind the app icons.
+        StartButton.Background = theme.Chip;
         // Like Android's desktop taskbar: the date and time on one line, in a pill.
         ClockDate.Foreground = theme.SubtleText;
         ClockTime.FontSize = 13;
@@ -803,7 +805,8 @@ public partial class TaskbarWindow : AppBarWindow
             Height = Metrics.PillHeight,
             Padding = Look.PillPadding,
             Background = PillBrush,
-            CornerRadius = Look.BarButtonRadius,
+            // Material: a true pill (fully round ends), whatever the bar's height.
+            CornerRadius = Look.IsMaterial ? new CornerRadius(Metrics.PillHeight / 2) : Look.BarButtonRadius,
         };
         button.MouseEnter += OnHoverEnter;
         button.MouseLeave += OnHoverLeave;
@@ -1035,19 +1038,50 @@ public partial class TaskbarWindow : AppBarWindow
 }
 
 /// <summary>Sizes of the taskbar's buttons and icons for one bar height (Windows 11's 48 is the base).</summary>
-public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, double TaskIconSize, double StartWidth, double StartGlyph, double PillHeight)
+/// <param name="HighlightSize">The hover/active highlight: NaN fills the button (Windows 11); a number is a circle (Material).</param>
+/// <param name="IndicatorMargin">Where the running-app mark sits under the icon.</param>
+public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, double TaskIconSize, double StartWidth, double StartGlyph, double PillHeight,
+    double HighlightSize, CornerRadius HighlightRadius, Thickness IndicatorMargin, double ControlSize, CornerRadius ControlRadius, double TrayWidth)
 {
     public static BarMetrics For(ShellTheme theme, int height)
     {
         var scale = height / 48.0;
+        if (theme.IsMaterial)
+        {
+            // Android's desktop taskbar: round icons, a slightly larger circle on hover, and the
+            // running-app dot below the circle with room to breathe. The buttons use the bar's full
+            // height so the dot can sit under the circle while everything stays centred.
+            var circle = Math.Max(22, Math.Round(height * 0.68));
+            var icon = Math.Max(16, circle - Math.Max(4, Math.Round(5 * scale)));
+            var dotRoom = Math.Max(1, Math.Floor((height - circle) / 2 - theme.IndicatorHeight) / 2);
+            return new BarMetrics(
+                ButtonHeight: height,
+                TaskButtonWidth: Math.Max(circle + 4, Math.Round(theme.TaskButtonWidth * scale)),
+                TaskIconSize: icon,
+                StartWidth: Math.Max(circle + 4, Math.Round(48 * scale)),
+                StartGlyph: circle,
+                PillHeight: circle,
+                HighlightSize: circle,
+                HighlightRadius: new CornerRadius(circle / 2),
+                IndicatorMargin: new Thickness(0, 0, 0, dotRoom),
+                // Tray icons, the tray arrow and the language: small circles and pills, never tall ovals.
+                ControlSize: Math.Max(22, Math.Round(height * 0.62)),
+                ControlRadius: new CornerRadius(Math.Max(22, Math.Round(height * 0.62)) / 2),
+                TrayWidth: Math.Max(22, Math.Round(height * 0.62)));
+        }
         var button = Math.Max(24, height - 8);
-        var startWidth = theme.IsMaterial ? 48 : 44;
         return new BarMetrics(
             ButtonHeight: button,
             TaskButtonWidth: Math.Max(30, Math.Round(theme.TaskButtonWidth * scale)),
             TaskIconSize: Math.Max(16, Math.Round(theme.TaskIconSize * scale)),
-            StartWidth: Math.Max(30, Math.Round(startWidth * scale)),
-            StartGlyph: Math.Round((theme.IsMaterial ? 36 : 20) * Math.Min(scale, theme.IsMaterial ? 1.1 : 1.3)),
-            PillHeight: Math.Min(button, Math.Round(theme.PillHeight * scale)));
+            StartWidth: Math.Max(30, Math.Round(44 * scale)),
+            StartGlyph: Math.Round(20 * Math.Min(scale, 1.3)),
+            PillHeight: Math.Min(button, Math.Round(theme.PillHeight * scale)),
+            HighlightSize: double.NaN,
+            HighlightRadius: theme.BarButtonRadius,
+            IndicatorMargin: new Thickness(0, 0, 0, 2),
+            ControlSize: button,
+            ControlRadius: theme.BarButtonRadius,
+            TrayWidth: 28);
     }
 }

@@ -143,9 +143,9 @@ public sealed class ShellTheme
             TileRadius = new CornerRadius(22);
             SearchRadius = new CornerRadius(26);
             CardRadius = new CornerRadius(20);
-            IndicatorWidth = 5;
-            IndicatorActiveWidth = 16;
-            IndicatorHeight = 5;
+            IndicatorWidth = 4;
+            IndicatorActiveWidth = 14;
+            IndicatorHeight = 4;
             TaskButtonWidth = 48;
             TaskIconSize = 28;
             PillHeight = 36;

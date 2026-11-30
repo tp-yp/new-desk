@@ -69,6 +69,25 @@ internal sealed class UiSettings
     [System.Text.Json.Serialization.JsonIgnore]
     public double PageBarScale => (PageBarSizes.Contains(PageBarSize) ? PageBarSize : 100) / 100.0;
 
+    /// <summary>Android look: how many programs side by side in the app drawer.</summary>
+    public int DrawerColumns { get; set; } = 5;
+
+    /// <summary>Android look: the size of the round icons in the app drawer, in device-independent pixels.</summary>
+    public int DrawerIconSize { get; set; } = 52;
+
+    /// <summary>Android look: the program names under the icons in the app drawer.</summary>
+    public bool DrawerLabels { get; set; } = true;
+
+    /// <summary>Choices offered for the drawer's grid and icons.</summary>
+    public static readonly int[] DrawerColumnChoices = [4, 5, 6, 7, 8];
+    public static readonly int[] DrawerIconSizes = [40, 46, 52, 60, 68];
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int DrawerColumnsValid => DrawerColumnChoices.Contains(DrawerColumns) ? DrawerColumns : 5;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int DrawerIconSizeValid => DrawerIconSizes.Contains(DrawerIconSize) ? DrawerIconSize : 52;
+
     /// <summary>The taskbar's items made whole (see <see cref="NewDesk.Core.TaskbarLayout.Normalize"/>).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public List<NewDesk.Core.BarSlot> Layout => NewDesk.Core.TaskbarLayout.Normalize(TaskbarItems);

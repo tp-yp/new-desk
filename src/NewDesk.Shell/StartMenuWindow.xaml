@@ -118,16 +118,107 @@
             </Setter>
         </Style>
 
-        <!-- A program in the Material drawer: its icon on a round tinted plate, the name under it. -->
-        <DataTemplate x:Key="DrawerTile">
-            <Button Style="{StaticResource FlatButton}" Width="96" Height="100" Padding="2" Click="OnItemClick"
+        <local:AdaptiveIconConverter x:Key="Adaptive" />
+
+        <!-- A tile in the Material drawer: no square highlight, only a small circle behind the round icon. -->
+        <Style x:Key="DrawerButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,6,0,0" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A program in the Material drawer: its round (adaptive) icon, the name under it.
+             Drag it to move it, or onto another program or a folder to make or fill a folder. -->
+        <DataTemplate x:Key="DrawerAppTile">
+            <Button x:Name="Tile" Style="{StaticResource DrawerButton}" Click="OnItemClick" MouseRightButtonUp="OnItemRightClick" ToolTip="{Binding Name}"
+                    Width="{Binding Drawer.TileWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                    Height="{Binding Drawer.TileHeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                    AllowDrop="True" PreviewMouseLeftButtonDown="OnDrawerPress" PreviewMouseMove="OnDrawerMove"
+                    DragOver="OnDrawerDragOver" DragLeave="OnDrawerDragLeave" Drop="OnDrawerDrop">
+                <StackPanel>
+                    <Grid Width="{Binding Drawer.HaloSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                          Height="{Binding Drawer.HaloSize, RelativeSource={RelativeSource AncestorType=Window}}">
+                        <Ellipse x:Name="Halo" Fill="Transparent" />
+                        <Image Source="{Binding Icon, Converter={StaticResource Adaptive}}" RenderOptions.BitmapScalingMode="HighQuality"
+                               Width="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                               Height="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    </Grid>
+                    <TextBlock Text="{Binding Name}" FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"
+                               MaxWidth="{Binding Drawer.LabelWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                               Visibility="{Binding Drawer.LabelVisibility, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </StackPanel>
+            </Button>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="Tile" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Halo" Property="Fill" Value="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </Trigger>
+                <!-- Something is dragged onto it and will make a folder with it. -->
+                <Trigger SourceName="Tile" Property="Tag" Value="group">
+                    <Setter TargetName="Halo" Property="Fill" Value="{Binding AccentSoftBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </Trigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- A folder in the Material drawer: a round plate with its first four programs' icons. -->
+        <DataTemplate x:Key="DrawerFolderTile">
+            <Button x:Name="Tile" Style="{StaticResource DrawerButton}" Click="OnItemClick" MouseRightButtonUp="OnItemRightClick" ToolTip="{Binding Name}"
+                    Width="{Binding Drawer.TileWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                    Height="{Binding Drawer.TileHeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                    AllowDrop="True" PreviewMouseLeftButtonDown="OnDrawerPress" PreviewMouseMove="OnDrawerMove"
+                    DragOver="OnDrawerDragOver" DragLeave="OnDrawerDragLeave" Drop="OnDrawerDrop">
+                <StackPanel>
+                    <Grid Width="{Binding Drawer.HaloSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                          Height="{Binding Drawer.HaloSize, RelativeSource={RelativeSource AncestorType=Window}}">
+                        <Ellipse x:Name="Halo" Fill="Transparent" />
+                        <Ellipse Fill="{Binding FolderPlateBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                 Width="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                 Height="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <ItemsControl ItemsSource="{Binding Preview}" Focusable="False" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="2" Rows="2" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Image Source="{Binding Icon, Converter={StaticResource Adaptive}}" Margin="1" RenderOptions.BitmapScalingMode="HighQuality"
+                                           Width="{Binding Drawer.MiniIconSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                           Height="{Binding Drawer.MiniIconSize, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Grid>
+                    <TextBlock Text="{Binding Name}" FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"
+                               MaxWidth="{Binding Drawer.LabelWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                               Visibility="{Binding Drawer.LabelVisibility, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </StackPanel>
+            </Button>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="Tile" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Halo" Property="Fill" Value="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </Trigger>
+                <Trigger SourceName="Tile" Property="Tag" Value="group">
+                    <Setter TargetName="Halo" Property="Fill" Value="{Binding AccentSoftBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </Trigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- A program inside one of the user's folders (Windows 11 look). -->
+        <DataTemplate x:Key="FolderAppTile">
+            <Button Style="{StaticResource FlatButton}" Width="96" Height="88" Padding="4" Click="OnItemClick"
                     MouseRightButtonUp="OnItemRightClick" ToolTip="{Binding Name}">
                 <StackPanel>
-                    <Grid Width="56" Height="56" Margin="0,2,0,6">
-                        <Ellipse Fill="{Binding ChipBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                        <Image Source="{Binding Icon}" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" />
-                    </Grid>
-                    <TextBlock Text="{Binding Name}" FontSize="12" TextAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="88" />
+                    <Image Source="{Binding Icon}" Width="32" Height="32" Margin="0,4,0,6" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <TextBlock Text="{Binding Name}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"
+                               TextTrimming="CharacterEllipsis" MaxHeight="32" />
                 </StackPanel>
             </Button>
         </DataTemplate>
@@ -177,7 +268,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <ItemsControl x:Name="SuggestedList" Focusable="False" ItemTemplate="{StaticResource DrawerTile}" HorizontalAlignment="Center">
+                <ItemsControl x:Name="SuggestedList" Focusable="False" ItemTemplate="{StaticResource DrawerAppTile}" HorizontalAlignment="Center">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <StackPanel Orientation="Horizontal" />
@@ -186,14 +277,31 @@
                 </ItemsControl>
                 <Border x:Name="DrawerDivider" Grid.Row="1" Height="1" Margin="24,6,24,10"
                         Background="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                <ScrollViewer x:Name="DrawerScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Focusable="False" PreviewMouseWheel="OnDrawerWheel">
-                    <ItemsControl x:Name="DrawerList" Focusable="False" ItemTemplate="{StaticResource DrawerTile}" HorizontalAlignment="Center">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel Orientation="Horizontal" ItemWidth="100" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                    </ItemsControl>
+                <ScrollViewer x:Name="DrawerScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Focusable="False" PreviewMouseWheel="OnDrawerWheel"
+                              AllowDrop="True" PreviewDragOver="OnDrawerScrollDragOver" DragOver="OnDrawerEmptyDragOver" Drop="OnDrawerEmptyDrop"
+                              MouseRightButtonUp="OnDrawerEmptyRightClick" Background="Transparent">
+                    <Grid HorizontalAlignment="Center">
+                        <ItemsControl x:Name="DrawerList" Focusable="False">
+                            <ItemsControl.Resources>
+                                <DataTemplate DataType="{x:Type local:AppItem}">
+                                    <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource DrawerAppTile}" />
+                                </DataTemplate>
+                                <DataTemplate DataType="{x:Type local:PinFolderItem}">
+                                    <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource DrawerFolderTile}" />
+                                </DataTemplate>
+                            </ItemsControl.Resources>
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                        <!-- Where a dragged program will land: a short line between two tiles. -->
+                        <Canvas x:Name="DrawerDropLayer" IsHitTestVisible="False">
+                            <Rectangle x:Name="DrawerDropMark" Width="4" RadiusX="2" RadiusY="2" Visibility="Collapsed"
+                                       Fill="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        </Canvas>
+                    </Grid>
                 </ScrollViewer>
             </Grid>
 
@@ -288,38 +396,6 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <!-- An open folder of the user's: its name (click to rename) and its programs. -->
-                <Popup x:Name="FolderPopup" Grid.RowSpan="4" Placement="Center" StaysOpen="False" AllowsTransparency="True"
-                       PopupAnimation="Fade" Closed="OnFolderPopupClosed">
-                    <Border Width="440" CornerRadius="{Binding Look.CardRadius, RelativeSource={RelativeSource AncestorType=Window}}" Padding="20,16" BorderThickness="1"
-                            Background="{Binding MenuBrush, RelativeSource={RelativeSource AncestorType=Window}}"
-                            BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}"
-                            TextElement.Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}">
-                        <StackPanel>
-                            <TextBox x:Name="FolderName" FontSize="16" FontWeight="SemiBold" HorizontalContentAlignment="Center"
-                                     LostKeyboardFocus="OnFolderNameCommit" PreviewKeyDown="OnFolderNameKey" Margin="0,0,0,12" />
-                            <ItemsControl x:Name="FolderApps" Focusable="False">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Button Style="{StaticResource FlatButton}" Width="96" Height="88" Padding="4" Click="OnItemClick"
-                                                MouseRightButtonUp="OnItemRightClick" ToolTip="{Binding Name}">
-                                            <StackPanel>
-                                                <Image Source="{Binding Icon}" Width="32" Height="32" Margin="0,4,0,6" RenderOptions.BitmapScalingMode="HighQuality" />
-                                                <TextBlock Text="{Binding Name}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"
-                                                           TextTrimming="CharacterEllipsis" MaxHeight="32" />
-                                            </StackPanel>
-                                        </Button>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
-                </Popup>
             </Grid>
 
             <!-- All apps -->
@@ -361,6 +437,27 @@
                 <TextBlock x:Name="NothingFound" Margin="8" Visibility="Collapsed"
                            Foreground="{Binding SubtleBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
             </Grid>
+
+            <!-- An open folder of the user's: its name (click to rename) and its programs. -->
+            <Popup x:Name="FolderPopup" Grid.RowSpan="3" Placement="Center" StaysOpen="False" AllowsTransparency="True"
+                   PopupAnimation="Fade" Closed="OnFolderPopupClosed">
+                <Border x:Name="FolderSheet" Width="440" CornerRadius="{Binding Look.CardRadius, RelativeSource={RelativeSource AncestorType=Window}}" Padding="20,16" BorderThickness="1"
+                        Background="{Binding MenuBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                        BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                        TextElement.Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+                    <StackPanel>
+                        <TextBox x:Name="FolderName" FontSize="16" FontWeight="SemiBold" HorizontalContentAlignment="Center"
+                                 LostKeyboardFocus="OnFolderNameCommit" PreviewKeyDown="OnFolderNameKey" Margin="0,0,0,12" />
+                        <ItemsControl x:Name="FolderApps" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </Popup>
 
             <!-- Footer: user on one side, power on the other -->
             <Border x:Name="Footer" Grid.Row="2" Background="{Binding FooterBrush, RelativeSource={RelativeSource AncestorType=Window}}"

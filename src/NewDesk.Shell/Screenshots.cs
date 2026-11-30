@@ -69,13 +69,35 @@ internal static class Screenshots
                 (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems) = saved;
 
                 var start = new StartMenuWindow(catalog) { ShowActivated = false, Left = 0, Top = 0 };
-                start.Width = style == ShellStyle.Material ? 580 : 660;
+                start.Width = style == ShellStyle.Material ? 5 * start.Drawer.TileWidth + 62 : 660;
                 start.Height = style == ShellStyle.Material ? 740 : 730;
                 start.PrepareForScreenshot();
                 start.Show();
                 Save(start, Path.Combine(folder, $"{tag}-start.png"));
+                if (style == ShellStyle.Material && start.OpenFirstFolderForScreenshot() is { } sheet)
+                {
+                    Pump(() => false, TimeSpan.FromMilliseconds(1500));
+                    sheet.UpdateLayout();
+                    Write(sheet, (int)Math.Ceiling(Math.Max(1, sheet.ActualWidth)), (int)Math.Ceiling(Math.Max(1, sheet.ActualHeight)), Path.Combine(folder, $"{tag}-start-folder.png"));
+                }
                 start.AllowClose = true;
                 start.Close();
+
+                // The drawer's own choices: more columns, small icons, no names.
+                if (style == ShellStyle.Material)
+                {
+                    var drawerSaved = (UiSettings.Current.DrawerColumns, UiSettings.Current.DrawerIconSize, UiSettings.Current.DrawerLabels);
+                    (UiSettings.Current.DrawerColumns, UiSettings.Current.DrawerIconSize, UiSettings.Current.DrawerLabels) = (7, 40, false);
+                    var compact = new StartMenuWindow(catalog) { ShowActivated = false, Left = 0, Top = 0 };
+                    compact.Width = 7 * compact.Drawer.TileWidth + 62;
+                    compact.Height = 600;
+                    compact.PrepareForScreenshot();
+                    compact.Show();
+                    Save(compact, Path.Combine(folder, $"{tag}-start-compact.png"));
+                    compact.AllowClose = true;
+                    compact.Close();
+                    (UiSettings.Current.DrawerColumns, UiSettings.Current.DrawerIconSize, UiSettings.Current.DrawerLabels) = drawerSaved;
+                }
 
                 foreach (var panel in new PanelWindow[] { new QuickSettingsPanel(status, network), new CalendarPanel() })
                 {
@@ -89,7 +111,7 @@ internal static class Screenshots
                 settings.Show();
                 Save(settings, Path.Combine(folder, $"{tag}-settings.png"));
                 // The rest of the page (the screen is not tall enough for all of it).
-                for (var page = 2; page <= 4; page++)
+                for (var page = 2; page <= 5; page++)
                 {
                     ((ScrollViewer)settings.Content).ScrollToVerticalOffset((page - 1) * 650);
                     Save(settings, Path.Combine(folder, $"{tag}-settings{page}.png"));
