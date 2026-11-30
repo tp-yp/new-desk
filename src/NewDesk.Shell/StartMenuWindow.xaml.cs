@@ -41,7 +41,7 @@ public sealed record DrawerMetrics(double IconSize, int Columns, bool Labels)
     public double TileWidth => Labels ? Math.Max(88, IconSize + 30) : IconSize + 24;
     public double TileHeight => 6 + HaloSize + (Labels ? 22 : 0) + 8;
     public double LabelWidth => TileWidth - 8;
-    public double MiniIconSize => Math.Round(IconSize * 0.30);
+    public double MiniIconSize => Math.Round(IconSize * 0.34);
     public Visibility LabelVisibility => Labels ? Visibility.Visible : Visibility.Collapsed;
 
     public static DrawerMetrics FromSettings()

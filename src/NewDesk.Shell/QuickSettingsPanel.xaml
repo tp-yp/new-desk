@@ -158,7 +158,7 @@
                                     <TextBlock x:Name="MWifiGlyph" Style="{StaticResource Glyph}" FontSize="17" Text="&#xE701;" Margin="0,0,12,0" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock x:Name="MWifiLabel" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="MWifiState" FontSize="11" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="MWifiState" FontSize="11" Margin="0,1,0,0" TextWrapping="Wrap" MaxHeight="30" TextTrimming="CharacterEllipsis" LineHeight="14" />
                                     </StackPanel>
                                 </DockPanel>
                             </Button>
@@ -178,7 +178,7 @@
                                     <TextBlock x:Name="MBluetoothGlyph" Style="{StaticResource Glyph}" FontSize="17" Text="&#xE702;" Margin="0,0,12,0" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock x:Name="MBluetoothLabel" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="MBluetoothState" FontSize="11" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="MBluetoothState" FontSize="11" Margin="0,1,0,0" TextWrapping="Wrap" MaxHeight="30" TextTrimming="CharacterEllipsis" LineHeight="14" />
                                     </StackPanel>
                                 </DockPanel>
                             </Button>
@@ -199,7 +199,7 @@
                                                       Level="{Binding BatteryPercent}" Charging="{Binding Charging}" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock x:Name="MSaverLabel" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="MSaverState" FontSize="11" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="MSaverState" FontSize="11" Margin="0,1,0,0" TextWrapping="Wrap" MaxHeight="30" TextTrimming="CharacterEllipsis" LineHeight="14" />
                                     </StackPanel>
                                 </DockPanel>
                             </Button>
@@ -216,7 +216,7 @@
                                     <local:StatusIcon x:Name="MSoundIcon" Kind="Volume" Filled="True" Width="20" Height="20" Margin="0,0,12,0" />
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock x:Name="MSoundLabel" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="MSoundState" FontSize="11" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="MSoundState" FontSize="11" Margin="0,1,0,0" TextWrapping="Wrap" MaxHeight="30" TextTrimming="CharacterEllipsis" LineHeight="14" />
                                     </StackPanel>
                                 </DockPanel>
                             </Button>
