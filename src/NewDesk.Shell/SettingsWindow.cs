@@ -36,7 +36,10 @@ public sealed class SettingsWindow : Window
         Foreground = _theme.Text;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
         FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-        Content = new ScrollViewer { Content = _page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var scroll = new ScrollViewer { Content = _page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        // A touchpad sends many small wheel steps; WPF scrolls a whole notch for each, far too fast.
+        Wheel.ScrollGently(scroll);
+        Content = scroll;
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
         if (_theme.IsMaterial) UseMaterialButtons();
         Build();
@@ -115,7 +118,17 @@ public sealed class SettingsWindow : Window
             bar.Children.Add(Choice(
                 NewDesk.Core.TaskbarLayout.Heights.Select(h => (h, Size(h, 48))).ToArray(),
                 NewDesk.Core.TaskbarLayout.ClampHeight(s.TaskbarHeight), value => { UiSettings.Current.TaskbarHeight = value; UiSettings.Save(); }));
+            bar.Children.Add(new TextBlock { Text = Strings.SetHeightHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 0) });
         }
+        bar.Children.Add(Toggle(Strings.SetCompact, Strings.SetCompactHint, s.TaskbarCompact,
+            on => { UiSettings.Current.TaskbarCompact = on; UiSettings.Save(); }, top: 16));
+        _tickerBox = (CheckBox)Toggle(Strings.SetTicker, Strings.SetTickerHint,
+            s.Layout.Any(slot => slot.Item == NewDesk.Core.BarItem.Notifications && slot.Visible),
+            on => SaveLayout(NewDesk.Core.TaskbarLayout.SetVisible(UiSettings.Current.Layout, NewDesk.Core.BarItem.Notifications, on)), top: 12);
+        bar.Children.Add(_tickerBox);
+        bar.Children.Add(Label(Strings.SetTaskbarText, top: 16));
+        bar.Children.Add(TaskbarTextBox());
+        bar.Children.Add(new TextBlock { Text = Strings.SetTaskbarTextHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
         bar.Children.Add(Label(Strings.SetBarDate, top: 16));
         bar.Children.Add(Choice(
             [(NewDesk.Core.BarDateMode.FollowCalendar, Strings.SetDateFollow), (NewDesk.Core.BarDateMode.Gregorian, Strings.SetDateGregorian),
@@ -204,6 +217,9 @@ public sealed class SettingsWindow : Window
         NewDesk.Core.BarItem.Time => Strings.ItemTime,
         NewDesk.Core.BarItem.ControlCenter => Strings.ItemControlCenter,
         NewDesk.Core.BarItem.Settings => Strings.ItemSettings,
+        NewDesk.Core.BarItem.Widgets => Strings.ItemWidgets,
+        NewDesk.Core.BarItem.CustomText => Strings.ItemCustomText,
+        NewDesk.Core.BarItem.Notifications => Strings.ItemNotifications,
         _ => Strings.ItemDate,
     };
 
@@ -214,6 +230,8 @@ public sealed class SettingsWindow : Window
         NewDesk.Core.BarZone.Main => IsMac ? Strings.SetZoneDock : Strings.SetZoneMain,
         NewDesk.Core.BarZone.TopLeft => Strings.SetZoneTopLeft,
         NewDesk.Core.BarZone.TopRight => Strings.SetZoneTopRight,
+        NewDesk.Core.BarZone.TopCenter => Strings.SetZoneTopCenter,
+        NewDesk.Core.BarZone.Start => Strings.SetZoneStart,
         _ => Strings.SetZoneCorner,
     };
 
@@ -223,6 +241,8 @@ public sealed class SettingsWindow : Window
         UiSettings.Current.SetLayout(layout);
         UiSettings.Save();
         BuildItemRows();
+        if (_tickerBox is not null)
+            _tickerBox.IsChecked = UiSettings.Current.Layout.Any(slot => slot.Item == NewDesk.Core.BarItem.Notifications && slot.Visible);
     }
 
     private void BuildItemRows()
@@ -250,27 +270,21 @@ public sealed class SettingsWindow : Window
             () => SaveLayout(NewDesk.Core.TaskbarLayout.Move(layout, item, -1))));
         buttons.Children.Add(IconButton("\uE70D", Strings.SetMoveDown, !last,
             () => SaveLayout(NewDesk.Core.TaskbarLayout.Move(layout, item, +1))));
-        if (IsMac)
+        // Three parts in every look: the button offers the other ones.
+        Button? move = null;
+        move = IconButton("\uE8AB", Strings.SetMoveToZone, !fixedItem, () =>
         {
-            // Three parts: the button offers the other two.
-            Button? move = null;
-            move = IconButton("\uE8AB", Strings.SetMoveToZone, !fixedItem, () =>
+            var menu = new ContextMenu { PlacementTarget = move, Placement = PlacementMode.Bottom };
+            foreach (var zone in NewDesk.Core.TaskbarLayout.Zones(IsMac).Where(z => z != slot.Zone))
             {
-                var menu = new ContextMenu { PlacementTarget = move, Placement = PlacementMode.Bottom };
-                foreach (var zone in NewDesk.Core.TaskbarLayout.Zones(mac: true).Where(z => z != slot.Zone))
-                {
-                    var target = zone;
-                    var entry = new MenuItem { Header = $"{Strings.SetMoveToZone}: {ZoneName(zone)}" };
-                    entry.Click += (_, _) => SaveLayout(NewDesk.Core.TaskbarLayout.MoveToZone(layout, item, target));
-                    menu.Items.Add(entry);
-                }
-                menu.IsOpen = true;
-            });
-            buttons.Children.Add(move);
-        }
-        else
-            buttons.Children.Add(IconButton("\uE8AB", Strings.SetSwitchZone, !fixedItem,
-                () => SaveLayout(NewDesk.Core.TaskbarLayout.SwitchZone(layout, item))));
+                var target = zone;
+                var entry = new MenuItem { Header = $"{Strings.SetMoveToZone}: {ZoneName(zone)}" };
+                entry.Click += (_, _) => SaveLayout(NewDesk.Core.TaskbarLayout.MoveToZone(layout, item, target));
+                menu.Items.Add(entry);
+            }
+            menu.IsOpen = true;
+        });
+        buttons.Children.Add(move);
         row.Children.Add(buttons);
 
         var box = new CheckBox
@@ -283,6 +297,30 @@ public sealed class SettingsWindow : Window
         box.Click += (_, _) => SaveLayout(NewDesk.Core.TaskbarLayout.SetVisible(layout, item, box.IsChecked == true));
         row.Children.Add(box);
         return row;
+    }
+
+    private CheckBox? _tickerBox;
+
+    /// <summary>The user's own text for the bar: saved a moment after typing stops; the "own text" item shows itself when there is text.</summary>
+    private UIElement TaskbarTextBox()
+    {
+        var box = new TextBox { Text = UiSettings.Current.TaskbarText ?? "", MaxLength = 120, Padding = new Thickness(6, 4, 6, 4), MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 300 };
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            var text = box.Text.Trim();
+            if (text == (UiSettings.Current.TaskbarText ?? "")) return;
+            UiSettings.Current.TaskbarText = text.Length == 0 ? null : text;
+            // Typing text for the first time also shows the item (it starts hidden).
+            var layout = UiSettings.Current.Layout;
+            if (text.Length > 0 && layout.Any(slot => slot.Item == NewDesk.Core.BarItem.CustomText && !slot.Visible))
+                SaveLayout(NewDesk.Core.TaskbarLayout.SetVisible(layout, NewDesk.Core.BarItem.CustomText, true));
+            else UiSettings.Save();
+        };
+        box.TextChanged += (_, _) => { timer.Stop(); timer.Start(); };
+        box.LostKeyboardFocus += (_, _) => { if (timer.IsEnabled) { timer.Stop(); timer.Start(); } };
+        return box;
     }
 
     private Button IconButton(string glyph, string tip, bool enabled, Action click)

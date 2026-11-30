@@ -164,7 +164,8 @@ public sealed class ShellTheme
             Card = Frozen(light ? Tone(0.93, 0.25) : Tone(0.13, 0.16));
             TileOff = Frozen(light ? Tone(0.89, 0.22) : Tone(0.19, 0.14));
             Dock = Frozen(light ? Tone(0.89, 0.22) : Tone(0.17, 0.14));
-            Chip = Frozen(light ? Tone(0.89, 0.22) : Tone(0.19, 0.14));
+            // Dark: the pills on the bar only a little lighter than the bar, so they don't glare.
+            Chip = Frozen(light ? Tone(0.89, 0.22) : Tone(0.15, 0.12));
             Text = Frozen(light ? Tone(0.11, 0.10) : Tone(0.91, 0.10));
             SubtleText = Frozen(light ? Tone(0.32, 0.10) : Tone(0.75, 0.10));
             Hover = Frozen(light ? Color.FromArgb(0x14, 0, 0, 0) : Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));

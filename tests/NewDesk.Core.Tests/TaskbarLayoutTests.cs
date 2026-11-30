@@ -62,10 +62,10 @@ public class TaskbarLayoutTests
     [Fact]
     public void New_buttons_are_hidden_in_the_windows_look()
     {
-        var layout = TaskbarLayout.Normalize(TaskbarLayout.Default.Take(10));
+        var layout = TaskbarLayout.Normalize(TaskbarLayout.Default.Where(s => s.Item is not (BarItem.ControlCenter or BarItem.Settings)));
         Assert.False(layout.Single(s => s.Item == BarItem.ControlCenter).Visible);
         Assert.False(layout.Single(s => s.Item == BarItem.Settings).Visible);
-        Assert.Equal(5, TaskbarLayout.Segments(layout, BarZone.Corner).Count);
+        Assert.Equal(6, TaskbarLayout.Segments(layout, BarZone.Corner).Count);
     }
 
     [Fact]
@@ -85,8 +85,9 @@ public class TaskbarLayoutTests
         var segments = TaskbarLayout.Segments(TaskbarLayout.MacDefault, BarZone.TopLeft);
         Assert.Equal([BarItem.Settings], segments[0].Items);
         Assert.Equal([BarItem.ControlCenter], segments[1].Items);
-        Assert.True(segments[2].IsQuickSettings);
-        Assert.Equal([BarItem.Network, BarItem.Volume, BarItem.Battery], segments[2].Items);
+        Assert.Equal([BarItem.Widgets], segments[2].Items);
+        Assert.True(segments[3].IsQuickSettings);
+        Assert.Equal([BarItem.Network, BarItem.Volume, BarItem.Battery], segments[3].Items);
         Assert.True(TaskbarLayout.Segments(TaskbarLayout.MacDefault, BarZone.TopRight).Single().IsClock);
     }
 
@@ -100,29 +101,42 @@ public class TaskbarLayoutTests
     public void Move_stays_inside_its_part()
     {
         var layout = TaskbarLayout.Default;
-        // TrayArrow is the first corner item; moving it up must not cross into the main part.
-        Assert.Equal(layout, TaskbarLayout.Move(layout, BarItem.TrayArrow, -1));
-        var moved = TaskbarLayout.Move(layout, BarItem.TrayArrow, +1);
-        Assert.Equal([BarItem.TrayIcons, BarItem.TrayArrow], TaskbarLayout.InZone(moved, BarZone.Corner).Take(2).Select(s => s.Item));
+        // Notifications is the first corner item; moving it up must not cross into the main part.
+        Assert.Equal(layout, TaskbarLayout.Move(layout, BarItem.Notifications, -1));
+        var moved = TaskbarLayout.Move(layout, BarItem.Notifications, +1);
+        Assert.Equal([BarItem.TrayArrow, BarItem.Notifications], TaskbarLayout.InZone(moved, BarZone.Corner).Take(2).Select(s => s.Item));
     }
 
     [Fact]
-    public void Switch_zone_puts_item_at_the_end_of_the_other_part()
+    public void Every_look_has_three_parts()
     {
-        var moved = TaskbarLayout.SwitchZone(TaskbarLayout.Default, BarItem.Time);
-        Assert.Equal(BarItem.Time, TaskbarLayout.InZone(moved, BarZone.Main).Last().Item);
-        Assert.Equal(TaskbarLayout.Default, TaskbarLayout.SwitchZone(TaskbarLayout.Default, BarItem.Apps));
+        Assert.Equal([BarZone.Start, BarZone.Main, BarZone.Corner], TaskbarLayout.Zones(mac: false));
+        Assert.Equal([BarZone.TopLeft, BarZone.TopCenter, BarZone.TopRight], TaskbarLayout.Zones(mac: true).Where(z => z != BarZone.Main));
+        Assert.Equal([BarItem.Widgets, BarItem.CustomText], TaskbarLayout.InZone(TaskbarLayout.Default, BarZone.Start).Select(s => s.Item));
+        var moved = TaskbarLayout.MoveToZone(TaskbarLayout.Default, BarItem.Time, BarZone.Start);
+        Assert.Equal(BarItem.Time, TaskbarLayout.InZone(moved, BarZone.Start).Last().Item);
+    }
+
+    [Fact]
+    public void Items_new_to_a_saved_layout_land_where_they_belong()
+    {
+        // A layout saved before the widgets, the own text and the notifications existed.
+        var old = TaskbarLayout.Default.Where(s => s.Item is not (BarItem.Widgets or BarItem.CustomText or BarItem.Notifications)).ToList();
+        var layout = TaskbarLayout.Normalize(old);
+        Assert.Equal(BarItem.Notifications, TaskbarLayout.InZone(layout, BarZone.Corner)[0].Item);
+        Assert.Equal([BarItem.Widgets, BarItem.CustomText], TaskbarLayout.InZone(layout, BarZone.Start).Select(s => s.Item));
+        Assert.False(layout.Single(s => s.Item == BarItem.CustomText).Visible);
     }
 
     [Fact]
     public void Neighbouring_status_items_share_a_button()
     {
         var segments = TaskbarLayout.Segments(TaskbarLayout.Default, BarZone.Corner);
-        Assert.Equal(5, segments.Count);
-        Assert.True(segments[3].IsQuickSettings);
-        Assert.Equal([BarItem.Network, BarItem.Volume, BarItem.Battery], segments[3].Items);
-        Assert.True(segments[4].IsClock);
-        Assert.Equal([BarItem.Time, BarItem.Date], segments[4].Items);
+        Assert.Equal(6, segments.Count);
+        Assert.True(segments[4].IsQuickSettings);
+        Assert.Equal([BarItem.Network, BarItem.Volume, BarItem.Battery], segments[4].Items);
+        Assert.True(segments[5].IsClock);
+        Assert.Equal([BarItem.Time, BarItem.Date], segments[5].Items);
     }
 
     [Fact]

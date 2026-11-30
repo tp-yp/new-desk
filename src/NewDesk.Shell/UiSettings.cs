@@ -61,6 +61,12 @@ internal sealed class UiSettings
     /// <summary>The taskbar's height in device-independent pixels (Windows 11: 48).</summary>
     public int TaskbarHeight { get; set; } = 48;
 
+    /// <summary>The user's own line of text on the bar (shown where the "own text" item is placed).</summary>
+    public string? TaskbarText { get; set; }
+
+    /// <summary>Program buttons close together on the bar, with less space around each.</summary>
+    public bool TaskbarCompact { get; set; }
+
     /// <summary>Which date the taskbar shows.</summary>
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<NewDesk.Core.BarDateMode>))]
     public NewDesk.Core.BarDateMode TaskbarDate { get; set; } = NewDesk.Core.BarDateMode.FollowCalendar;

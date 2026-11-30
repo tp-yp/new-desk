@@ -23,6 +23,15 @@ Start menu; right-click the Start button for Windows' Start menu, Task Manager, 
 - **Pins per desktop page**: every desktop page has its own taskbar pins
   (`%LOCALAPPDATA%\NewDesk\pins\<page id>.json`). A new page starts with what is pinned in Windows; the
   first page keeps the pins NewDesk had before.
+- **Three parts in every look**: the start of the bar, the programs' part and the corner (the Mac look's top
+  bar: left, middle, right). Every item can go in any part, in any order, or be hidden (NewDesk's settings).
+- **Widgets board**: NewDesk's own, from its button at the start of the bar: the time with both dates, the
+  computer's state (processor, memory, system drive, battery), the newest notifications and a note that is
+  kept (`%LOCALAPPDATA%\NewDesk\notes.txt`). Nothing is fetched from the internet.
+- **Notifications in short**: new notifications on the bar, one after the other when there are several,
+  until the notification panel is opened. Can be turned off in settings or from its right-click menu.
+- **Own text**: a line of text of the user's own, always on the bar.
+- **Close together**: an option for narrower program buttons, so more fit on the bar.
 - **Keyboard language**: "ENG" / "HEB" for the window being typed in (only when more than one language is
   installed). Click to pick a language for that window, right-click for language settings.
 
@@ -31,10 +40,10 @@ Start menu; right-click the Start button for Windows' Start menu, Task Manager, 
 - **Pinned** programs at the top (NewDesk's own list, `%LOCALAPPDATA%\NewDesk\start-pins.json`; the first
   time it holds a few common Windows apps that are installed, with Files first if it is installed).
 - **Your own folders** among the pins, like Windows 11: drag a pinned program onto another to make a folder,
-  or onto a folder to add it; or right-click > "Add to folder". Click a folder to open it and rename it;
+  or onto a folder to add it; drag to its side to move it (the order is kept); or right-click > "Add to folder". Click a folder to open it and rename it;
   right-click it to rename, move it first, or take it apart.
 - **Recent**: the files opened last, from Windows' Recent folder (read-only).
-- **All apps**: everything in Windows' Apps folder (`shell:AppsFolder`), the same list Windows' Start shows,
+- **All apps** (under the recent files, on the same page, like the newest Windows 11 Start): everything in Windows' Apps folder (`shell:AppsFolder`), the same list Windows' Start shows,
   grouped by first letter, with the Start menu's folders (from the Programs folders' shortcuts) that open in
   place. Like Windows 11, the old tool folders (Administrative Tools, System Tools, Accessories, Windows
   PowerShell) are left out, since "Windows Tools" holds them; search still finds those programs.

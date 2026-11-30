@@ -96,6 +96,10 @@ internal static class NotificationCenter
 
     public static event Action? Changed;
 
+    /// <summary>The newest notifications that came since the clock panel was last opened (for the bar's summary).</summary>
+    public static IReadOnlyList<NotificationEntry> Recent =>
+        Entries.Where(e => e.Received > _lastOpened).OrderByDescending(e => e.Received).Take(5).ToList();
+
     public static void Attach(NotificationArea? tray, Dispatcher ui)
     {
         if (tray is not null)
@@ -183,10 +187,20 @@ internal static class NotificationCenter
         Changed?.Invoke();
     }
 
+    /// <summary>For the screenshot check in CI: a few made-up notifications, as if they just arrived.</summary>
+    internal static void ShowSamplesForScreenshot()
+    {
+        var soon = DateTime.Now.AddMinutes(1);
+        Publish([
+            new NotificationEntry(new StoredToast(1, "sample.mail", new ToastContent("פגישת צוות בעוד 15 דקות", "חדר הישיבות בקומה 2", null), soon), Strings.SampleCalendarApp, null),
+            new NotificationEntry(new StoredToast(2, "sample.files", new ToastContent("ההורדה הסתיימה", "report.pdf", null), soon.AddSeconds(-30)), Strings.SampleFilesApp, null),
+        ]);
+    }
+
     public static void MarkRead()
     {
         _lastOpened = DateTime.Now;
-        if (!HasUnread) return;
+        // Also when nothing was marked as new: the bar's summary of new notifications empties.
         HasUnread = false;
         Changed?.Invoke();
     }
@@ -257,8 +271,8 @@ public partial class CalendarPanel : PanelWindow
     private void UpdateTime()
     {
         var now = DateTime.Now;
-        // Android and the Mac show hours and minutes only; the Windows 11 look keeps the seconds.
-        BigTime.Text = now.ToString(Look.IsMaterial || Look.IsMac ? "t" : "T", CultureInfo.CurrentCulture);
+        // Hours and minutes only, in every look (the user asked for no seconds).
+        BigTime.Text = now.ToString("t", CultureInfo.CurrentCulture);
         LongDate.Text = now.ToString("D", CultureInfo.CurrentCulture);
         var hebrew = HebrewDate.Format(now);
         HebrewDateText.Text = hebrew ?? "";

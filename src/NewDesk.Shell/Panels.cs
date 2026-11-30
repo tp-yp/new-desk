@@ -12,15 +12,17 @@ internal sealed class Panels
     private readonly TrayOverflowPanel _overflow;
     private readonly QuickSettingsPanel _quickSettings;
     private readonly CalendarPanel _calendar;
+    private readonly WidgetsPanel _widgets;
 
     public Panels(NotificationArea? tray, SystemStatus status, NetworkStatus network)
     {
         _overflow = new TrayOverflowPanel(tray);
         _quickSettings = new QuickSettingsPanel(status, network);
         _calendar = new CalendarPanel();
+        _widgets = new WidgetsPanel(status);
     }
 
-    private IEnumerable<PanelWindow> All => [_overflow, _quickSettings, _calendar];
+    private IEnumerable<PanelWindow> All => [_overflow, _quickSettings, _calendar, _widgets];
 
     public PanelKind OpenKind => All.FirstOrDefault(p => p.IsVisible)?.Kind ?? PanelKind.None;
 
@@ -28,6 +30,7 @@ internal sealed class Panels
     {
         PanelKind.TrayOverflow => _overflow,
         PanelKind.QuickSettings => _quickSettings,
+        PanelKind.Widgets => _widgets,
         _ => _calendar,
     };
 

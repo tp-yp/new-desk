@@ -14,6 +14,7 @@ public enum PanelKind
     TrayOverflow,
     QuickSettings,
     Calendar,
+    Widgets,
 }
 
 /// <summary>

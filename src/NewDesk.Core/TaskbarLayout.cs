@@ -24,11 +24,18 @@ public enum BarItem
     ControlCenter,
     /// <summary>A button with NewDesk's menu: its settings, Windows' settings, the task manager, exit.</summary>
     Settings,
+    /// <summary>The widgets board (NewDesk's own: time, notes, the computer's state, notifications).</summary>
+    Widgets,
+    /// <summary>A line of text of the user's own, always shown (empty: nothing shown).</summary>
+    CustomText,
+    /// <summary>The newest notifications in short, one after the other when there are several.</summary>
+    Notifications,
 }
 
 /// <summary>
-/// The parts of the bar. Windows 11 and Android: with the program buttons (centre or side), and the far
-/// corner. Mac: the dock (<see cref="Main"/>) and the two ends of the bar at the top of the screen.
+/// The parts of the bar, three in every look. Windows 11 and Android: the start of the bar, the program
+/// buttons (centre or side), and the far corner. Mac: the dock (<see cref="Main"/>) and the bar at the
+/// top of the screen in three: its left end, its middle and its right end.
 /// </summary>
 public enum BarZone
 {
@@ -38,6 +45,10 @@ public enum BarZone
     TopLeft,
     /// <summary>Mac look: the top bar's right end (left to right, whatever the language).</summary>
     TopRight,
+    /// <summary>Windows 11 and Android: the start of the bar (left, or right in Hebrew), where Windows 11 has its widgets.</summary>
+    Start,
+    /// <summary>Mac look: the middle of the top bar.</summary>
+    TopCenter,
 }
 
 /// <summary>One item's place on the bar.</summary>
@@ -74,8 +85,11 @@ public static class TaskbarLayout
     /// <summary>Windows 11's own order.</summary>
     public static IReadOnlyList<BarSlot> Default { get; } =
     [
+        new(BarItem.Widgets, BarZone.Start, true),
+        new(BarItem.CustomText, BarZone.Start, false),
         new(BarItem.Start, BarZone.Main, true),
         new(BarItem.Apps, BarZone.Main, true),
+        new(BarItem.Notifications, BarZone.Corner, true),
         new(BarItem.TrayArrow, BarZone.Corner, true),
         new(BarItem.TrayIcons, BarZone.Corner, true),
         new(BarItem.Language, BarZone.Corner, true),
@@ -98,6 +112,7 @@ public static class TaskbarLayout
         new(BarItem.Apps, BarZone.Main, true),
         new(BarItem.Settings, BarZone.TopLeft, true),
         new(BarItem.ControlCenter, BarZone.TopLeft, true),
+        new(BarItem.Widgets, BarZone.TopLeft, true),
         new(BarItem.Network, BarZone.TopLeft, true),
         new(BarItem.Volume, BarZone.TopLeft, true),
         new(BarItem.Battery, BarZone.TopLeft, true),
@@ -106,10 +121,12 @@ public static class TaskbarLayout
         new(BarItem.TrayArrow, BarZone.TopLeft, true),
         new(BarItem.Date, BarZone.TopRight, true),
         new(BarItem.Time, BarZone.TopRight, true),
+        new(BarItem.CustomText, BarZone.TopCenter, false),
+        new(BarItem.Notifications, BarZone.TopCenter, true),
     ];
 
     /// <summary>The parts each look has, in the order settings lists them.</summary>
-    public static IReadOnlyList<BarZone> Zones(bool mac) => mac ? [BarZone.Main, BarZone.TopLeft, BarZone.TopRight] : [BarZone.Main, BarZone.Corner];
+    public static IReadOnlyList<BarZone> Zones(bool mac) => mac ? [BarZone.Main, BarZone.TopLeft, BarZone.TopCenter, BarZone.TopRight] : [BarZone.Start, BarZone.Main, BarZone.Corner];
 
     public static bool IsQuickSettings(BarItem item) => item is BarItem.Network or BarItem.Volume or BarItem.Battery;
 
@@ -140,8 +157,12 @@ public static class TaskbarLayout
             var before = defaults.TakeWhile(d => d.Item != missing.Item).Reverse()
                 .Select(d => result.FindIndex(s => s.Item == d.Item && s.Zone == missing.Zone))
                 .FirstOrDefault(i => i >= 0, -1);
+            // Else before the item that follows it there (an item new to the user lands where it belongs).
+            var next = defaults.SkipWhile(d => d.Item != missing.Item).Skip(1)
+                .Select(d => result.FindIndex(s => s.Item == d.Item && s.Zone == missing.Zone))
+                .FirstOrDefault(i => i >= 0, -1);
             var lastOfZone = result.FindLastIndex(s => s.Zone == missing.Zone);
-            var at = before >= 0 ? before + 1 : lastOfZone >= 0 ? lastOfZone + 1 : result.Count;
+            var at = before >= 0 ? before + 1 : next >= 0 ? next : lastOfZone >= 0 ? lastOfZone + 1 : result.Count;
             result.Insert(at, missing);
         }
         return result;
@@ -165,13 +186,6 @@ public static class TaskbarLayout
         return list;
     }
 
-    /// <summary>Moves an item to the other part of the bar (it lands at that part's end).</summary>
-    public static List<BarSlot> SwitchZone(IReadOnlyList<BarSlot> layout, BarItem item)
-    {
-        var at = layout.ToList().FindIndex(s => s.Item == item);
-        if (at < 0) return layout.ToList();
-        return MoveToZone(layout, item, layout[at].Zone == BarZone.Main ? BarZone.Corner : BarZone.Main);
-    }
 
     /// <summary>Moves an item to the given part of the bar (it lands at that part's end).</summary>
     public static List<BarSlot> MoveToZone(IReadOnlyList<BarSlot> layout, BarItem item, BarZone zone)
@@ -217,7 +231,7 @@ public static class TaskbarLayout
     }
 
     /// <summary>The bar heights offered in settings (Windows 11's is 48).</summary>
-    public static IReadOnlyList<int> Heights { get; } = [32, 40, 48, 56, 64];
+    public static IReadOnlyList<int> Heights { get; } = [32, 36, 40, 44, 48, 56, 64];
 
     public static int ClampHeight(int height) => Math.Clamp(height, Heights[0], Heights[^1]);
 

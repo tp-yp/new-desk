@@ -80,8 +80,9 @@ internal static class Screenshots
 
                     // The taskbar choices from settings: icons at the side, a low bar, both dates,
                     // the clock moved next to the apps and the volume apart from the network.
-                    var saved = (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems);
-                    var layout = NewDesk.Core.TaskbarLayout.SwitchZone(NewDesk.Core.TaskbarLayout.Default, NewDesk.Core.BarItem.Time);
+                    var saved = (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems,
+                                 UiSettings.Current.TaskbarCompact, UiSettings.Current.TaskbarText);
+                    var layout = NewDesk.Core.TaskbarLayout.MoveToZone(NewDesk.Core.TaskbarLayout.Default, NewDesk.Core.BarItem.Time, NewDesk.Core.BarZone.Main);
                     layout = NewDesk.Core.TaskbarLayout.Move(layout, NewDesk.Core.BarItem.Language, +1);
                     layout = NewDesk.Core.TaskbarLayout.SetVisible(layout, NewDesk.Core.BarItem.TrayArrow, false);
                     foreach (var (height, name) in new[] { (32, "low"), (64, "tall") })
@@ -96,7 +97,21 @@ internal static class Screenshots
                         custom.AllowClose = true;
                         custom.Close();
                     }
-                    (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems) = saved;
+
+                    // Three parts, centred: the user's own text at the start, new notifications in short
+                    // in the corner, and the programs close together.
+                    UiSettings.Current.TaskbarCompact = true;
+                    UiSettings.Current.TaskbarText = Strings.SampleBarText;
+                    UiSettings.Current.TaskbarItems = NewDesk.Core.TaskbarLayout.SetVisible(NewDesk.Core.TaskbarLayout.Default, NewDesk.Core.BarItem.CustomText, true);
+                    NotificationCenter.ShowSamplesForScreenshot();
+                    var parts = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "Ctrl+Alt+Shift+F12");
+                    parts.Show();
+                    Save(parts, Path.Combine(folder, $"{tag}-taskbar-parts.png"));
+                    parts.AllowClose = true;
+                    parts.Close();
+                    NotificationCenter.MarkRead();
+                    (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems,
+                     UiSettings.Current.TaskbarCompact, UiSettings.Current.TaskbarText) = saved;
                 }
 
                 var start = new StartMenuWindow(catalog) { ShowActivated = false, Left = 0, Top = 0 };
@@ -105,6 +120,11 @@ internal static class Screenshots
                 start.PrepareForScreenshot();
                 start.Show();
                 Save(start, Path.Combine(folder, $"{tag}-start.png"));
+                if (style == ShellStyle.Windows11)
+                {
+                    start.ScrollToAllAppsForScreenshot();
+                    Save(start, Path.Combine(folder, $"{tag}-start-all.png"));
+                }
                 if (style != ShellStyle.Windows11 && start.OpenFirstFolderForScreenshot() is { } sheet)
                 {
                     Pump(() => false, TimeSpan.FromMilliseconds(1500));
@@ -130,13 +150,15 @@ internal static class Screenshots
                     (UiSettings.Current.DrawerColumns, UiSettings.Current.DrawerIconSize, UiSettings.Current.DrawerLabels) = drawerSaved;
                 }
 
-                foreach (var panel in new PanelWindow[] { new QuickSettingsPanel(status, network), new CalendarPanel() })
+                NotificationCenter.ShowSamplesForScreenshot();
+                foreach (var panel in new PanelWindow[] { new QuickSettingsPanel(status, network), new CalendarPanel(), new WidgetsPanel(status) })
                 {
                     panel.ShowForScreenshot();
                     Save(panel, Path.Combine(folder, $"{tag}-{panel.Kind.ToString().ToLowerInvariant()}.png"));
                     panel.AllowClose = true;
                     panel.Close();
                 }
+                NotificationCenter.MarkRead();
 
                 var settings = new SettingsWindow { ShowActivated = false, Left = 0, Top = 0, Height = 2000 };
                 settings.Show();

@@ -116,6 +116,20 @@ internal static class PinService
         Changed?.Invoke(null, EventArgs.Empty);
     }
 
+    private static readonly Dictionary<string, ImageSource?> LargeIcons = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A large, sharp icon (96 pixels, from Windows' image factory) for a file, program or Apps-folder
+    /// item, for the looks that draw icons big inside circles or squares; null when Windows has none.
+    /// </summary>
+    public static ImageSource? LargeIconOf(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        if (LargeIcons.TryGetValue(path, out var cached)) return cached;
+        var image = ShellImages.Icon(path, 96) is { } pixels ? AdaptiveIcons.ToBitmap(pixels) : null;
+        return LargeIcons[path] = image;
+    }
+
     public static ImageSource? IconOfStoreApp(string appUserModelId) =>
         IconOf(new PinnedApp(WindowsPins.StoreAppPath(appUserModelId), appUserModelId, null, ""));
 
