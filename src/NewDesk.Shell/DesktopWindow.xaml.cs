@@ -269,7 +269,7 @@ public partial class DesktopWindow : Window
     }
 
     /// <summary>Shows the current page. <paramref name="direction"/> slides the icons in from that side (0: no slide).</summary>
-    private void ShowPage(int direction)
+    internal void ShowPage(int direction)
     {
         EndRename(commit: true);
         // Each page has its own taskbar pins.

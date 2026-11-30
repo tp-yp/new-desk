@@ -165,15 +165,24 @@ What NewDesk does in Explorer's place while it is the only shell:
   Win+X (the Start button's menu), Win+Shift+S (screen snip), Win+P, Win+K. Shortcuts Windows answers
   itself (Win+L, Win+V, Win+.) are left alone;
 - the volume keys, with NewDesk's own volume indicator;
-- pop-ups for new notifications (Windows' own pop-ups need Explorer).
+- pop-ups for new notifications (Windows' own pop-ups need Explorer);
+- **Alt+Tab**: NewDesk's own switcher with live previews, most recently used first (Alt+Shift+Tab or the
+  arrows go back, Esc cancels, a click picks); Win+Tab opens it to stay until a window is picked;
+- **snapping**: drag a window by its title bar to the left or right edge (half the screen), the top (whole
+  screen) or a corner (a quarter), with a box showing where it goes; dragged away it gets its size back.
+  Win+Left/Right/Up/Down do the same (Win+Left on a left half moves it to the next screen);
+- **touchpad gestures** (precision touchpads, read through Windows' raw input): three fingers up for the
+  open windows, down for the desktop, sideways for the window used before, a tap for Start; four fingers
+  sideways flip desktop pages, a four-finger tap opens the notifications;
+- Store apps start through Windows' activation service rather than through Explorer.
 
-Not there yet without Explorer: Windows 11's Alt+Tab look (the classic one appears), Task View and virtual
-desktops, snap layouts' pop-up, the brightness indicator, Store apps' own startup tasks, and other programs'
-app bars.
+Not there yet without Explorer: Task View's virtual desktops, snap layouts' pop-up, the brightness
+indicator, Store apps' own startup tasks, and other programs' app bars.
 
 ## Files
 
-When [Files](https://github.com/files-community/Files) is installed (found by its `files.exe` command), every
+When [Files](https://github.com/files-community/Files) is installed (found by its `files*.exe` command, or by its
+package when that command is turned off in Windows' "App execution aliases"), every
 folder NewDesk opens (desktop, Start, taskbar pins, Win+E, "show in folder") opens in Files. Turn it off in
 settings. For other programs to open folders in Files too, use Files' own setting that makes it the default
 file manager (it can be turned off there again); NewDesk does not change that.

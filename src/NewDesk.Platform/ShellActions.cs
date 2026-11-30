@@ -58,6 +58,14 @@ public static partial class ShellActions
         _minimized = list;
     }
 
+    /// <summary>Every top-level window, front to back.</summary>
+    public static List<nint> FrontToBack()
+    {
+        var list = new List<nint>();
+        EnumWindows((hwnd, _) => { list.Add(hwnd); return true; }, 0);
+        return list;
+    }
+
     private static bool IsProgramWindow(nint hwnd, uint self)
     {
         const int GWL_STYLE = -16, GWL_EXSTYLE = -20;

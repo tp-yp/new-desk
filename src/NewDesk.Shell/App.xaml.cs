@@ -245,6 +245,15 @@ public partial class App : Application
     public static bool IsOnlyShell { get; private set; }
 
     private VolumeKeys? _volumeKeys;
+    private WindowSwitcher? _switcher;
+    private WindowSnap? _snap;
+    private SnapPreview? _snapPreview;
+
+    /// <summary>The program windows the taskbar shows (for the window switcher).</summary>
+    private IReadOnlyList<ManagedShell.WindowsTasks.ApplicationWindow> OpenWindows() =>
+        _shellManager?.Tasks?.CreateGroupedWindowsCollection() is System.Windows.Data.CollectionView { SourceCollection: IEnumerable<ManagedShell.WindowsTasks.ApplicationWindow> all }
+            ? all.Where(w => w.ShowInTaskbar).ToList()
+            : [];
     private NotificationPopup? _toast;
 
     /// <summary>
@@ -275,6 +284,38 @@ public partial class App : Application
         }
 
         if (_winKey is not null) _winKey.Shortcut = OnWinShortcut;
+
+        try
+        {
+            _switcher = new WindowSwitcher(OpenWindows);
+            if (_winKey is not null)
+                _winKey.Switcher = key => Dispatcher.BeginInvoke(() =>
+                {
+                    if (IsExiting || _switcher is null) return;
+                    switch (key)
+                    {
+                        case WinKeyHook.SwitchKey.Next: _switcher.Move(forward: true); break;
+                        case WinKeyHook.SwitchKey.Previous: _switcher.Move(forward: false); break;
+                        case WinKeyHook.SwitchKey.Commit: _switcher.Commit(); break;
+                        case WinKeyHook.SwitchKey.Cancel: _switcher.Cancel(); break;
+                    }
+                });
+        }
+        catch (Exception ex) { Log.Write($"Window switcher failed: {ex.Message}"); }
+
+        try
+        {
+            var preview = new SnapPreview();
+            var watch = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(40) };
+            _snapPreview = preview;
+            _snap = new WindowSnap(on => { if (on) watch.Start(); else watch.Stop(); },
+                                   box => { if (box is { } b) preview.ShowAt(b); else preview.Hide(); });
+            watch.Tick += (_, _) => _snap?.Track();
+        }
+        catch (Exception ex) { Log.Write($"Window snapping failed: {ex.Message}"); }
+
+        try { StartGestures(); }
+        catch (Exception ex) { Log.Write($"Touchpad gestures failed: {ex.Message}"); }
 
         try { _volumeKeys = new VolumeKeys(); }
         catch (Exception ex) { Log.Write($"Volume keys failed: {ex.Message}"); }
@@ -312,6 +353,11 @@ public partial class App : Application
             ('S', true) => () => Launcher.Open("ms-screenclip:"),
             ('P', false) => () => Launcher.Open("DisplaySwitch.exe"),
             ('K', false) => () => Launcher.Open("ms-settings-connectabledevices:devicediscovery"),
+            (0x25, false) => () => WindowSnap.SnapForeground(SnapSide.Left),
+            (0x27, false) => () => WindowSnap.SnapForeground(SnapSide.Right),
+            (0x26, false) => () => WindowSnap.SnapForeground(SnapSide.Up),
+            (0x28, false) => () => WindowSnap.SnapForeground(SnapSide.Down),
+            (0x09, false) => () => _switcher?.Move(forward: true, sticky: true),
             _ => null,
         };
         if (action is null) return false;
@@ -323,6 +369,71 @@ public partial class App : Application
             catch (Exception ex) { Log.Write($"Shortcut Win+{(shift ? "Shift+" : "")}{(char)key} failed: {ex.Message}"); }
         });
         return true;
+    }
+
+    private HwndSource? _gestureWindow;
+
+    /// <summary>
+    /// The touchpad gestures Explorer does: three fingers up for the open windows, down for the desktop,
+    /// sideways for the window used before, a tap for Start; four fingers sideways flip desktop pages,
+    /// a four-finger tap opens the notifications.
+    /// </summary>
+    private void StartGestures()
+    {
+        const int WS_POPUP = unchecked((int)0x80000000), WM_INPUT = 0x00FF;
+        _gestureWindow = new HwndSource(new HwndSourceParameters("NewDesk touchpad") { WindowStyle = WS_POPUP, Width = 0, Height = 0 });
+        var touchpad = new Touchpad();
+        var tracker = new GestureTracker();
+        touchpad.Frame += fingers =>
+        {
+            if (tracker.Frame(fingers, DateTimeOffset.Now) is { } gesture) OnGesture(gesture);
+        };
+        _gestureWindow.AddHook((nint hwnd, int msg, nint wParam, nint lParam, ref bool handled) =>
+        {
+            if (msg == WM_INPUT)
+            {
+                try { touchpad.OnInput(lParam); }
+                catch (Exception ex) { Log.Write($"Touchpad: a report could not be read: {ex.Message}"); }
+            }
+            return 0;
+        });
+        if (!Touchpad.Register(_gestureWindow.Handle))
+        {
+            _gestureWindow.Dispose();
+            _gestureWindow = null;
+        }
+    }
+
+    private void OnGesture(TouchGesture gesture)
+    {
+        if (IsExiting) return;
+        Log.Write($"Touchpad: {gesture.Fingers}-finger {(gesture.IsTap ? "tap" : gesture.Swipe.ToString()!.ToLowerInvariant())}.");
+        Popups.AllowAnyForeground();
+        switch (gesture)
+        {
+            case { IsTap: true, Fingers: 3 }:
+                ToggleStartMenu(MainBar()?.Handle ?? 0);
+                break;
+            case { IsTap: true }:
+                OpenPanelByKey(PanelKind.Calendar);
+                break;
+            case { Swipe: SwipeDirection.Up }:
+                _switcher?.Move(forward: true, sticky: true);
+                break;
+            case { Swipe: SwipeDirection.Down }:
+                if (_switcher?.IsOpen == true) _switcher.Cancel();
+                else ShellActions.ToggleDesktop();
+                break;
+            case { Fingers: 3, Swipe: SwipeDirection.Left or SwipeDirection.Right }:
+                _switcher?.SwitchToPrevious();
+                break;
+            case { Swipe: SwipeDirection.Left }:
+                _desktop?.ShowPage(+1);
+                break;
+            case { Swipe: SwipeDirection.Right }:
+                _desktop?.ShowPage(-1);
+                break;
+        }
     }
 
     /// <summary>The bar with the Start button on the screen in use (the primary screen's otherwise).</summary>
@@ -490,6 +601,14 @@ public partial class App : Application
         CloseDesktop();
         _volumeKeys?.Dispose();
         _volumeKeys = null;
+        _snap?.Dispose();
+        _snap = null;
+        _gestureWindow?.Dispose();
+        _gestureWindow = null;
+        CloseQuietly(_snapPreview, "snap preview");
+        _snapPreview = null;
+        CloseQuietly(_switcher, "window switcher");
+        _switcher = null;
         CloseQuietly(_toast, "notification pop-up");
         _toast = null;
         _keepHidden?.Stop();
