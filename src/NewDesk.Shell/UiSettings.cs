@@ -39,6 +39,9 @@ internal sealed class UiSettings
     /// <summary>See-through (acrylic) Start and panels in the Windows 11 look.</summary>
     public bool Transparency { get; set; } = true;
 
+    /// <summary>How see-through the glass bars and the panels are, in percent.</summary>
+    public int TransparencyLevel { get; set; } = ShellTheme.DefaultTransparencyLevel;
+
     /// <summary>The taskbar's items: order, which part of the bar, shown or hidden. Null: Windows' layout.</summary>
     public List<NewDesk.Core.BarSlot>? TaskbarItems { get; set; }
 

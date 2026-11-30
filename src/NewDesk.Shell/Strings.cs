@@ -34,8 +34,9 @@ internal static class Strings
     public const string SetAccent = "צבע הדגשה";
     public const string SetAccentWindows = "צבע ההדגשה של Windows";
     public const string SetTransparency = "אפקט שקיפות";
-    public const string SetTransparencyHint = "שורת המשימות שקופה-למחצה עם טשטוש מאחוריה, וכך גם \"התחל\" והלוחות במראה Windows 11. פועל גם כשהשקיפות כבויה ב-Windows.";
-    public const string SetTransparencyHintMaterial = "שורת המשימות שקופה-למחצה עם טשטוש מאחוריה. פועל גם כשהשקיפות כבויה ב-Windows.";
+    public const string SetTransparencyHint = "שורת המשימות מזכוכית: התמונה שעל שולחן העבודה מטושטשת מאחוריה (פועל גם כשהשקיפות כבויה ב-Windows). \"התחל\" והלוחות שקופים-למחצה.";
+    public const string SetTransparencyHintMaterial = "שורת המשימות מזכוכית: התמונה שעל שולחן העבודה מטושטשת מאחוריה. פועל גם כשהשקיפות כבויה ב-Windows.";
+    public const string SetTransparencyLevel = "רמת השקיפות";
     public const string SetTaskbar = "שורת המשימות";
     public const string SetAlignment = "מיקום סמלי היישומים";
     public const string SetAlignCenter = "במרכז";

@@ -84,6 +84,11 @@ public sealed class SettingsWindow : Window
                 _ => Strings.SetTransparencyHint,
             }, s.Transparency,
             on => { UiSettings.Current.Transparency = on; SaveLook(); }, top: 16));
+        colors.Children.Add(Label(Strings.SetTransparencyLevel, top: 12));
+        colors.Children.Add(Choice(
+            ShellTheme.TransparencyLevels.Select(l => (l, l == ShellTheme.DefaultTransparencyLevel ? $"{l}% ({Strings.SetHeightNormal})" : $"{l}%")).ToArray(),
+            ShellTheme.TransparencyLevels.Contains(s.TransparencyLevel) ? s.TransparencyLevel : ShellTheme.DefaultTransparencyLevel,
+            value => { UiSettings.Current.TransparencyLevel = value; SaveLook(); }));
         Section(Strings.SetColors, Card(colors));
 
         // ---- Taskbar (the Mac look: the dock and the top bar) ----

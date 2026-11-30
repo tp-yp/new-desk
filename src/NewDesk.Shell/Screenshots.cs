@@ -46,6 +46,20 @@ internal static class Screenshots
             UiSettings.Current.Style = ShellStyle.Mac; // only in memory: the Mac look's own layout below
             foreach (var light in new[] { true, false })
                 MacBars(shell, network, status, folder, light, picture);
+            // The same glass on the other looks' taskbars, at the usual level and at a very clear one.
+            foreach (var style in new[] { ShellStyle.Windows11, ShellStyle.Material })
+            foreach (var light in new[] { true, false })
+            foreach (var level in new[] { ShellTheme.DefaultTransparencyLevel, 80 })
+            {
+                UiSettings.Current.Style = style;
+                Theme.Use(new ShellTheme(style, light, null, transparency: true, level));
+                status.ApplyTheme();
+                var glassBar = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "Ctrl+Alt+Shift+F12");
+                glassBar.Show();
+                SaveOver(glassBar, picture, Path.Combine(folder, $"{(style == ShellStyle.Material ? "material" : "win11")}-{(light ? "light" : "dark")}-taskbar-glass{level}.png"));
+                glassBar.AllowClose = true;
+                glassBar.Close();
+            }
             UiSettings.Current.Style = ShellStyle.Windows11;
 
             foreach (var style in new[] { ShellStyle.Windows11, ShellStyle.Material, ShellStyle.Mac })

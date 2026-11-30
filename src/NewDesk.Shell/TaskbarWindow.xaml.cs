@@ -109,19 +109,14 @@ public partial class TaskbarWindow : AppBarWindow
 
         InitializeComponent();
 
-        if (theme.IsMac)
+        if (theme.IsMac || theme.Glass)
         {
-            // The Mac look draws its own glass and rounded dock: a layered window whose empty parts are
-            // fully clear, so clicks there go to the desktop below.
+            // NewDesk draws the glass (and the Mac look's rounded dock) itself: a layered window whose
+            // empty parts are fully clear, so clicks there go to the desktop below.
             AllowsTransparency = true;
             Background = Brushes.Transparent;
         }
-        else
-        {
-            // See-through bar: a layered window with Windows' blur behind it (switched on once it has a handle).
-            if (theme.Transparent) AllowsTransparency = true;
-            Background = theme.BarBackground;
-        }
+        else Background = theme.BarBackground;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
         FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         ApplyStyle(theme);
@@ -184,6 +179,14 @@ public partial class TaskbarWindow : AppBarWindow
     /// <summary>The parts of the bar that differ between the Windows 11 and Material looks.</summary>
     private void ApplyStyle(ShellTheme theme)
     {
+        if (theme.Glass && !theme.IsMac)
+        {
+            // Every look's glass: the blurred desktop picture under the whole bar, the bar's colour over it.
+            BarGlass.Visibility = Visibility.Visible;
+            BarGlass.Background = theme.SolidBar;
+            BarTint.Background = theme.GlassTint;
+            WatchGlass();
+        }
         if (theme.IsMac)
         {
             ApplyMacStyle(theme);
@@ -225,7 +228,7 @@ public partial class TaskbarWindow : AppBarWindow
             // The ends are where the user asked for them: left is left, also in Hebrew.
             Root.FlowDirection = FlowDirection.LeftToRight;
             BarGlass.Visibility = Visibility.Visible;
-            BarGlass.Background = theme.BarBackground;
+            BarGlass.Background = theme.SolidBar;
             BarTint.Background = theme.Glass ? theme.GlassTint : Brushes.Transparent;
             MainZone.Margin = new Thickness(8, 0, 0, 0);
             // The ends are laid out left to right, but the words in them keep the language's direction.
@@ -250,7 +253,12 @@ public partial class TaskbarWindow : AppBarWindow
                 BlurRadius = 18, ShadowDepth = 3, Direction = 270, Opacity = theme.IsLight ? 0.18 : 0.4, Color = Colors.Black,
             };
         }
-        if (!theme.Glass) return;
+        if (theme.Glass) WatchGlass();
+    }
+
+    /// <summary>The glass follows the bar's place and size, and the desktop picture.</summary>
+    private void WatchGlass()
+    {
         Glass.Changed += UpdateGlass;
         Root.SizeChanged += (_, _) => UpdateGlass();
         DockPlate.SizeChanged += (_, _) => UpdateGlass();
@@ -298,8 +306,6 @@ public partial class TaskbarWindow : AppBarWindow
         // Like Windows' taskbar, clicking the bar must not take focus away from the app the user is in.
         // Otherwise every click makes the bar active, and "click the active window to minimize it" can't work.
         NoActivate.Apply(Handle);
-        if (Look.Transparent && !Look.IsMac && !Popups.BlurBehind(Handle, true))
-            Log.Write("Taskbar: Windows did not accept the blur; the bar stays see-through without it.");
         KeepWorkArea();
     }
 
