@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows.Media;
 using ManagedShell.WindowsTasks;
+using NewDesk.Platform;
 using NewDesk.Core;
 
 namespace NewDesk.Shell;
@@ -24,9 +25,20 @@ public sealed class TaskGroup : INotifyPropertyChanged
     /// (the icon their window reports can be an old one). Otherwise the window's icon.
     /// </summary>
     public ImageSource? Icon =>
-        (Pin is not null ? PinService.IconOf(Pin) : null)
+        (Theme.Current.UsesDrawer ? LargeIcon : null)
+        ?? (Pin is not null ? PinService.IconOf(Pin) : null)
         ?? (Windows.Count > 0 && First.IsUWP && !string.IsNullOrEmpty(First.AppUserModelID) ? PinService.IconOfStoreApp(First.AppUserModelID) : null)
         ?? (Windows.Count > 0 ? First.Icon : null);
+    /// <summary>
+    /// Android and Mac: the program's icon at 96 pixels, so it stays sharp drawn large on its circle or
+    /// rounded square (the usual 32-pixel icon looks blurred there).
+    /// </summary>
+    private ImageSource? LargeIcon =>
+        PinService.LargeIconOf(Pin?.LaunchPath
+            ?? (Windows.Count == 0 ? null
+                : First.IsUWP && !string.IsNullOrEmpty(First.AppUserModelID) ? WindowsPins.StoreAppPath(First.AppUserModelID)
+                : First.WinFileName));
+
     public int Count => Windows.Count;
     public bool IsRunning => Windows.Count > 0;
     public bool IsMultiple => Windows.Count > 1;

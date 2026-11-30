@@ -36,6 +36,8 @@ public partial class TaskbarWindow : AppBarWindow
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _languageTimer;
     private readonly DispatcherTimer _hoverTimer;
+    private readonly DispatcherTimer _tickerTimer;
+    private readonly DispatcherTimer _headlineTimer;
     private readonly TaskGrouper? _grouper;
 
     // Snapshot taken when a mouse button goes down on the bar, before anything changes focus.
@@ -70,12 +72,12 @@ public partial class TaskbarWindow : AppBarWindow
         _ => NewDesk.Core.TaskbarLayout.ClampHeight(UiSettings.Current.TaskbarHeight),
     };
 
-    /// <summary>The parts of the layout this bar shows: the first on its left (or start), the second on its right.</summary>
+    /// <summary>The parts of the layout this bar shows: at its start (left), in the middle, at its end (right).</summary>
     private NewDesk.Core.BarZone[] ZonesShown => Role switch
     {
-        BarRole.TopBar => [NewDesk.Core.BarZone.TopLeft, NewDesk.Core.BarZone.TopRight],
+        BarRole.TopBar => [NewDesk.Core.BarZone.TopLeft, NewDesk.Core.BarZone.TopCenter, NewDesk.Core.BarZone.TopRight],
         BarRole.Dock => [NewDesk.Core.BarZone.Main],
-        _ => [NewDesk.Core.BarZone.Main, NewDesk.Core.BarZone.Corner],
+        _ => [NewDesk.Core.BarZone.Start, NewDesk.Core.BarZone.Main, NewDesk.Core.BarZone.Corner],
     };
 
     /// <summary>Whether the user put Start on this bar (the Windows key opens Start from it).</summary>
@@ -145,6 +147,8 @@ public partial class TaskbarWindow : AppBarWindow
         status.PropertyChanged += OnStatusChanged;
         OverflowButton.ToolTip = Strings.TrayMore;
         NotificationCenter.Changed += UpdateUnread;
+        NotificationCenter.Changed += UpdateTicker;
+        WidgetsButton.ToolTip = Strings.ItemWidgets;
 
         BuildStartMenu(StartMenu, hotkey);
         BuildStartMenu(SettingsMenu, hotkey);
@@ -167,6 +171,20 @@ public partial class TaskbarWindow : AppBarWindow
         _languageTimer.Tick += (_, _) => UpdateLanguage();
         UpdateLanguage();
         _languageTimer.Start();
+
+        _headlineTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
+        _headlineTimer.Tick += (_, _) =>
+        {
+            if (OnlineFeeds.Headlines.Count < 2) return;
+            _headlineAt = (_headlineAt + 1) % OnlineFeeds.Headlines.Count;
+            ShowHeadline(animate: true);
+        };
+        OnlineFeeds.Changed += UpdateWidgetsInfo;
+        UpdateWidgetsInfo();
+
+        _tickerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _tickerTimer.Tick += (_, _) => NextTicker();
+        UpdateTicker();
 
         _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         _hoverTimer.Tick += (_, _) =>
@@ -230,9 +248,10 @@ public partial class TaskbarWindow : AppBarWindow
             BarGlass.Visibility = Visibility.Visible;
             BarGlass.Background = theme.SolidBar;
             BarTint.Background = theme.Glass ? theme.GlassTint : Brushes.Transparent;
-            MainZone.Margin = new Thickness(8, 0, 0, 0);
+            StartZone.Margin = new Thickness(8, 0, 0, 0);
             // The ends are laid out left to right, but the words in them keep the language's direction.
-            ClockTime.FlowDirection = ClockDate.FlowDirection = LanguageText.FlowDirection = BatteryPercentView.FlowDirection = FlowDirection;
+            ClockTime.FlowDirection = ClockDate.FlowDirection = LanguageText.FlowDirection = BatteryPercentView.FlowDirection
+                = CustomText.FlowDirection = TickerContent.FlowDirection = FlowDirection;
         }
         else if (Role == BarRole.Dock)
         {
@@ -291,6 +310,10 @@ public partial class TaskbarWindow : AppBarWindow
         Glass.Changed -= UpdateGlass;
         ReleaseWorkArea();
         NotificationCenter.Changed -= UpdateUnread;
+        NotificationCenter.Changed -= UpdateTicker;
+        _tickerTimer.Stop();
+        OnlineFeeds.Changed -= UpdateWidgetsInfo;
+        _headlineTimer.Stop();
         UiSettings.Changed -= OnSettingsChanged;
         _network.PropertyChanged -= OnStatusChanged;
         _status.PropertyChanged -= OnStatusChanged;
@@ -713,6 +736,134 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void UpdateUnread() => UnreadDot.Visibility = NotificationCenter.HasUnread ? Visibility.Visible : Visibility.Collapsed;
 
+    // ---- The widgets board ----
+
+    /// <summary>
+    /// Windows' own widgets board while Explorer runs (Win+W; the user's choice in settings), else NewDesk's.
+    /// After a full replacement of Explorer, Windows' board can't open, so NewDesk's opens instead.
+    /// </summary>
+    private void OnWidgetsClick(object sender, RoutedEventArgs e)
+    {
+        if (_flyoutWasOpen) return;
+        if (UiSettings.Current.WidgetsWindowsBoard && ExplorerTaskbar.FindAll().Count > 0)
+        {
+            Input.OpenWindowsWidgets();
+            return;
+        }
+        TogglePanel(PanelKind.Widgets, WidgetsButton);
+    }
+
+    // ---- Weather and headlines on the widgets button ----
+
+    private int _headlineAt;
+
+    private void UpdateWidgetsInfo()
+    {
+        var weather = OnlineFeeds.Weather;
+        var news = OnlineFeeds.Headlines;
+        var any = weather is not null || news.Count > 0;
+        WidgetsInfo.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        WidgetsGlyph.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        if (!any)
+        {
+            _headlineTimer.Stop();
+            WidgetsButton.ToolTip = Strings.ItemWidgets;
+            return;
+        }
+        WeatherGlyph.Text = weather?.Glyph ?? "";
+        WeatherGlyph.Visibility = weather is null ? Visibility.Collapsed : Visibility.Visible;
+        WeatherLine.Text = weather is null ? "" : $"{weather.Degrees} {weather.Sky}";
+        WeatherLine.Visibility = weather is null ? Visibility.Collapsed : Visibility.Visible;
+        // A bar too low for two lines: the headline goes in the tooltip only.
+        HeadlineLine.Visibility = news.Count > 0 && (weather is null || Metrics.ButtonHeight >= 34) ? Visibility.Visible : Visibility.Collapsed;
+        _headlineAt = news.Count == 0 ? 0 : _headlineAt % news.Count;
+        ShowHeadline(animate: false);
+        if (news.Count > 1) _headlineTimer.Start();
+        else _headlineTimer.Stop();
+    }
+
+    private void ShowHeadline(bool animate)
+    {
+        var weather = OnlineFeeds.Weather;
+        var news = OnlineFeeds.Headlines;
+        HeadlineLine.Text = news.Count > 0 ? news[_headlineAt].Title : "";
+        var tip = weather is null ? "" : $"{weather.Place}: {weather.Degrees} {weather.Sky}";
+        if (news.Count > 0) tip += (tip.Length > 0 ? Environment.NewLine : "") + news[_headlineAt].Title;
+        WidgetsButton.ToolTip = tip;
+        if (!animate) return;
+        HeadlineLine.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 0.8, TimeSpan.FromMilliseconds(300)));
+    }
+
+    // ---- The notifications in short: the newest ones that arrived since the clock panel was last opened ----
+
+    private IReadOnlyList<NotificationEntry> _ticker = [];
+    private int _tickerAt;
+
+    /// <summary>New notifications came, or were read: the bar shows the newest one, and takes turns when there are several.</summary>
+    private void UpdateTicker()
+    {
+        var shown = _ticker.Count > 0 && _tickerAt < _ticker.Count ? _ticker[_tickerAt] : null;
+        _ticker = NotificationCenter.Recent;
+        _tickerAt = shown is null ? 0 : Math.Max(0, _ticker.ToList().IndexOf(shown));
+        if (_ticker.Count == 0)
+        {
+            _tickerTimer.Stop();
+            NotificationTicker.Visibility = Visibility.Collapsed;
+            return;
+        }
+        NotificationTicker.Visibility = Visibility.Visible;
+        ShowTicker(animate: false);
+        if (_ticker.Count > 1) _tickerTimer.Start();
+        else _tickerTimer.Stop();
+    }
+
+    private void NextTicker()
+    {
+        if (_ticker.Count < 2) return;
+        _tickerAt = (_tickerAt + 1) % _ticker.Count;
+        ShowTicker(animate: true);
+    }
+
+    private void ShowTicker(bool animate)
+    {
+        var entry = _ticker[_tickerAt];
+        var title = string.IsNullOrWhiteSpace(entry.Title) ? entry.Text : entry.Title;
+        var text = string.IsNullOrWhiteSpace(entry.App) ? title : $"{entry.App}: {title}";
+        TickerText.Text = text.ReplaceLineEndings(" ");
+        TickerIcon.Source = entry.AppIcon;
+        TickerIcon.Visibility = entry.AppIcon is null ? Visibility.Collapsed : Visibility.Visible;
+        TickerCount.Text = _ticker.Count > 1 ? $"{_tickerAt + 1}/{_ticker.Count}" : "";
+        TickerCount.Visibility = _ticker.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        NotificationTicker.ToolTip = string.IsNullOrWhiteSpace(entry.Text) || entry.Text == title ? text : text + Environment.NewLine + entry.Text;
+        if (!animate) return;
+        // The next one fades in from a little below, like a line of news turning over.
+        var move = new TranslateTransform(0, 6);
+        TickerContent.RenderTransform = move;
+        var time = TimeSpan.FromMilliseconds(260);
+        TickerContent.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, time));
+        move.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(6, 0, time)
+        {
+            EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut },
+        });
+    }
+
+    private void OnTickerMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left) TogglePanel(PanelKind.Calendar, NotificationTicker);
+        else if (e.ChangedButton == MouseButton.Right)
+        {
+            // A quick way to turn it off, besides NewDesk's settings.
+            var menu = new ContextMenu { PlacementTarget = NotificationTicker, Placement = MenuSide };
+            menu.Items.Add(MenuItem(Strings.TickerHide, () =>
+            {
+                UiSettings.Current.SetLayout(NewDesk.Core.TaskbarLayout.SetVisible(UiSettings.Current.Layout, NewDesk.Core.BarItem.Notifications, false));
+                UiSettings.Save();
+            }));
+            menu.Items.Add(MenuItem(Strings.TaskbarSettings, () => App.OpenSettings()));
+            menu.IsOpen = true;
+        }
+    }
+
     // ---- Keyboard language ----
 
     private string? _languageShown;
@@ -863,6 +1014,7 @@ public partial class TaskbarWindow : AppBarWindow
         NewDesk.Core.BarItem.Battery => _status.HasBattery,
         NewDesk.Core.BarItem.Volume => _status.HasSound,
         NewDesk.Core.BarItem.Language => _languageCount > 1,
+        NewDesk.Core.BarItem.CustomText => !string.IsNullOrWhiteSpace(UiSettings.Current.TaskbarText),
         _ => true,
     };
 
@@ -879,6 +1031,9 @@ public partial class TaskbarWindow : AppBarWindow
         NewDesk.Core.BarItem.Time => ClockTime,
         NewDesk.Core.BarItem.ControlCenter => ControlCenterButton,
         NewDesk.Core.BarItem.Settings => SettingsButton,
+        NewDesk.Core.BarItem.Widgets => WidgetsButton,
+        NewDesk.Core.BarItem.CustomText => CustomText,
+        NewDesk.Core.BarItem.Notifications => NotificationTicker,
         _ => ClockDate,
     };
 
@@ -904,13 +1059,17 @@ public partial class TaskbarWindow : AppBarWindow
 
         foreach (var item in Enum.GetValues<NewDesk.Core.BarItem>()) Detach(Part(item));
         Detach(UnreadDot);
+        StartZone.Children.Clear();
         MainZone.Children.Clear();
         CornerZone.Children.Clear();
+        CustomText.Text = UiSettings.Current.TaskbarText?.Trim() ?? "";
         _quickButtons.Clear();
         _clockButtons.Clear();
         _percentItems.Clear();
 
-        foreach (var (zone, panel) in zones.Zip(new[] { MainZone, CornerZone }))
+        // The dock has only the programs' part; the other bars have three.
+        var panels = Role == BarRole.Dock ? new[] { MainZone } : new[] { StartZone, MainZone, CornerZone };
+        foreach (var (zone, panel) in zones.Zip(panels))
         {
             foreach (var segment in NewDesk.Core.TaskbarLayout.Segments(layout, zone, IsAvailable))
             {
@@ -926,33 +1085,37 @@ public partial class TaskbarWindow : AppBarWindow
         }
 
         Root.ColumnDefinitions.Clear();
-        if (Role != BarRole.Taskbar)
+        // The start part and the corner at the two ends; the middle part centred on the whole bar (equal
+        // room on both of its sides), or right after the start part when the programs go at the side.
+        var centred = Role == BarRole.TopBar || settings.AppsAlignment == NewDesk.Core.AppsAlignment.Center;
+        if (centred)
         {
-            // Mac: the dock alone in the middle; the top bar's two ends at the left and right.
+            Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(StartZone, 0);
+            Grid.SetColumn(MainZone, 1);
+            Grid.SetColumn(CornerZone, 2);
+            MainZone.Margin = new Thickness(0);
+        }
+        else
+        {
+            Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Grid.SetColumn(MainZone, 0);
-            Grid.SetColumn(CornerZone, 2);
-            CornerZone.HorizontalAlignment = HorizontalAlignment.Right;
-            CornerZone.Margin = new Thickness(0, 0, 8, 0);
-            Grid.SetColumnSpan(DropLayer, 3);
-            UpdateQuickSettingsTooltips();
-            UpdateUnread();
-            _tooltipDay = default;
-            return;
+            Grid.SetColumn(StartZone, 0);
+            Grid.SetColumn(MainZone, 1);
+            Grid.SetColumn(CornerZone, 3);
+            MainZone.Margin = new Thickness(StartZone.Children.Count > 0 ? 2 : 6, 0, 0, 0);
         }
-
-        // Middle (Windows 11) or start of the bar (right, in Hebrew), with the corner at the end.
-        var centred = settings.AppsAlignment == NewDesk.Core.AppsAlignment.Center;
-        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = centred ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
-        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = centred ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
-        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = centred ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
-        Grid.SetColumn(MainZone, centred ? 1 : 0);
-        MainZone.Margin = centred ? new Thickness(0) : new Thickness(6, 0, 0, 0);
-        Grid.SetColumn(CornerZone, 2);
+        StartZone.HorizontalAlignment = HorizontalAlignment.Left;
         CornerZone.HorizontalAlignment = HorizontalAlignment.Right;
-        Grid.SetColumnSpan(DropLayer, 3);
+        if (Role == BarRole.TopBar) CornerZone.Margin = new Thickness(0, 0, 8, 0);
+        var columns = Root.ColumnDefinitions.Count;
+        Grid.SetColumnSpan(DropLayer, columns);
+        Grid.SetColumnSpan(BarGlass, columns);
+        Grid.SetColumnSpan(DockPlate, columns);
 
         UpdateQuickSettingsTooltips();
         UpdateUnread();
@@ -1272,12 +1435,20 @@ public partial class TaskbarWindow : AppBarWindow
 /// <summary>Sizes of the taskbar's buttons and icons for one bar height (Windows 11's 48 is the base).</summary>
 /// <param name="HighlightSize">The hover/active highlight: NaN fills the button (Windows 11); a number is a circle (Material).</param>
 /// <param name="IndicatorMargin">Where the running-app mark sits under the icon.</param>
+/// <param name="GlyphSize">Small drawn buttons (the widgets board).</param>
+/// <param name="TaskMargin">The space around each program button (none when the user wants them close together).</param>
 public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, double TaskIconSize, double StartWidth, double StartGlyph, double PillHeight,
-    double HighlightSize, CornerRadius HighlightRadius, Thickness IndicatorMargin, double ControlSize, CornerRadius ControlRadius, double TrayWidth)
+    double HighlightSize, CornerRadius HighlightRadius, Thickness IndicatorMargin, double ControlSize, CornerRadius ControlRadius, double TrayWidth,
+    double GlyphSize, Thickness TaskMargin)
 {
-    public static BarMetrics For(ShellTheme theme, int height, BarRole role = BarRole.Taskbar)
+    /// <summary>The sizes for the user's choices (bar height, programs close together).</summary>
+    public static BarMetrics For(ShellTheme theme, int height, BarRole role = BarRole.Taskbar) =>
+        For(theme, height, role, UiSettings.Current.TaskbarCompact);
+
+    public static BarMetrics For(ShellTheme theme, int height, BarRole role, bool compact)
     {
         var scale = height / 48.0;
+        var taskMargin = compact ? new Thickness(0) : new Thickness(2, 0, 2, 0);
         if (role == BarRole.Dock)
         {
             // The Mac dock: a plate a little above the screen's edge, large rounded-square icons with a
@@ -1288,7 +1459,7 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
             var control = Math.Round(icon * 0.7);
             return new BarMetrics(
                 ButtonHeight: plate,
-                TaskButtonWidth: icon + Math.Round(plate * 0.12),
+                TaskButtonWidth: icon + (compact ? 2 : Math.Round(plate * 0.12)),
                 TaskIconSize: icon,
                 StartWidth: icon + Math.Round(plate * 0.12),
                 StartGlyph: icon,
@@ -1298,7 +1469,9 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
                 IndicatorMargin: new Thickness(0, 0, 0, room),
                 ControlSize: control,
                 ControlRadius: new CornerRadius(Math.Round(control * 0.3)),
-                TrayWidth: control);
+                TrayWidth: control,
+                GlyphSize: Math.Round(icon * 0.5),
+                TaskMargin: compact ? new Thickness(0) : new Thickness(2, 0, 2, 0));
         }
         if (role == BarRole.TopBar)
         {
@@ -1306,7 +1479,7 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
             var item = height - 4;
             return new BarMetrics(
                 ButtonHeight: item,
-                TaskButtonWidth: Math.Round(height * 1.2),
+                TaskButtonWidth: Math.Round(height * (compact ? 0.9 : 1.2)),
                 TaskIconSize: Math.Round(height * 0.6),
                 StartWidth: height + 8,
                 StartGlyph: Math.Max(14, height - 10),
@@ -1316,19 +1489,22 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
                 IndicatorMargin: new Thickness(0),
                 ControlSize: item,
                 ControlRadius: new CornerRadius(item / 2),
-                TrayWidth: height - 2);
+                TrayWidth: height - 2,
+                GlyphSize: Math.Max(12, height - 14),
+                TaskMargin: taskMargin);
         }
         if (theme.IsMaterial)
         {
             // Android's desktop taskbar: round icons, a slightly larger circle on hover, and the
             // running-app dot below the circle with room to breathe. The buttons use the bar's full
-            // height so the dot can sit under the circle while everything stays centred.
+            // height so the dot can sit under the circle while everything stays centred. The round
+            // icon nearly fills its circle, with only a thin ring of the highlight around it.
             var circle = Math.Max(22, Math.Round(height * 0.68));
-            var icon = Math.Max(16, circle - Math.Max(4, Math.Round(5 * scale)));
+            var icon = Math.Max(16, circle - Math.Max(2, Math.Round(2 * scale)));
             var dotRoom = Math.Max(1, Math.Floor((height - circle) / 2 - theme.IndicatorHeight) / 2);
             return new BarMetrics(
                 ButtonHeight: height,
-                TaskButtonWidth: Math.Max(circle + 4, Math.Round(theme.TaskButtonWidth * scale)),
+                TaskButtonWidth: compact ? circle + 2 : Math.Max(circle + 4, Math.Round(theme.TaskButtonWidth * scale)),
                 TaskIconSize: icon,
                 StartWidth: Math.Max(circle + 4, Math.Round(48 * scale)),
                 StartGlyph: circle,
@@ -1339,13 +1515,16 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
                 // Tray icons, the tray arrow and the language: small circles and pills, never tall ovals.
                 ControlSize: Math.Max(22, Math.Round(height * 0.62)),
                 ControlRadius: new CornerRadius(Math.Max(22, Math.Round(height * 0.62)) / 2),
-                TrayWidth: Math.Max(22, Math.Round(height * 0.62)));
+                TrayWidth: Math.Max(22, Math.Round(height * 0.62)),
+                GlyphSize: Math.Round(18 * Math.Min(scale, 1.3)),
+                TaskMargin: taskMargin);
         }
         var button = Math.Max(24, height - 8);
+        var taskIcon = Math.Max(16, Math.Round(theme.TaskIconSize * scale));
         return new BarMetrics(
             ButtonHeight: button,
-            TaskButtonWidth: Math.Max(30, Math.Round(theme.TaskButtonWidth * scale)),
-            TaskIconSize: Math.Max(16, Math.Round(theme.TaskIconSize * scale)),
+            TaskButtonWidth: compact ? Math.Max(26, taskIcon + 10) : Math.Max(30, Math.Round(theme.TaskButtonWidth * scale)),
+            TaskIconSize: taskIcon,
             StartWidth: Math.Max(30, Math.Round(44 * scale)),
             StartGlyph: Math.Round(20 * Math.Min(scale, 1.3)),
             PillHeight: Math.Min(button, Math.Round(theme.PillHeight * scale)),
@@ -1354,6 +1533,8 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
             IndicatorMargin: new Thickness(0, 0, 0, 2),
             ControlSize: button,
             ControlRadius: theme.BarButtonRadius,
-            TrayWidth: 28);
+            TrayWidth: 28,
+            GlyphSize: Math.Round(18 * Math.Min(scale, 1.3)),
+            TaskMargin: taskMargin);
     }
 }

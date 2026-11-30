@@ -111,6 +111,7 @@ public partial class App : Application
         _network = new NetworkStatus(Dispatcher);
         _status = new SystemStatus(Dispatcher);
         NotificationCenter.Attach(_shellManager.NotificationArea is { IsFailed: false } tray ? tray : null, Dispatcher);
+        OnlineFeeds.Start(Dispatcher);
         _panels = new Panels(_shellManager.NotificationArea is { IsFailed: false } t ? t : null, _status, _network);
 
         var screens = AppBarScreen.FromAllScreens();

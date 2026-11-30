@@ -93,9 +93,11 @@
             <Border x:Name="DockTint" BorderThickness="1" />
         </Grid>
 
-        <!-- Two parts: the program buttons with the items the user put next to them (in the middle, or at
-             the start of the bar), and the corner. Which item goes where, and in what order, is the
-             user's choice in NewDesk's settings; ArrangeItems() moves the parts below into place. -->
+        <!-- Three parts: the start of the bar (widgets), the program buttons with the items the user put
+             next to them (in the middle, or at the start of the bar), and the corner. The Mac look's top
+             bar: its left end, its middle and its right end. Which item goes where, and in what order, is
+             the user's choice in NewDesk's settings; ArrangeItems() moves the parts below into place. -->
+        <StackPanel x:Name="StartZone" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="6,0,0,0" />
         <StackPanel x:Name="MainZone" Orientation="Horizontal" VerticalAlignment="Center" />
         <StackPanel x:Name="CornerZone" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0" />
 
@@ -142,6 +144,49 @@
                 </Canvas>
             </Button>
 
+            <!-- The widgets board: a drawing of its own, a large card beside two small ones. -->
+            <Button x:Name="WidgetsButton" Style="{StaticResource BarButton}" Click="OnWidgetsClick" Padding="8,0">
+                <Grid>
+                    <Viewbox x:Name="WidgetsGlyph" Height="{Binding Metrics.GlyphSize, RelativeSource={RelativeSource AncestorType=Window}}" Stretch="Uniform">
+                        <Canvas Width="20" Height="20">
+                            <Rectangle Width="9" Height="20" RadiusX="2.6" RadiusY="2.6" Fill="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <Rectangle Canvas.Left="11" Width="9" Height="9" RadiusX="2.6" RadiusY="2.6" StrokeThickness="1.6"
+                                       Stroke="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <Rectangle Canvas.Left="11" Canvas.Top="11" Width="9" Height="9" RadiusX="2.6" RadiusY="2.6" StrokeThickness="1.6"
+                                       Stroke="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        </Canvas>
+                    </Viewbox>
+                    <!-- Like Windows 11: the weather on the button, and the news headlines taking turns. -->
+                    <StackPanel x:Name="WidgetsInfo" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                        <TextBlock x:Name="WeatherGlyph" FontFamily="Segoe UI Symbol" FontSize="20" VerticalAlignment="Center" Margin="0,0,8,0"
+                                   Foreground="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <StackPanel x:Name="WidgetsLines" VerticalAlignment="Center">
+                            <TextBlock x:Name="WeatherLine" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="220"
+                                       Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <TextBlock x:Name="HeadlineLine" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="220"
+                                       Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" Opacity="0.8" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Button>
+
+            <!-- The user's own line of text, always on the bar. -->
+            <TextBlock x:Name="CustomText" FontSize="13" VerticalAlignment="Center" Margin="6,0" MaxWidth="360" TextTrimming="CharacterEllipsis"
+                       Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+
+            <!-- The newest notifications in short, one after the other; a click opens them all. -->
+            <Border x:Name="NotificationTicker" Height="{Binding Metrics.ControlSize, RelativeSource={RelativeSource AncestorType=Window}}" Padding="8,0" Margin="2,0"
+                    Background="Transparent" CornerRadius="{Binding Metrics.ControlRadius, RelativeSource={RelativeSource AncestorType=Window}}"
+                    MouseUp="OnTickerMouseUp" MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave" Visibility="Collapsed">
+                <StackPanel x:Name="TickerContent" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Image x:Name="TickerIcon" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <TextBlock x:Name="TickerText" FontSize="12" VerticalAlignment="Center" MaxWidth="260" TextTrimming="CharacterEllipsis"
+                               Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <TextBlock x:Name="TickerCount" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0" Visibility="Collapsed"
+                               Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" Opacity="0.65" />
+                </StackPanel>
+            </Border>
+
             <!-- NewDesk's menu (its settings, Windows' settings, exit): the same as Start's right-click menu. -->
             <Button x:Name="SettingsButton" Style="{StaticResource BarButton}" Click="OnSettingsButtonClick" Padding="8,0">
                 <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center"
@@ -162,6 +207,7 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Button x:Name="TaskButton" Style="{StaticResource BarButton}" Width="{Binding Metrics.TaskButtonWidth, RelativeSource={RelativeSource AncestorType=Window}}" Padding="0"
+                                Margin="{Binding Metrics.TaskMargin, RelativeSource={RelativeSource AncestorType=Window}}"
                                 Click="OnTaskClick" MouseUp="OnTaskMouseUp"
                                 MouseEnter="OnTaskMouseEnter" MouseLeave="OnTaskMouseLeave">
                             <Grid Width="{Binding Metrics.TaskButtonWidth, RelativeSource={RelativeSource AncestorType=Window}}" Height="{Binding Metrics.ButtonHeight, RelativeSource={RelativeSource AncestorType=Window}}">

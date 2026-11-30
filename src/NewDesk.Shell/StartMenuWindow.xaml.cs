@@ -87,6 +87,8 @@ public partial class StartMenuWindow : Window
     public Brush TextBrush { get; }
     public Brush SubtleBrush { get; }
     public Brush HoverBrush { get; }
+    /// <summary>The chosen row in "All apps" and the search results: a little stronger than the hover.</summary>
+    public Brush SelectedBrush { get; }
     public Brush FooterBrush { get; }
     public Brush BorderLineBrush { get; }
     public Brush MenuBrush { get; }
@@ -109,6 +111,9 @@ public partial class StartMenuWindow : Window
         TextBrush = theme.Text;
         SubtleBrush = theme.SubtleText;
         HoverBrush = theme.Hover;
+        SelectedBrush = theme.Hover is SolidColorBrush { Color: var hover }
+            ? Frozen(Color.FromArgb((byte)Math.Min(255, hover.A * 1.5), hover.R, hover.G, hover.B))
+            : theme.Hover;
         FooterBrush = theme.MenuFooter;
         BorderLineBrush = theme.MenuBorder;
         MenuBrush = theme.SolidMenu;
@@ -128,14 +133,10 @@ public partial class StartMenuWindow : Window
         ApplyStyle(theme);
         var rtl = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft;
         FlowDirection = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-        // Arrows point the way the page moves, so they flip for right-to-left languages.
-        AllAppsArrow.Text = rtl ? "" : "";
 
         SearchHint.Text = Strings.StartSearchHint;
         PinnedTitle.Text = Strings.StartPinned;
-        AllAppsLabel.Text = Strings.StartAllApps;
         AllAppsTitle.Text = Strings.StartAllApps;
-        BackLabel.Text = Strings.StartBack;
         PinnedEmpty.Text = Strings.StartLoading;
         NothingFound.Text = Strings.StartNothingFound;
         UserName.Text = Popups.UserDisplayName();
@@ -160,6 +161,7 @@ public partial class StartMenuWindow : Window
         _searchDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); RunSearch(); };
 
+        Wheel.ScrollGently(PinnedPage);
         Deactivated += (_, _) => HideMenu(fromDeactivate: true);
         PreviewKeyDown += OnWindowKeyDown;
         TextInput += OnWindowTextInput;
@@ -221,7 +223,8 @@ public partial class StartMenuWindow : Window
     private void UpdateSuggested()
     {
         if (!Look.UsesDrawer) return;
-        var apps = _catalog.Pinned.OfType<AppItem>().Take(Drawer.Columns).ToList();
+        // The pinned programs and folders, as many as fit in one row of the drawer.
+        var apps = _catalog.Pinned.Take(Drawer.Columns).ToList();
         SuggestedList.ItemsSource = apps;
         SuggestedList.Visibility = DrawerDivider.Visibility = apps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -292,6 +295,14 @@ public partial class StartMenuWindow : Window
     /// <summary>For the screenshot check in CI: the menu as it looks when it opens.</summary>
     internal void PrepareForScreenshot() => ResetView();
 
+    /// <summary>For the screenshot check in CI: Windows 11's Start page scrolled down to "All apps".</summary>
+    internal void ScrollToAllAppsForScreenshot()
+    {
+        UpdateLayout();
+        var at = AllAppsTitle.TranslatePoint(new Point(0, 0), (UIElement)PinnedPage.Content).Y;
+        PinnedPage.ScrollToVerticalOffset(Math.Max(0, at - 40));
+    }
+
     /// <summary>For the screenshot check in CI: opens the drawer's first folder and returns the sheet to picture.</summary>
     internal FrameworkElement? OpenFirstFolderForScreenshot()
     {
@@ -313,7 +324,8 @@ public partial class StartMenuWindow : Window
     {
         SearchBox.Text = "";
         ShowPage(Home);
-        if (AllAppsList.Items.Count > 0) AllAppsList.ScrollIntoView(AllAppsList.Items[0]);
+        AllAppsList.SelectedItem = null;
+        PinnedPage.ScrollToTop();
         DrawerScroll.ScrollToTop();
     }
 
@@ -353,25 +365,8 @@ public partial class StartMenuWindow : Window
 
     private void ShowPage(FrameworkElement page)
     {
-        foreach (var p in new[] { PinnedPage, AllAppsPage, ResultsPage, DrawerPage })
+        foreach (var p in new FrameworkElement[] { PinnedPage, ResultsPage, DrawerPage })
             p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void OnAllAppsClick(object sender, RoutedEventArgs e)
-    {
-        ShowPage(AllAppsPage);
-        if (AllAppsList.Items.Count > 0)
-        {
-            AllAppsList.SelectedIndex = 0;
-            AllAppsList.ScrollIntoView(AllAppsList.Items[0]);
-        }
-        SearchBox.Focus();
-    }
-
-    private void OnBackClick(object sender, RoutedEventArgs e)
-    {
-        ShowPage(PinnedPage);
-        SearchBox.Focus();
     }
 
     // ---- Keyboard ----
@@ -382,7 +377,6 @@ public partial class StartMenuWindow : Window
         e.Handled = true;
         if (FolderPopup.IsOpen) { FolderPopup.IsOpen = false; return; }
         if (SearchBox.Text.Length > 0) { SearchBox.Text = ""; SearchBox.Focus(); }
-        else if (AllAppsPage.IsVisible) OnBackClick(this, e);
         else HideMenu(fromDeactivate: false);
     }
 
@@ -398,12 +392,14 @@ public partial class StartMenuWindow : Window
 
     private void OnSearchKeyDown(object sender, KeyEventArgs e)
     {
-        var list = ResultsPage.IsVisible ? ResultsList : AllAppsPage.IsVisible ? AllAppsList : null;
+        // The search results, or on Windows 11's Start page the list of all programs under the pinned ones.
+        var list = ResultsPage.IsVisible ? ResultsList : PinnedPage.IsVisible ? AllAppsList : null;
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
-            var target = list?.SelectedItem ?? FirstOpenable(list)
-                         ?? (PinnedPage.IsVisible ? _catalog.Pinned.FirstOrDefault() : DrawerPage.IsVisible ? _catalog.Pinned.OfType<AppItem>().FirstOrDefault() : null);
+            var target = ResultsPage.IsVisible ? ResultsList.SelectedItem ?? FirstOpenable(ResultsList)
+                : PinnedPage.IsVisible ? AllAppsList.SelectedItem ?? _catalog.Pinned.FirstOrDefault()
+                : DrawerPage.IsVisible ? _catalog.Pinned.OfType<AppItem>().FirstOrDefault() : null;
             if (target is not null) OpenItem(target);
         }
         else if (e.Key == Key.Down && list is not null && list.Items.Count > 0)
@@ -442,7 +438,7 @@ public partial class StartMenuWindow : Window
         if (SearchBox.Text.Trim().Length == 0)
         {
             _fileSearch?.Cancel();
-            if (!AllAppsPage.IsVisible) ShowPage(Home);
+            ShowPage(Home);
             return;
         }
         // Programs are found at once; files a moment later, once the user pauses typing.
@@ -618,7 +614,7 @@ public partial class StartMenuWindow : Window
     private void OpenPinFolder(PinFolderItem folder, bool rename = false)
     {
         _openFolder = folder;
-        _folderInDrawer = Look.UsesDrawer;
+        _folderInDrawer = _catalog.DrawerFolders.Contains(folder);
         FolderName.Text = folder.Name;
         FolderApps.ItemTemplate = (DataTemplate)Resources[Look.UsesDrawer ? "DrawerAppTile" : "FolderAppTile"];
         FolderApps.ItemsSource = folder.Apps;
@@ -716,45 +712,74 @@ public partial class StartMenuWindow : Window
     private void OnDrawerDragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (sender is not Button tile || DraggedEntry(e) is not { } dragged || tile.DataContext == dragged || !DrawerList.IsAncestorOf(tile))
+        if (sender is not Button tile || DraggedEntry(e) is not { } dragged || tile.DataContext == dragged || ListOf(tile) is not { } list)
         {
             e.Effects = DragDropEffects.None;
-            if (sender is Button other && DrawerList.IsAncestorOf(other) && DraggedEntry(e) is { } same && other.DataContext == same) ClearDrawerDrop();
+            if (sender is Button other && ListOf(other) is not null && DraggedEntry(e) is { } same && other.DataContext == same) ClearDrawerDrop();
             return;
         }
         e.Effects = DragDropEffects.Move;
         var (group, after) = DropPlace(tile, e, dragged);
-        if (_dropTile != tile && _dropTile is not null) _dropTile.Tag = null;
+        if (_dropTile != tile) ClearDropTile();
         _dropTile = tile;
         tile.Tag = group ? "group" : null;
+        // Windows 11's tiles: the tile lights up (the drawer's tiles light their circle instead).
+        if (group) tile.Background = AccentSoftBrush;
+        else tile.ClearValue(BackgroundProperty);
+        var (layer, mark) = list == DropList.Drawer ? (DrawerDropLayer, DrawerDropMark) : (PinDropLayer, PinDropMark);
+        (list == DropList.Drawer ? PinDropMark : DrawerDropMark).Visibility = Visibility.Collapsed;
         if (group)
         {
-            DrawerDropMark.Visibility = Visibility.Collapsed;
+            mark.Visibility = Visibility.Collapsed;
             return;
         }
-        var at = tile.TranslatePoint(new Point(after ? tile.ActualWidth : 0, 0), DrawerDropLayer);
-        Canvas.SetLeft(DrawerDropMark, at.X - DrawerDropMark.Width / 2);
-        Canvas.SetTop(DrawerDropMark, at.Y + 8);
-        DrawerDropMark.Height = Math.Max(16, Drawer.HaloSize);
-        DrawerDropMark.Visibility = Visibility.Visible;
+        var at = tile.TranslatePoint(new Point(after ? tile.ActualWidth : 0, 0), layer);
+        Canvas.SetLeft(mark, at.X - mark.Width / 2);
+        Canvas.SetTop(mark, at.Y + 8);
+        mark.Height = Math.Max(16, Look.UsesDrawer ? Drawer.HaloSize : tile.ActualHeight - 16);
+        mark.Visibility = Visibility.Visible;
     }
 
     private void OnDrawerDragLeave(object sender, DragEventArgs e)
     {
-        if (sender is Button tile) tile.Tag = null;
+        if (sender is not Button tile) return;
+        tile.Tag = null;
+        tile.ClearValue(BackgroundProperty);
+    }
+
+    /// <summary>The lists a tile can be dragged within: the drawer (Android, Mac), and the pinned programs.</summary>
+    private enum DropList { Drawer, Pinned }
+
+    private DropList? ListOf(FrameworkElement tile) =>
+        DrawerList.IsAncestorOf(tile) ? DropList.Drawer
+        : SuggestedList.IsAncestorOf(tile) || PinnedList.IsAncestorOf(tile) ? DropList.Pinned
+        : null;
+
+    private void ClearDropTile()
+    {
+        if (_dropTile is null) return;
+        _dropTile.Tag = null;
+        _dropTile.ClearValue(BackgroundProperty);
+        _dropTile = null;
     }
 
     private void OnDrawerDrop(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (sender is not Button tile || DraggedEntry(e) is not { } dragged || tile.DataContext is not { } target || target == dragged || !DrawerList.IsAncestorOf(tile))
+        if (sender is not Button tile || DraggedEntry(e) is not { } dragged || tile.DataContext is not { } target || target == dragged || ListOf(tile) is not { } list)
         {
             ClearDrawerDrop();
             return;
         }
         var (group, after) = DropPlace(tile, e, dragged);
         ClearDrawerDrop();
-        if (group && dragged is AppItem app) _catalog.DrawerGroup(app, target);
+        if (list == DropList.Pinned)
+        {
+            // The pinned programs (Windows 11's Start, or the row above the drawer): their own order and folders.
+            if (group && dragged is AppItem pinned) _catalog.Group(pinned, target);
+            else _catalog.PinnedMove(dragged, target, after);
+        }
+        else if (group && dragged is AppItem app) _catalog.DrawerGroup(app, target);
         else _catalog.DrawerMove(dragged, target, after);
     }
 
@@ -762,8 +787,8 @@ public partial class StartMenuWindow : Window
     private void OnDrawerEmptyDragOver(object sender, DragEventArgs e)
     {
         e.Effects = DraggedEntry(e) is not null ? DragDropEffects.Move : DragDropEffects.None;
-        if (_dropTile is not null) { _dropTile.Tag = null; _dropTile = null; }
-        DrawerDropMark.Visibility = Visibility.Collapsed;
+        ClearDropTile();
+        DrawerDropMark.Visibility = PinDropMark.Visibility = Visibility.Collapsed;
         e.Handled = true;
     }
 
@@ -787,9 +812,8 @@ public partial class StartMenuWindow : Window
 
     private void ClearDrawerDrop()
     {
-        if (_dropTile is not null) _dropTile.Tag = null;
-        _dropTile = null;
-        DrawerDropMark.Visibility = Visibility.Collapsed;
+        ClearDropTile();
+        DrawerDropMark.Visibility = PinDropMark.Visibility = Visibility.Collapsed;
     }
 
     /// <summary>Right click on the drawer's empty space: sort by name, or the drawer's settings.</summary>
@@ -801,77 +825,6 @@ public partial class StartMenuWindow : Window
         menu.Items.Add(MenuItem(Strings.StartDrawerSettings, () => OnNewDeskSettingsClick(this, new RoutedEventArgs())));
         menu.IsOpen = true;
         e.Handled = true;
-    }
-
-    // ---- Drag a pinned program onto another, or onto a folder, to group them ----
-
-    private void OnTilePress(object sender, MouseButtonEventArgs e)
-    {
-        _pressAt = e.GetPosition(this);
-        _pressed = (sender as FrameworkElement)?.DataContext;
-    }
-
-    private void OnTileMove(object sender, MouseEventArgs e)
-    {
-        if (e.LeftButton != MouseButtonState.Pressed || _pressed is not AppItem app || sender is not FrameworkElement tile) return;
-        var moved = e.GetPosition(this) - _pressAt;
-        if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-        _pressed = null;
-        tile.ReleaseMouseCapture();
-        DragDrop.DoDragDrop(tile, new DataObject(typeof(AppItem), app), DragDropEffects.Move);
-    }
-
-    private static AppItem? Dragged(DragEventArgs e) => e.Data.GetData(typeof(AppItem)) as AppItem;
-
-    private void OnTileDragOver(object sender, DragEventArgs e)
-    {
-        var target = (sender as FrameworkElement)?.DataContext;
-        e.Effects = Dragged(e) is { } app && target != app ? DragDropEffects.Move : DragDropEffects.None;
-        e.Handled = true;
-    }
-
-    private void OnTileDragEnter(object sender, DragEventArgs e)
-    {
-        if (sender is Control tile && Dragged(e) is { } app && tile.DataContext != app) tile.Background = HoverBrush;
-    }
-
-    private void OnTileDragLeave(object sender, DragEventArgs e)
-    {
-        if (sender is Control tile) tile.ClearValue(BackgroundProperty);
-    }
-
-    private void OnTileDrop(object sender, DragEventArgs e)
-    {
-        if (sender is Control tile) tile.ClearValue(BackgroundProperty);
-        if (Dragged(e) is { } app && (sender as FrameworkElement)?.DataContext is { } target && target != app)
-        {
-            _catalog.Group(app, target);
-            e.Handled = true;
-        }
-    }
-
-    // ---- Scrolling ----
-
-    /// <summary>
-    /// A gentler scroll in "All apps": about one and a half rows per wheel notch (120), and in
-    /// proportion for touchpads, which send many small steps instead of whole notches.
-    /// </summary>
-    private void OnListWheel(object sender, MouseWheelEventArgs e)
-    {
-        if (FindScrollViewer((DependencyObject)sender) is not { } viewer) return;
-        viewer.ScrollToVerticalOffset(viewer.VerticalOffset - e.Delta * 48.0 / 120);
-        e.Handled = true;
-    }
-
-    private static ScrollViewer? FindScrollViewer(DependencyObject root)
-    {
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-        {
-            var child = VisualTreeHelper.GetChild(root, i);
-            if (child is ScrollViewer viewer) return viewer;
-            if (FindScrollViewer(child) is { } found) return found;
-        }
-        return null;
     }
 
     private static void Launch(string target, string? verb = null)
@@ -927,8 +880,10 @@ public partial class StartMenuWindow : Window
             }
             else menu.Items.Add(MenuItem(Strings.StartPin, () => _catalog.Pin(app)));
 
-            // Folders: the drawer's in the Material look, the pinned area's in the Windows 11 look.
-            if (Look.UsesDrawer)
+            // Folders: the drawer's in the drawer, the pinned programs' among the pinned ones (in every look).
+            var pinnedContext = !Look.UsesDrawer || SuggestedList.IsAncestorOf(anchor)
+                                || (FolderPopup.IsOpen && !_folderInDrawer && FolderApps.IsAncestorOf(anchor));
+            if (!pinnedContext)
             {
                 if (_catalog.DrawerFolderOf(app) is not null)
                     menu.Items.Add(MenuItem(Strings.StartTakeOutOfFolder, () => { _catalog.DrawerTakeOut(app); FolderPopup.IsOpen = false; }));
@@ -958,7 +913,7 @@ public partial class StartMenuWindow : Window
                 {
                     if (!_catalog.IsPinned(app)) _catalog.Pin(app);
                     _catalog.NewFolder(app);
-                    ShowPage(PinnedPage);
+                    ShowPage(Home);
                     if (_catalog.FolderOf(app) is { } made) OpenPinFolder(made, rename: true);
                 }));
                 menu.Items.Add(folders);
@@ -986,7 +941,7 @@ public partial class StartMenuWindow : Window
         {
             menu.Items.Add(MenuItem(Strings.StartOpenFolder, () => OpenPinFolder(pinFolder)));
             menu.Items.Add(MenuItem(Strings.StartRenameFolder, () => OpenPinFolder(pinFolder, rename: true)));
-            if (Look.UsesDrawer)
+            if (_catalog.DrawerFolders.Contains(pinFolder))
             {
                 menu.Items.Add(new Separator());
                 menu.Items.Add(MenuItem(Strings.StartUngroup, () => _catalog.DrawerUngroup(pinFolder)));
@@ -1048,5 +1003,12 @@ public partial class StartMenuWindow : Window
         var item = new MenuItem { Header = header };
         item.Click += (_, _) => action();
         return item;
+    }
+
+    private static Brush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 }

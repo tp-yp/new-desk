@@ -303,6 +303,22 @@ internal sealed class AppCatalog
         SavePins(StartPinList.Group(pins, dragged.App.Id, pin, Strings.StartNewFolder));
     }
 
+    /// <summary>
+    /// Drag and drop: puts a pinned program or folder before or after another pinned entry. A program that
+    /// wasn't pinned (dragged from the drawer) is pinned at that place; one dragged out of a folder leaves it.
+    /// </summary>
+    public void PinnedMove(object dragged, object target, bool after)
+    {
+        if (_pins is null || EntryOf(target) is not { } to || dragged == target) return;
+        var pins = dragged is AppItem a && !IsPinned(a) ? StartPinList.Pin(_pins, a.App.Id) : _pins;
+        SavePins(dragged switch
+        {
+            AppItem app => DrawerLayout.Move(pins, app.App.Id, null, to, after),
+            PinFolderItem folder => DrawerLayout.Move(pins, null, folder.Pin, to, after),
+            _ => pins,
+        });
+    }
+
     public void AddToFolder(AppItem item, PinFolderItem folder)
     {
         if (_pins is null) return;

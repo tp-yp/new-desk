@@ -224,6 +224,34 @@
                 </StackPanel>
             </Button>
         </DataTemplate>
+
+        <!-- A row in "All apps" and in the search results: a soft rounded highlight for the row the mouse
+             is on or the keyboard is at, a slightly stronger one for the chosen row, and no thick frame. -->
+        <Style x:Key="StartRow" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="Transparent" Padding="{TemplateBinding Padding}"
+                                CornerRadius="{Binding Look.ControlRadius, RelativeSource={RelativeSource AncestorType=Window}}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{Binding SelectedBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Border x:Name="Root" BorderThickness="1" BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}">
@@ -270,7 +298,16 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <ItemsControl x:Name="SuggestedList" Focusable="False" ItemTemplate="{StaticResource DrawerAppTile}" HorizontalAlignment="Center">
+                <!-- The pinned programs and folders, in a row above the drawer. Drag to reorder, or onto each other for a folder. -->
+                <ItemsControl x:Name="SuggestedList" Focusable="False" HorizontalAlignment="Center">
+                    <ItemsControl.Resources>
+                        <DataTemplate DataType="{x:Type local:AppItem}">
+                            <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource DrawerAppTile}" />
+                        </DataTemplate>
+                        <DataTemplate DataType="{x:Type local:PinFolderItem}">
+                            <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource DrawerFolderTile}" />
+                        </DataTemplate>
+                    </ItemsControl.Resources>
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <StackPanel Orientation="Horizontal" />
@@ -307,24 +344,12 @@
                 </ScrollViewer>
             </Grid>
 
-            <!-- Pinned -->
-            <Grid x:Name="PinnedPage" Grid.Row="1" Margin="32,8,32,8">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <TextBlock x:Name="PinnedTitle" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Margin="8,0,0,0" />
-                <Button x:Name="AllAppsButton" Style="{StaticResource FlatButton}" HorizontalAlignment="Right" Click="OnAllAppsClick" Padding="10,4"
-                        Background="{Binding ChipBrush, RelativeSource={RelativeSource AncestorType=Window}}" FontSize="12">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock x:Name="AllAppsLabel" VerticalAlignment="Center" />
-                        <TextBlock x:Name="AllAppsArrow" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Margin="8,0,0,0" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-                <ScrollViewer Grid.Row="1" Margin="0,12,0,0" VerticalScrollBarVisibility="Auto" Focusable="False">
-                    <Grid>
+            <!-- Windows 11's Start: one page that scrolls, the pinned programs, the recent files, then every
+                 program by letter (no separate "All apps" page). -->
+            <ScrollViewer x:Name="PinnedPage" Grid.Row="1" Margin="32,8,20,8" VerticalScrollBarVisibility="Auto" Focusable="False" Padding="0,0,12,0">
+                <StackPanel>
+                    <TextBlock x:Name="PinnedTitle" FontWeight="SemiBold" FontSize="14" Margin="8,4,0,0" />
+                    <Grid Margin="0,12,0,0">
                         <ItemsControl x:Name="PinnedList" Focusable="False">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -332,12 +357,12 @@
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.Resources>
-                                <!-- A pinned program. Drag it onto another program or a folder to group them. -->
+                                <!-- A pinned program. Drag it to another place, or onto another program or a folder to group them. -->
                                 <DataTemplate DataType="{x:Type local:AppItem}">
                                     <Button Style="{StaticResource FlatButton}" Width="96" Height="88" Padding="4" Click="OnItemClick"
                                             MouseRightButtonUp="OnItemRightClick" ToolTip="{Binding Name}" AllowDrop="True"
-                                            PreviewMouseLeftButtonDown="OnTilePress" PreviewMouseMove="OnTileMove"
-                                            DragEnter="OnTileDragEnter" DragLeave="OnTileDragLeave" DragOver="OnTileDragOver" Drop="OnTileDrop">
+                                            PreviewMouseLeftButtonDown="OnDrawerPress" PreviewMouseMove="OnDrawerMove"
+                                            DragOver="OnDrawerDragOver" DragLeave="OnDrawerDragLeave" Drop="OnDrawerDrop">
                                         <StackPanel>
                                             <Image Source="{Binding Icon}" Width="32" Height="32" Margin="0,4,0,6" RenderOptions.BitmapScalingMode="HighQuality" />
                                             <TextBlock Text="{Binding Name}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"
@@ -349,8 +374,8 @@
                                 <DataTemplate DataType="{x:Type local:PinFolderItem}">
                                     <Button Style="{StaticResource FlatButton}" Width="96" Height="88" Padding="4" Click="OnItemClick"
                                             MouseRightButtonUp="OnItemRightClick" ToolTip="{Binding Name}" AllowDrop="True"
-                                            PreviewMouseLeftButtonDown="OnTilePress" PreviewMouseMove="OnTileMove"
-                                            DragEnter="OnTileDragEnter" DragLeave="OnTileDragLeave" DragOver="OnTileDragOver" Drop="OnTileDrop">
+                                            PreviewMouseLeftButtonDown="OnDrawerPress" PreviewMouseMove="OnDrawerMove"
+                                            DragOver="OnDrawerDragOver" DragLeave="OnDrawerDragLeave" Drop="OnDrawerDrop">
                                         <StackPanel>
                                             <Border Width="40" Height="40" Margin="0,0,0,2" CornerRadius="{Binding Look.TileRadius, RelativeSource={RelativeSource AncestorType=Window}}" Padding="3"
                                                     Background="{Binding FolderBrush, RelativeSource={RelativeSource AncestorType=Window}}"
@@ -378,62 +403,54 @@
                         <TextBlock x:Name="PinnedEmpty" TextWrapping="Wrap" Margin="8" Visibility="Collapsed"
                                    Foreground="{Binding SubtleBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                     </Grid>
-                </ScrollViewer>
 
-                <!-- Recent files, like Windows 11's "Recommended" -->
-                <TextBlock x:Name="RecentTitle" Grid.Row="2" FontWeight="SemiBold" FontSize="14" Margin="8,16,0,8" />
-                <ItemsControl x:Name="RecentList" Grid.Row="3" Focusable="False">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <UniformGrid Columns="2" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Button Style="{StaticResource FlatButton}" Height="52" Padding="8,4" HorizontalContentAlignment="Stretch"
-                                    Click="OnItemClick" MouseRightButtonUp="OnItemRightClick" ToolTip="{Binding File.Path}">
-                                <ContentPresenter Content="{Binding}" />
-                            </Button>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                    <!-- Recent files, like Windows 11's "Recommended" -->
+                    <TextBlock x:Name="RecentTitle" FontWeight="SemiBold" FontSize="14" Margin="8,16,0,8" />
+                    <ItemsControl x:Name="RecentList" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Columns="2" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource FlatButton}" Height="52" Padding="8,4" HorizontalContentAlignment="Stretch"
+                                        Click="OnItemClick" MouseRightButtonUp="OnItemRightClick" ToolTip="{Binding File.Path}">
+                                    <ContentPresenter Content="{Binding}" />
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
 
-            </Grid>
+                    <!-- All apps, under the recent files -->
+                    <TextBlock x:Name="AllAppsTitle" FontWeight="SemiBold" FontSize="14" Margin="8,20,0,0" />
+                    <ListBox x:Name="AllAppsList" Margin="0,6,0,0" BorderThickness="0" Background="Transparent"
+                             ItemsSource="{Binding Source={StaticResource AllAppsView}}" ItemContainerStyle="{StaticResource StartRow}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                             ScrollViewer.CanContentScroll="False"
+                             MouseLeftButtonUp="OnListClick" MouseRightButtonUp="OnListRightClick" PreviewKeyDown="OnListKeyDown">
+                        <ListBox.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="12,10,0,4" />
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </ListBox.GroupStyle>
+                    </ListBox>
+                </StackPanel>
+            </ScrollViewer>
 
-            <!-- All apps -->
-            <Grid x:Name="AllAppsPage" Grid.Row="1" Margin="32,8,32,8" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <TextBlock x:Name="AllAppsTitle" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Margin="8,0,0,0" />
-                <Button Style="{StaticResource FlatButton}" HorizontalAlignment="Right" Click="OnBackClick">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="&#xE76B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Margin="0,0,8,0" VerticalAlignment="Center" />
-                        <TextBlock x:Name="BackLabel" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-                <ListBox x:Name="AllAppsList" Grid.Row="1" Margin="0,12,0,0" BorderThickness="0" Background="Transparent"
-                         ItemsSource="{Binding Source={StaticResource AllAppsView}}"
-                         VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.ScrollUnit="Pixel"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         MouseLeftButtonUp="OnListClick" MouseRightButtonUp="OnListRightClick" PreviewKeyDown="OnListKeyDown"
-                         PreviewMouseWheel="OnListWheel">
-                    <ListBox.GroupStyle>
-                        <GroupStyle>
-                            <GroupStyle.HeaderTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="12,10,0,4" />
-                                </DataTemplate>
-                            </GroupStyle.HeaderTemplate>
-                        </GroupStyle>
-                    </ListBox.GroupStyle>
-                </ListBox>
-            </Grid>
+            <!-- Where a dragged pinned program will land: a short line between two tiles. -->
+            <Canvas x:Name="PinDropLayer" Grid.Row="1" IsHitTestVisible="False" ClipToBounds="True">
+                <Rectangle x:Name="PinDropMark" Width="4" RadiusX="2" RadiusY="2" Visibility="Collapsed"
+                           Fill="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+            </Canvas>
 
             <!-- Search results -->
             <Grid x:Name="ResultsPage" Grid.Row="1" Margin="32,8,32,8" Visibility="Collapsed">
-                <ListBox x:Name="ResultsList" BorderThickness="0" Background="Transparent"
+                <ListBox x:Name="ResultsList" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource StartRow}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          MouseLeftButtonUp="OnListClick" MouseRightButtonUp="OnListRightClick" PreviewKeyDown="OnListKeyDown" />
                 <TextBlock x:Name="NothingFound" Margin="8" Visibility="Collapsed"

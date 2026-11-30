@@ -78,7 +78,10 @@ internal static class AdaptiveIcons
             dc.PushClip(shape);
             // The icon's visible part (its transparent margin left out), scaled to fit the safe middle.
             var content = look.Bounds;
-            var scale = Size * look.Share / Math.Max(content.Width, content.Height);
+            // Android: the picture fills more of its circle (a small picture in a big circle looked
+            // lost and blurred); a plain picture still stays whole inside the circle.
+            var share = square ? look.Share : look.Plate ? 0.88 : 0.68;
+            var scale = Size * share / Math.Max(content.Width, content.Height);
             var w = width * scale;
             var h = height * scale;
             var x = centre.X - (content.X + content.Width / 2) * scale;
