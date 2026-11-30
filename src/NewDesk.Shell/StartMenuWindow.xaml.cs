@@ -38,6 +38,8 @@ public sealed record DrawerMetrics(double IconSize, int Columns, bool Labels)
 {
     /// <summary>The hover circle around an icon: a little larger than the icon.</summary>
     public double HaloSize => IconSize + 10;
+    /// <summary>A folder's plate: round (Android), or a rounded square like the Mac look's icons.</summary>
+    public CornerRadius PlateRadius => new(Theme.Current.IsMac ? Math.Round(IconSize * 0.22) : IconSize / 2);
     public double TileWidth => Labels ? Math.Max(88, IconSize + 30) : IconSize + 24;
     public double TileHeight => 6 + HaloSize + (Labels ? 22 : 0) + 8;
     public double LabelWidth => TileWidth - 8;

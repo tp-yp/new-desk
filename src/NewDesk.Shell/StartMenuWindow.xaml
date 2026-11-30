@@ -178,9 +178,11 @@
                     <Grid Width="{Binding Drawer.HaloSize, RelativeSource={RelativeSource AncestorType=Window}}"
                           Height="{Binding Drawer.HaloSize, RelativeSource={RelativeSource AncestorType=Window}}">
                         <Ellipse x:Name="Halo" Fill="Transparent" />
-                        <Ellipse Fill="{Binding FolderPlateBrush, RelativeSource={RelativeSource AncestorType=Window}}"
-                                 Width="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}"
-                                 Height="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <!-- The folder's plate: a circle (Android), a rounded square like the icons (Mac). -->
+                        <Border Background="{Binding FolderPlateBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CornerRadius="{Binding Drawer.PlateRadius, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Width="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Height="{Binding Drawer.IconSize, RelativeSource={RelativeSource AncestorType=Window}}" />
                         <ItemsControl ItemsSource="{Binding Preview}" Focusable="False" HorizontalAlignment="Center" VerticalAlignment="Center">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
