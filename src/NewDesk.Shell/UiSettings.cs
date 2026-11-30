@@ -86,6 +86,9 @@ internal sealed class UiSettings
     /// <summary>Desktop icons show a check box (on hover and when selected) for picking several with the mouse.</summary>
     public bool DesktopCheckBoxes { get; set; }
 
+    /// <summary>Folders NewDesk opens go to Files when it is installed.</summary>
+    public bool OpenFoldersInFiles { get; set; } = true;
+
     /// <summary>Desktop icons snap to the grid. Off: they stay exactly where they are dropped.</summary>
     public bool DesktopAlignToGrid { get; set; } = true;
 

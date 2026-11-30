@@ -358,14 +358,7 @@ public partial class DesktopWindow
 
     private static void Launch(string target)
     {
-        try
-        {
-            Popups.AllowAnyForeground();
-            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            Log.Write($"Desktop: could not open {target}: {ex.Message}");
-        }
+        Popups.AllowAnyForeground();
+        Launcher.Open(target);
     }
 }

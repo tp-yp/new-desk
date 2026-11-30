@@ -187,13 +187,6 @@ internal static class Shell
 {
     public static void Open(string target)
     {
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            Log.Write($"Could not open {target}: {ex.Message}");
-        }
+        Launcher.Open(target);
     }
 }

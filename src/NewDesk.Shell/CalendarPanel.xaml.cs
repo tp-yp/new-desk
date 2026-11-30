@@ -96,6 +96,11 @@ internal static class NotificationCenter
 
     public static event Action? Changed;
 
+    /// <summary>A notification that just came (raised once for each), for NewDesk's own pop-ups.</summary>
+    public static event Action<NotificationEntry>? Arrived;
+
+    private static DateTime _newestSeen = DateTime.Now;
+
     /// <summary>The newest notifications that came since the clock panel was last opened (for the bar's summary).</summary>
     public static IReadOnlyList<NotificationEntry> Recent =>
         Entries.Where(e => e.Received > _lastOpened).OrderByDescending(e => e.Received).Take(5).ToList();
@@ -108,7 +113,9 @@ internal static class NotificationCenter
                 if (string.IsNullOrWhiteSpace(e.Balloon.Title) && string.IsNullOrWhiteSpace(e.Balloon.Info)) return;
                 // Windows also gets this notification and shows its own pop-up; NewDesk only keeps a copy.
                 e.Handled = true;
-                Balloons.Insert(0, new NotificationEntry(e.Balloon));
+                var balloon = new NotificationEntry(e.Balloon);
+                Balloons.Insert(0, balloon);
+                Arrived?.Invoke(balloon);
                 while (Balloons.Count > 50) Balloons.RemoveAt(Balloons.Count - 1);
                 if (!_storeReadable)
                 {
@@ -150,11 +157,19 @@ internal static class NotificationCenter
                 }
                 _inStore = toasts.Select(x => x.Id).ToList();
                 if (toasts.Any(x => x.Arrived > _lastOpened)) HasUnread = true;
-                Publish(toasts.Select(x =>
+                var entries = toasts.Select(x =>
                 {
                     var (name, icon) = AppOf(x.AppId);
                     return new NotificationEntry(x, name, icon);
-                }).ToList());
+                }).ToList();
+                Publish(entries);
+                var fresh = entries.Where(x => x.Received > _newestSeen).OrderBy(x => x.Received).ToList();
+                if (fresh.Count > 0)
+                {
+                    _newestSeen = fresh[^1].Received;
+                    // Several at once (NewDesk was busy): only the newest pops up; all are in the list.
+                    Arrived?.Invoke(fresh[^1]);
+                }
             });
         }, TaskScheduler.Default);
     }

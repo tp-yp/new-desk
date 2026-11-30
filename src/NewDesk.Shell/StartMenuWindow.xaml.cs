@@ -829,15 +829,7 @@ public partial class StartMenuWindow : Window
 
     private static void Launch(string target, string? verb = null)
     {
-        try
-        {
-            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true, Verb = verb ?? "" })?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            // Includes the user saying "no" to an admin prompt.
-            Log.Write($"Start: could not open {target}: {ex.Message}");
-        }
+        Launcher.Open(target, verb);
     }
 
     // ---- Right-click menus ----

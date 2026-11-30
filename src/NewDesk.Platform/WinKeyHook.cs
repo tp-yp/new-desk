@@ -32,6 +32,16 @@ public sealed partial class WinKeyHook : IDisposable
     /// <summary>Raised on the thread that created the hook, after a lone Windows key press.</summary>
     public event Action? Pressed;
 
+    /// <summary>
+    /// Only while NewDesk is the only shell (Explorer, which normally answers Win+E, Win+R and the
+    /// like, is not running): asked for every key pressed with the Windows key held, with whether Shift
+    /// is held. Returning true takes the key (its press and release never reach the program in front).
+    /// Must return quickly; real work goes to the UI thread.
+    /// </summary>
+    public Func<uint, bool, bool>? Shortcut { get; set; }
+
+    private readonly HashSet<uint> _taken = [];
+
     public bool IsActive => _hook != 0;
 
     /// <summary>Installs the hook. Must be called on a thread with a message loop (the UI thread).</summary>
@@ -62,6 +72,23 @@ public sealed partial class WinKeyHook : IDisposable
         else if (!isWin && down && _winDown != 0)
         {
             _usedWithOtherKey = true;
+            if (_taken.Contains(key.VkCode)) return 1; // held down: the shortcut already ran
+            if (Shortcut is { } shortcut && !IsModifier(key.VkCode))
+            {
+                var shift = (GetAsyncKeyState(0x10) & 0x8000) != 0;
+                bool taken;
+                try { taken = shortcut(key.VkCode, shift); }
+                catch (Exception ex) { Log.Write($"Shortcut handler failed: {ex.Message}"); taken = false; }
+                if (taken)
+                {
+                    _taken.Add(key.VkCode);
+                    return 1;
+                }
+            }
+        }
+        else if (!isWin && up && _taken.Remove(key.VkCode))
+        {
+            return 1; // the release of a key NewDesk took
         }
         else if (isWin && up && _winDown == key.VkCode)
         {
@@ -81,6 +108,8 @@ public sealed partial class WinKeyHook : IDisposable
         }
         return CallNextHookEx(0, code, message, data);
     }
+
+    private static bool IsModifier(uint vk) => vk is 0x10 or 0x11 or 0x12 or 0xA0 or 0xA1 or 0xA2 or 0xA3 or 0xA4 or 0xA5;
 
     public void Dispose()
     {
@@ -111,6 +140,9 @@ public sealed partial class WinKeyHook : IDisposable
 
     [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW", StringMarshalling = StringMarshalling.Utf16)]
     private static partial nint GetModuleHandle(string? name);
+
+    [LibraryImport("user32.dll")]
+    private static partial short GetAsyncKeyState(int vk);
 
     [LibraryImport("user32.dll")]
     private static partial void keybd_event(byte vk, byte scan, uint flags, nuint extraInfo);

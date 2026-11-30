@@ -204,6 +204,12 @@ public partial class DesktopWindow
     {
         if (items.Count == 0 || _folder is null) return;
         Popups.AllowAnyForeground();
+        // Folders go to Files when it is in use; anything else opens as on Explorer's desktop.
+        if (FilesApp.InUse && items.All(i => System.IO.Directory.Exists(i.Path)))
+        {
+            foreach (var item in items) FilesApp.TryOpenFolder(item.Path);
+            return;
+        }
         try { _ = new ShellItemContextMenu([.. items], _folder, _handle, null, false); }
         catch (Exception ex) { Log.Write($"Desktop: could not open {items[0].Path}: {ex.Message}"); }
     }

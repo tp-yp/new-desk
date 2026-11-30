@@ -129,6 +129,7 @@ public static class WindowsPins
 
     public static void Launch(PinnedApp pin)
     {
+        if (FilesApp.TryOpenFolder(pin.LaunchPath)) return;
         try
         {
             var start = pin.LaunchPath.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)

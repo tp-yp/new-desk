@@ -92,6 +92,8 @@ public partial class TaskbarWindow : AppBarWindow
                role == BarRole.TopBar ? AppBarEdge.Top : AppBarEdge.Bottom, AppBarMode.None, HeightFor(role))
     {
         RequiresScreenEdge = true;
+        // As the only shell, NewDesk sets the work area itself (ApplyWorkArea); ManagedShell must not reset it.
+        DeferWorkArea = App.IsOnlyShell;
         Role = role;
 
         var theme = Look = Theme.Current;
@@ -381,6 +383,31 @@ public partial class TaskbarWindow : AppBarWindow
 
     private static App App => (App)Application.Current;
 
+    /// <summary>Opens a panel from the keyboard (Win+A, Win+N, Win+W) at its button on this bar. False when this bar has no such button showing.</summary>
+    internal bool OpenPanelByKey(PanelKind kind)
+    {
+        FrameworkElement? anchor = kind switch
+        {
+            PanelKind.QuickSettings => _quickButtons.Select(b => (FrameworkElement)b.Button).FirstOrDefault(b => b.IsVisible)
+                                       ?? (ControlCenterButton.IsVisible ? ControlCenterButton : null),
+            PanelKind.Calendar => _clockButtons.FirstOrDefault(b => b.IsVisible) ?? (NotificationTicker.IsVisible ? NotificationTicker : null),
+            PanelKind.Widgets => WidgetsButton.IsVisible ? WidgetsButton : null,
+            _ => null,
+        };
+        if (anchor is null) return false;
+        App.Panels.CloseAll();
+        App.Panels.Open(kind, Handle, anchor);
+        return true;
+    }
+
+    /// <summary>Win+X: the Start button's right-click menu.</summary>
+    internal void ShowStartButtonMenu()
+    {
+        StartMenu.PlacementTarget = StartButton.IsVisible ? StartButton : SettingsButton;
+        StartMenu.Placement = MenuSide;
+        StartMenu.IsOpen = true;
+    }
+
     private void OnStartClick(object sender, RoutedEventArgs e)
     {
         if (!_flyoutWasOpen) App.ToggleStartMenu(Handle);
@@ -388,8 +415,12 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void BuildStartMenu(ContextMenu menu, string? hotkey)
     {
-        menu.Items.Add(MenuItem(Strings.MenuWindowsStart, Input.TapWindowsKey));
-        menu.Items.Add(new Separator());
+        // Windows' own Start needs Explorer.
+        if (!App.IsOnlyShell)
+        {
+            menu.Items.Add(MenuItem(Strings.MenuWindowsStart, Input.TapWindowsKey));
+            menu.Items.Add(new Separator());
+        }
         var desktop = new MenuItem { Header = Strings.MenuNewDeskDesktop, IsCheckable = true };
         desktop.Click += (_, _) => App.SetDesktopEnabled(desktop.IsChecked);
         menu.Opened += (_, _) => desktop.IsChecked = App.IsDesktopEnabled;
@@ -403,7 +434,7 @@ public partial class TaskbarWindow : AppBarWindow
             if (MessageBox.Show(Strings.CrashConfirm, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
                 App.SimulateHardCrash();
         }));
-        menu.Items.Add(MenuItem(Strings.RestoreButton, () => ((App)Application.Current).RestoreAndExit()));
+        menu.Items.Add(MenuItem(App.IsOnlyShell ? Strings.RestoreButtonShell : Strings.RestoreButton, () => ((App)Application.Current).RestoreAndExit()));
         menu.Items.Add(new MenuItem
         {
             Header = hotkey is null ? Strings.HotkeyMissing : string.Format(CultureInfo.InvariantCulture, Strings.HotkeyHint, hotkey),
@@ -430,17 +461,7 @@ public partial class TaskbarWindow : AppBarWindow
         return item;
     }
 
-    private static void Launch(string target)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            Log.Write($"Could not open {target}: {ex.Message}");
-        }
-    }
+    private static void Launch(string target) => Launcher.Open(target);
 
     // ---- Task buttons ----
 
@@ -1283,6 +1304,16 @@ public partial class TaskbarWindow : AppBarWindow
         var topPixels = onScreen.Where(r => r.Top).Select(r => r.Pixels).DefaultIfEmpty(0).Max();
         var explorerStrip = ExplorerTaskbar.BottomStripOn(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
         var extra = bottomPixels - explorerStrip;
+
+        if (App.IsOnlyShell)
+        {
+            // No Explorer to keep a list of bars: NewDesk sets the work area itself, and nothing undoes it.
+            var monitorArea = new WorkArea.Rect(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+            var shellWanted = monitorArea with { Top = bounds.Top + topPixels, Bottom = bounds.Bottom - bottomPixels };
+            if (WorkArea.Of(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2) != shellWanted)
+                WorkArea.Set(monitorArea, shellWanted);
+            return;
+        }
 
         if (!Strips.TryGetValue(bar.Screen.DeviceName, out var strips))
             Strips[bar.Screen.DeviceName] = strips = (new AppBarReservation(top: true), new AppBarReservation(top: false));

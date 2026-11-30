@@ -29,6 +29,7 @@ jobs:
           dotnet publish src/NewDesk.Shell -c Release -r win-x64 --self-contained -o out/NewDesk
           dotnet publish src/NewDesk.Watchdog -c Release -r win-x64 --self-contained -o out/NewDesk
           Copy-Item tools/restore-taskbar.ps1 out/NewDesk/
+          Copy-Item tools/restore-explorer.cmd out/NewDesk/
           if (-not (Test-Path out/NewDesk/NewDesk.Watchdog.exe)) { throw "watchdog missing from the package" }
 
       # Starts the packaged shell in self-check mode: loads every assembly and builds the taskbar
