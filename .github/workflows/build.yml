@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
   pull_request:
   workflow_dispatch:
 
@@ -48,18 +48,19 @@ jobs:
           name: NewDesk-win-x64
           path: out/NewDesk
 
-      # The same package as a release: a pre-release "pr-<number>" for each pull request (replaced on
-      # every push), and "latest" for main. Releases download from GitHub's fast file servers.
+      # The same package as a release: a pre-release named after the branch for work branches (replaced
+      # on every push), and "latest" for main. Releases download from GitHub's fast file servers.
+      # Only on push: a pull request run's token may not write releases.
       - name: Publish as a release
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           Compress-Archive -Path out/NewDesk/* -DestinationPath NewDesk-win-x64.zip -Force
-          if ('${{ github.event_name }}' -eq 'pull_request') {
-            $tag = 'pr-${{ github.event.pull_request.number }}'
-            $title = 'NewDesk - PR ${{ github.event.pull_request.number }} (test build)'
+          if ('${{ github.ref_name }}' -ne 'main') {
+            $tag = 'test-' + ('${{ github.ref_name }}' -replace '[^A-Za-z0-9._-]', '-')
+            $title = 'NewDesk - test build (${{ github.ref_name }})'
             $extra = '--prerelease'
           } else {
             $tag = 'latest'
@@ -68,4 +69,4 @@ jobs:
           }
           gh release delete $tag --yes --cleanup-tag 2>$null
           $global:LASTEXITCODE = 0
-          gh release create $tag NewDesk-win-x64.zip --target ${{ github.event.pull_request.head.sha || github.sha }} --title $title --notes "Built from ${{ github.event.pull_request.head.sha || github.sha }}. Unzip and run NewDesk.Shell.exe." $extra
+          gh release create $tag NewDesk-win-x64.zip --target ${{ github.sha }} --title $title --notes "Built from ${{ github.sha }}. Unzip and run NewDesk.Shell.exe." $extra
