@@ -76,7 +76,8 @@ public static partial class WorkArea
         var before = Of((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
         var r = new Native.RECT { Left = rect.Left, Top = rect.Top, Right = rect.Right, Bottom = rect.Bottom };
         // No SPIF_UPDATEINIFILE: nothing is written to the user's profile.
-        var ok = SystemParametersInfo(SPI_SETWORKAREA, 0, ref r, SPIF_SENDCHANGE);
+        // uiParam 1: as Explorer does, so Windows also refits windows that are already maximized.
+        var ok = SystemParametersInfo(SPI_SETWORKAREA, 1, ref r, SPIF_SENDCHANGE);
         Log.Write($"Work area: {(ok ? "set" : "could not set")} {rect.Left},{rect.Top}-{rect.Right},{rect.Bottom}.");
         if (ok && before is { } old && old != rect) FitMaximizedWindows(old, rect);
         return ok;
@@ -86,7 +87,7 @@ public static partial class WorkArea
     /// Windows leaves windows that are already maximized as they were when the work area changes; they
     /// are moved here to fill the new area (still maximized), as they would be when maximized now.
     /// </summary>
-    private static void FitMaximizedWindows(Rect oldArea, Rect newArea)
+    public static void FitMaximizedWindows(Rect oldArea, Rect newArea)
     {
         var from = new Core.PixelBox(oldArea.Left, oldArea.Top, oldArea.Right, oldArea.Bottom);
         var to = new Core.PixelBox(newArea.Left, newArea.Top, newArea.Right, newArea.Bottom);

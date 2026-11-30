@@ -56,10 +56,13 @@ public sealed class ShellTheme
     /// <summary>The tint laid over the blurred picture behind the bars (its strength follows the level).</summary>
     public Brush GlassTint { get; } = Brushes.Transparent;
 
-    /// <summary>Material draws its own large rounded corners, so its pop-ups are transparent windows.</summary>
-    public bool RoundedByWpf => IsMaterial;
+    /// <summary>
+    /// The pop-ups are transparent windows that draw their own rounded sheet: Material's large corners,
+    /// and every look's glass (a blurred picture of what is behind, taken as the pop-up opens).
+    /// </summary>
+    public bool RoundedByWpf => IsMaterial || Glass;
 
-    /// <summary>Windows 11 see-through (acrylic) background for Start and the panels.</summary>
+    /// <summary>Start and the panels are see-through (frosted glass), as much as the level says.</summary>
     public bool UseBackdrop { get; }
 
     /// <summary>The user turned on transparency: the taskbar is see-through with a blur behind it.</summary>
@@ -155,7 +158,8 @@ public sealed class ShellTheme
             SolidBar = Frozen(materialBar);
             BarBackground = Frozen(SeeThrough(materialBar, transparency, level));
             GlassTint = Frozen(Color.FromArgb(Tint(), materialBar.R, materialBar.G, materialBar.B));
-            MenuBackground = SolidMenu = Frozen(surface);
+            SolidMenu = Frozen(surface);
+            MenuBackground = Frozen(transparency ? Color.FromArgb(Panel(), surface.R, surface.G, surface.B) : surface);
             MenuFooter = Frozen(light ? Tone(0.93, 0.25) : Tone(0.12, 0.16));
             Card = Frozen(light ? Tone(0.93, 0.25) : Tone(0.13, 0.16));
             TileOff = Frozen(light ? Tone(0.89, 0.22) : Tone(0.19, 0.14));
@@ -187,7 +191,7 @@ public sealed class ShellTheme
         {
             // A Mac with the glass look: neutral greys, the accent only where something is chosen,
             // large soft corners, and frosted see-through surfaces with a thin light rim.
-            UseBackdrop = transparency && Environment.OSVersion.Version.Build >= 22621;
+            UseBackdrop = transparency;
             AccentColor = a;
             Accent = Frozen(a);
             OnAccent = Frozen(Colors.White);
@@ -235,7 +239,7 @@ public sealed class ShellTheme
         }
 
         // Windows 11.
-        UseBackdrop = transparency && Environment.OSVersion.Version.Build >= 22621;
+        UseBackdrop = transparency;
         AccentColor = a;
         Accent = Frozen(a);
         OnAccent = Frozen(light ? Colors.White : Colors.Black);

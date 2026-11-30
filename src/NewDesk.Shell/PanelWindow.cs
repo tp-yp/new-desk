@@ -174,6 +174,7 @@ public class PanelWindow : Window
                 Place(width, height, work);
             }
         }
+        if (Content is System.Windows.Controls.Border sheet) WindowLook.Frost(sheet, _handle, PanelBrush);
         Show();
         Activate();
         if (!Popups.BringToFront(_handle)) Log.Write($"{Kind}: Windows did not let the panel come to the front.");

@@ -193,12 +193,12 @@ public partial class StartMenuWindow : Window
     private void ApplyStyle(ShellTheme theme)
     {
         Root.CornerRadius = theme.PanelRadius;
-        if (!theme.UsesDrawer) return;
         if (theme.RoundedByWpf)
         {
             Root.Background = theme.MenuBackground;
             WindowLook.ClipToRadius(RootGrid, theme.PanelRadius.TopLeft - 1);
         }
+        if (!theme.UsesDrawer) return;
         // Android: a tall search pill. Mac: a search field like the Mac's search, a rounded box.
         SearchRow.Margin = theme.IsMac ? new Thickness(20, 20, 20, 8) : new Thickness(24, 24, 24, 8);
         SearchPill.Height = theme.IsMac ? 44 : 52;
@@ -280,6 +280,7 @@ public partial class StartMenuWindow : Window
         ResetView();
         _barHandle = barHandle;
         PlaceAbove(barHandle);
+        WindowLook.Frost(Root, _handle, Look.MenuBackground);
         Show();
         Activate();
         if (!Popups.BringToFront(_handle)) Log.Write("Start: Windows did not let the menu come to the front.");

@@ -133,6 +133,57 @@ internal static class Glass
         return brush;
     }
 
+    /// <summary>
+    /// Frosted glass for a pop-up (Start, a panel): a picture of what is on the screen behind it, taken
+    /// just before it shows, blurred, with the look's tint over it. <paramref name="pixels"/> is where the
+    /// pop-up will be; <paramref name="size"/> its size in device-independent pixels. Null if it failed.
+    /// </summary>
+    public static Brush? Frosted(Platform.Popups.PixelRect pixels, Size size, Brush tint)
+    {
+        if (pixels.Width <= 0 || pixels.Height <= 0 || size.Width < 1 || size.Height < 1) return null;
+        var handle = Platform.ScreenCapture.Capture(pixels.Left, pixels.Top, pixels.Width, pixels.Height);
+        if (handle == 0) return null;
+        try
+        {
+            var shot = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(handle, 0, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            shot.Freeze();
+            // A little larger than the pop-up, so the blur has no faded edge.
+            var margin = BlurRadius;
+            var picture = new Rectangle
+            {
+                Width = size.Width + 2 * margin,
+                Height = size.Height + 2 * margin,
+                Fill = new ImageBrush(shot) { Stretch = Stretch.Fill },
+                Effect = new BlurEffect { Radius = BlurRadius, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance },
+            };
+            var canvas = new Canvas { Width = size.Width, Height = size.Height, ClipToBounds = true };
+            Canvas.SetLeft(picture, -margin);
+            Canvas.SetTop(picture, -margin);
+            canvas.Children.Add(picture);
+            canvas.Measure(size);
+            canvas.Arrange(new Rect(size));
+            canvas.UpdateLayout();
+            var bitmap = new RenderTargetBitmap(
+                Math.Max(1, (int)Math.Ceiling(size.Width / Reduce)), Math.Max(1, (int)Math.Ceiling(size.Height / Reduce)),
+                96 / Reduce, 96 / Reduce, PixelFormats.Pbgra32);
+            bitmap.Render(canvas);
+            bitmap.Freeze();
+            var layers = new DrawingGroup();
+            layers.Children.Add(new ImageDrawing(bitmap, new Rect(size)));
+            layers.Children.Add(new GeometryDrawing(tint, null, new RectangleGeometry(new Rect(size))));
+            layers.Freeze();
+            var brush = new DrawingBrush(layers) { Stretch = Stretch.Fill };
+            brush.Freeze();
+            return brush;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or OutOfMemoryException or System.Runtime.InteropServices.COMException)
+        {
+            Log.Write($"Glass: could not make the pop-up's glass: {ex.Message}");
+            return null;
+        }
+        finally { Platform.ScreenCapture.Free(handle); }
+    }
+
     /// <summary>The colour around a picture that does not fill the screen (Windows' background colour).</summary>
     private static Brush EdgeColour()
     {

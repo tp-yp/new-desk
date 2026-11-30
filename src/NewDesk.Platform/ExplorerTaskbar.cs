@@ -49,6 +49,23 @@ public static class ExplorerTaskbar
         return rects;
     }
 
+    /// <summary>
+    /// How deep a strip Explorer's taskbar (shown or hidden, it keeps its strip) takes at the bottom of
+    /// the monitor with these bounds, in pixels; 0 when it is not at the bottom of that monitor.
+    /// </summary>
+    public static int BottomStripOn(int left, int top, int right, int bottom)
+    {
+        foreach (var hwnd in FindAll())
+        {
+            if (!Native.GetWindowRect(hwnd, out var r) || r.Right <= r.Left || r.Bottom <= r.Top) continue;
+            var cx = (r.Left + r.Right) / 2;
+            if (cx < left || cx >= right || r.Bottom < bottom - 2 || r.Bottom > bottom + 2 || r.Top <= top) continue;
+            if (r.Right - r.Left < (right - left) / 2) continue; // a taskbar on the side, not at the bottom
+            return Math.Max(0, bottom - r.Top);
+        }
+        return 0;
+    }
+
     /// <summary>Hides every visible Explorer taskbar. Returns how many were hidden.</summary>
     public static int Hide()
     {

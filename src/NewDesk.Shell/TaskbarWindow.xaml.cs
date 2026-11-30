@@ -1077,31 +1077,68 @@ public partial class TaskbarWindow : AppBarWindow
     /// <summary>A bar closes: its strip is given back, unless NewDesk is closing altogether (it restores the original).</summary>
     private void ReleaseWorkArea()
     {
-        if (!Reserved.Remove(this) || !ManagesWorkArea) return;
-        if (Reserved.FirstOrDefault(r => r.Value.Screen == Screen.DeviceName && !r.Key.AllowClose).Key is { } other) ApplyWorkArea(other);
+        if (!Reserved.Remove(this)) return;
+        var screen = Screen.DeviceName;
+        if (Reserved.FirstOrDefault(r => r.Value.Screen == screen && !r.Key.AllowClose).Key is { } other)
+        {
+            if (ManagesWorkArea) ApplyWorkArea(other);
+        }
+        else if (Strips.Remove(screen, out var strips))
+        {
+            // The last bar on this screen: Windows gets the strips back.
+            strips.Top.Dispose();
+            strips.Bottom.Dispose();
+        }
     }
 
-    /// <summary>Sets the work area of one bar's screen from every NewDesk bar open on it.</summary>
+    /// <summary>The strips kept for NewDesk's bars on each screen (see <see cref="AppBarReservation"/>).</summary>
+    private static readonly Dictionary<string, (AppBarReservation Top, AppBarReservation Bottom)> Strips = [];
+
+    /// <summary>Gives every strip back to Windows (NewDesk is exiting).</summary>
+    internal static void ReleaseAllStrips()
+    {
+        foreach (var (top, bottom) in Strips.Values)
+        {
+            top.Dispose();
+            bottom.Dispose();
+        }
+        Strips.Clear();
+    }
+
+    /// <summary>
+    /// Sets the work area of one bar's screen from every NewDesk bar open on it. The strips go through
+    /// Windows' app bar list, so Windows keeps them (Explorer recalculates the work area from that list
+    /// and would undo a work area set directly) and fits maximized windows itself. At the bottom only the
+    /// part beyond Explorer's own hidden taskbar strip is added; a bar lower than that strip can only be
+    /// had by setting the work area directly, as before.
+    /// </summary>
     private static void ApplyWorkArea(TaskbarWindow bar)
     {
         var bounds = bar.Screen.Bounds;
-        var current = WorkArea.Of(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
-        if (current is not { } now) return;
         var onScreen = Reserved.Values.Where(r => r.Screen == bar.Screen.DeviceName).ToList();
         var bottomPixels = onScreen.Where(r => !r.Top).Select(r => r.Pixels).DefaultIfEmpty(0).Max();
         var topPixels = onScreen.Where(r => r.Top).Select(r => r.Pixels).DefaultIfEmpty(0).Max();
+        var explorerStrip = ExplorerTaskbar.BottomStripOn(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+        var extra = bottomPixels - explorerStrip;
+
+        if (!Strips.TryGetValue(bar.Screen.DeviceName, out var strips))
+            Strips[bar.Screen.DeviceName] = strips = (new AppBarReservation(top: true), new AppBarReservation(top: false));
+        var monitor = (bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+
+        // A work area set directly by an earlier version or a lower bar: back to Windows' own first.
+        var current = WorkArea.Of(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+        if (extra >= 0 && current is { } area && WorkArea.SavedFor(area) is not null) WorkArea.RestoreSaved();
+
+        strips.Top.Set(monitor, topPixels);
+        strips.Bottom.Set(monitor, Math.Max(0, extra));
+        if (extra >= 0 || explorerStrip == 0) return;
+
+        // Lower than Explorer's strip: move the work area's bottom edge directly (Windows may undo it).
+        current = WorkArea.Of(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+        if (current is not { } now) return;
         var original = WorkArea.SavedFor(now) ?? now;
-        var wanted = original with
-        {
-            Bottom = bottomPixels > 0 ? bounds.Bottom - bottomPixels : original.Bottom,
-            Top = topPixels > 0 ? bounds.Top + topPixels : original.Top,
-        };
-        // Only the top and bottom edges, and only when Explorer's strip is really at the bottom.
-        var tallest = Math.Max(1, Math.Max(bottomPixels, topPixels));
-        if (original.Bottom < bounds.Bottom - 4 * tallest || original.Bottom > bounds.Bottom) return;
-        if (now == wanted) return;
-        if (WorkArea.SavedFor(now) is null && wanted == original) return;
-        WorkArea.Set(original, wanted);
+        var wanted = now with { Bottom = bounds.Bottom - bottomPixels };
+        if (now != wanted) WorkArea.Set(original, wanted);
     }
 
     protected override nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)

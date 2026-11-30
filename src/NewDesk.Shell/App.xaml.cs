@@ -585,6 +585,8 @@ public partial class App : Application
         // From here on closing bars must not move the work area again (Windows gets its own back).
         TaskbarWindow.ManagesWorkArea = false;
         Log.Write($"Restoring Windows ({reason}).");
+        try { TaskbarWindow.ReleaseAllStrips(); }
+        catch (Exception ex) { Log.Write($"Giving the bars' strips back failed: {ex.Message}"); }
         ExplorerTaskbar.Restore();
     }
 
