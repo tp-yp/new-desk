@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="clr-namespace:NewDesk.Shell">
     <!-- Shared look of NewDesk's pop-up panels. Colours come from the panel window (light/dark theme).
          Buttons get no highlight for keyboard focus: a mouse or touchpad click also gives focus, and a
          button that stays lit after being clicked looks stuck. Keyboard users still get the focus frame. -->
@@ -17,6 +18,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                            local:Round.Pill="{Binding Look.IsMaterial, RelativeSource={RelativeSource AncestorType=Window}}"
                             CornerRadius="{Binding Look.ControlRadius, RelativeSource={RelativeSource AncestorType=Window}}">
                         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
                     </Border>
@@ -95,7 +97,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid Background="Transparent">
-                        <Border x:Name="Hover" CornerRadius="{Binding Look.TileRadius, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="Collapsed"
+                        <Border x:Name="Hover" local:Round.Pill="True" Visibility="Collapsed"
                                 Background="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                         <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
                     </Grid>
@@ -109,7 +111,30 @@
         </Setter>
     </Style>
 
-    <!-- A round icon button. -->
+    <!-- The arrow end of a Material tile: a small circle lights up around the arrow, not the whole end. -->
+    <Style x:Key="MTileMore" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid Background="Transparent">
+                        <Ellipse x:Name="Hover" Width="32" Height="32" Visibility="Collapsed"
+                                 Fill="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Hover" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A round icon button: a circle when it is square, a pill when it is wider (the battery chip). -->
     <Style x:Key="RoundButton" TargetType="Button">
         <Setter Property="Width" Value="40" />
         <Setter Property="Height" Value="40" />
@@ -120,8 +145,8 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid>
-                        <Border Background="{TemplateBinding Background}" CornerRadius="20" />
-                        <Border x:Name="Hover" CornerRadius="20" Visibility="Collapsed" Background="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <Border Background="{TemplateBinding Background}" local:Round.Pill="True" />
+                        <Border x:Name="Hover" local:Round.Pill="True" Visibility="Collapsed" Background="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
                     </Grid>
                     <ControlTemplate.Triggers>
@@ -149,7 +174,7 @@
     <!-- Android's thick slider: the filled part in the accent colour with a rounded end. The window
          clips the whole slider to a pill (see QuickSettingsPanel). -->
     <Style x:Key="PillSlider" TargetType="Slider">
-        <Setter Property="Height" Value="48" />
+        <Setter Property="Height" Value="42" />
         <Setter Property="IsMoveToPointEnabled" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
@@ -164,10 +189,10 @@
                                 <RepeatButton Style="{StaticResource PillRepeat}" Command="Slider.IncreaseLarge" Background="Transparent" />
                             </Track.IncreaseRepeatButton>
                             <Track.Thumb>
-                                <Thumb Width="48">
+                                <Thumb Width="42">
                                     <Thumb.Template>
                                         <ControlTemplate TargetType="Thumb">
-                                            <Border CornerRadius="0,24,24,0" Background="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                            <Border CornerRadius="0,21,21,0" Background="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                                         </ControlTemplate>
                                     </Thumb.Template>
                                 </Thumb>

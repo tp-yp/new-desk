@@ -8,13 +8,14 @@
     <appbar:AppBarWindow.Resources>
         <!-- Shared look for every button on the bar: flat, rounded, a soft highlight on hover. -->
         <local:SystemIconConverter x:Key="IsSystemIcon" />
+        <local:AdaptiveIconConverter x:Key="Adaptive" />
         <BooleanToVisibilityConverter x:Key="Visible" />
 
         <!-- One tray icon. App icons keep their colours; Windows' own monochrome icons (volume, battery,
              network) are repainted in the bar's text colour, because Windows draws them white or black
              for its own taskbar and they can vanish on ours. -->
         <DataTemplate x:Key="TrayIconTemplate">
-            <Border Width="28" Height="{Binding Metrics.ButtonHeight, RelativeSource={RelativeSource AncestorType=Window}}" Background="Transparent" CornerRadius="{Binding Look.BarButtonRadius, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="{Binding Title}"
+            <Border Width="{Binding Metrics.TrayWidth, RelativeSource={RelativeSource AncestorType=Window}}" Height="{Binding Metrics.ControlSize, RelativeSource={RelativeSource AncestorType=Window}}" Background="Transparent" CornerRadius="{Binding Metrics.ControlRadius, RelativeSource={RelativeSource AncestorType=Window}}" ToolTip="{Binding Title}"
                     MouseDown="OnTrayMouseDown" MouseUp="OnTrayMouseUp"
                     MouseEnter="OnTrayMouseEnter" MouseLeave="OnTrayMouseLeave" MouseMove="OnTrayMouseMove">
                 <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Width="16" Height="16">
@@ -50,13 +51,21 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
-                                CornerRadius="{Binding Look.BarButtonRadius, RelativeSource={RelativeSource AncestorType=Window}}">
-                            <ContentPresenter x:Name="Content" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5" />
-                        </Border>
+                        <!-- The highlight fills the button (Windows 11), or is a circle around the round icon (Material). -->
+                        <Grid Background="Transparent">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                    Width="{Binding Metrics.HighlightSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    Height="{Binding Metrics.HighlightSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    CornerRadius="{Binding Metrics.HighlightRadius, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <Border x:Name="HoverLayer" Visibility="Collapsed" Background="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    Width="{Binding Metrics.HighlightSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    Height="{Binding Metrics.HighlightSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    CornerRadius="{Binding Metrics.HighlightRadius, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <ContentPresenter x:Name="Content" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5" />
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                <Setter TargetName="HoverLayer" Property="Visibility" Value="Visible" />
                             </Trigger>
                             <!-- Pressing squeezes the icon a little, like Windows 11 and Android do. -->
                             <Trigger Property="IsPressed" Value="True">
@@ -100,8 +109,7 @@
                             <Rectangle Canvas.Left="10.8" Canvas.Top="10.8" Width="9.2" Height="9.2" RadiusX="2" RadiusY="2" Fill="{Binding StartBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                         </Canvas>
                         <!-- Material look: Android's "all apps" button, nine dots in a round button. -->
-                        <Border x:Name="StartGlyphMaterial" Width="36" Height="36" CornerRadius="18" Visibility="Collapsed"
-                                Background="{Binding ChipBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+                        <Border x:Name="StartGlyphMaterial" Width="36" Height="36" Visibility="Collapsed">
                             <UniformGrid x:Name="DrawerDots" Columns="3" Rows="3" Width="16" Height="16" />
                         </Border>
                     </Grid>
@@ -122,12 +130,13 @@
                                 Click="OnTaskClick" MouseUp="OnTaskMouseUp"
                                 MouseEnter="OnTaskMouseEnter" MouseLeave="OnTaskMouseLeave">
                             <Grid Width="{Binding Metrics.TaskButtonWidth, RelativeSource={RelativeSource AncestorType=Window}}" Height="{Binding Metrics.ButtonHeight, RelativeSource={RelativeSource AncestorType=Window}}">
-                                <Image Source="{Binding Icon}" Width="{Binding Metrics.TaskIconSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                <Image Source="{Binding Icon, Converter={StaticResource Adaptive}}" Width="{Binding Metrics.TaskIconSize, RelativeSource={RelativeSource AncestorType=Window}}"
                                        Height="{Binding Metrics.TaskIconSize, RelativeSource={RelativeSource AncestorType=Window}}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                        RenderOptions.BitmapScalingMode="HighQuality" />
                                 <!-- Running indicator: a short line, longer and accented when the program is in front.
                                      A second line appears when the program has several windows. -->
-                                <StackPanel x:Name="Indicators" Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,2">
+                                <StackPanel x:Name="Indicators" Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                                            Margin="{Binding Metrics.IndicatorMargin, RelativeSource={RelativeSource AncestorType=Window}}">
                                     <Rectangle x:Name="Indicator" Opacity="0.6"
                                                Width="{Binding Look.IndicatorWidth, RelativeSource={RelativeSource AncestorType=Window}}"
                                                Height="{Binding Look.IndicatorHeight, RelativeSource={RelativeSource AncestorType=Window}}"
@@ -169,7 +178,7 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <Border x:Name="OverflowButton" Width="28" Height="{Binding Metrics.ButtonHeight, RelativeSource={RelativeSource AncestorType=Window}}" Background="Transparent" CornerRadius="{Binding Look.BarButtonRadius, RelativeSource={RelativeSource AncestorType=Window}}"
+            <Border x:Name="OverflowButton" Width="{Binding Metrics.TrayWidth, RelativeSource={RelativeSource AncestorType=Window}}" Height="{Binding Metrics.ControlSize, RelativeSource={RelativeSource AncestorType=Window}}" Background="Transparent" CornerRadius="{Binding Metrics.ControlRadius, RelativeSource={RelativeSource AncestorType=Window}}"
                     MouseUp="OnOverflowMouseUp" MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave">
                 <TextBlock Text="&#xE70E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
                            HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -186,7 +195,7 @@
 
             <!-- Keyboard language of the window being typed in, like Windows' "ENG" / "עבר". Shown only
                  when more than one language is installed. -->
-            <Border x:Name="LanguageButton" Height="{Binding Metrics.ButtonHeight, RelativeSource={RelativeSource AncestorType=Window}}" Padding="8,0" Background="Transparent" CornerRadius="{Binding Look.BarButtonRadius, RelativeSource={RelativeSource AncestorType=Window}}"
+            <Border x:Name="LanguageButton" Height="{Binding Metrics.ControlSize, RelativeSource={RelativeSource AncestorType=Window}}" Padding="8,0" Background="Transparent" CornerRadius="{Binding Metrics.ControlRadius, RelativeSource={RelativeSource AncestorType=Window}}"
                     MouseUp="OnLanguageMouseUp" MouseEnter="OnHoverEnter" MouseLeave="OnHoverLeave">
                 <TextBlock x:Name="LanguageText" FontSize="12" VerticalAlignment="Center"
                            Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />

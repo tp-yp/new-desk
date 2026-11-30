@@ -38,6 +38,7 @@ public sealed class SettingsWindow : Window
         FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         Content = new ScrollViewer { Content = _page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+        if (_theme.IsMaterial) UseMaterialButtons();
         Build();
     }
 
@@ -117,6 +118,27 @@ public sealed class SettingsWindow : Window
             UiSettings.PageBarSizes.Contains(s.PageBarSize) ? s.PageBarSize : 100,
             value => { UiSettings.Current.PageBarSize = value; UiSettings.Save(); }));
         Section(Strings.SetDesktopSection, Card(desk));
+
+        // ---- The Android look's app drawer ----
+        var drawer = new StackPanel();
+        drawer.Children.Add(new TextBlock { Text = Strings.SetDrawerHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
+        drawer.Children.Add(Label(Strings.SetDrawerColumns));
+        drawer.Children.Add(Choice(
+            UiSettings.DrawerColumnChoices.Select(c => (c, c == 5 ? $"{c} ({Strings.SetHeightNormal})" : c.ToString(CultureInfo.CurrentCulture))).ToArray(),
+            s.DrawerColumnsValid, value => { UiSettings.Current.DrawerColumns = value; UiSettings.Save(); }));
+        drawer.Children.Add(Label(Strings.SetDrawerIconSize, top: 16));
+        drawer.Children.Add(Choice(
+            UiSettings.DrawerIconSizes.Select(size => (size, size switch
+            {
+                40 => $"{size} ({Strings.SetIconSmall})",
+                52 => $"{size} ({Strings.SetHeightNormal})",
+                68 => $"{size} ({Strings.SetIconLarge})",
+                _ => size.ToString(CultureInfo.CurrentCulture),
+            })).ToArray(),
+            s.DrawerIconSizeValid, value => { UiSettings.Current.DrawerIconSize = value; UiSettings.Save(); }));
+        drawer.Children.Add(Toggle(Strings.SetDrawerLabels, null, s.DrawerLabels,
+            on => { UiSettings.Current.DrawerLabels = on; UiSettings.Save(); }, top: 16));
+        Section(Strings.SetDrawer, Card(drawer));
 
         // ---- What used to be in right-click menus ----
         var app = (App)Application.Current;
@@ -214,8 +236,8 @@ public sealed class SettingsWindow : Window
             Content = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12 },
             ToolTip = tip,
             IsEnabled = enabled,
-            Width = 34,
-            Height = 30,
+            Width = _theme.IsMaterial ? 32 : 34,
+            Height = _theme.IsMaterial ? 32 : 30,
             Padding = new Thickness(0),
             Margin = new Thickness(4, 0, 0, 0),
         };
@@ -254,6 +276,60 @@ public sealed class SettingsWindow : Window
         UiSettings.Save();
         // NewDesk rebuilds its windows, this one included (it comes back in the same place).
         Theme.Reload();
+    }
+
+    /// <summary>
+    /// Android's buttons for this window: choices are pills (filled in the accent colour when chosen),
+    /// other buttons are pills too, never rounded boxes.
+    /// </summary>
+    private void UseMaterialButtons()
+    {
+        static string Hex(Brush brush) => brush is SolidColorBrush b ? b.Color.ToString(CultureInfo.InvariantCulture) : "#808080";
+        var xaml = $$"""
+            <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                                xmlns:local="clr-namespace:NewDesk.Shell;assembly=NewDesk.Shell">
+                <Style x:Key="Pill" TargetType="ButtonBase">
+                    <Setter Property="Foreground" Value="{{Hex(_theme.Text)}}" />
+                    <Setter Property="Background" Value="{{Hex(_theme.TileOff)}}" />
+                    <Setter Property="MinHeight" Value="32" />
+                    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ButtonBase">
+                                <Grid>
+                                    <Border x:Name="Bd" Background="{TemplateBinding Background}" local:Round.Pill="True" />
+                                    <Border x:Name="Hover" Background="{{Hex(_theme.Hover)}}" local:Round.Pill="True" Visibility="Collapsed" />
+                                    <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Hover" Property="Visibility" Value="Visible" />
+                                    </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="Opacity" Value="0.45" />
+                                    </Trigger>
+                                    <Trigger Property="ToggleButton.IsChecked" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{{Hex(_theme.Accent)}}" />
+                                        <Setter Property="Foreground" Value="{{Hex(_theme.OnAccent)}}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+                <Style TargetType="ToggleButton" BasedOn="{StaticResource Pill}" />
+                <Style TargetType="Button" BasedOn="{StaticResource Pill}" />
+            </ResourceDictionary>
+            """;
+        try
+        {
+            Resources.MergedDictionaries.Add((ResourceDictionary)System.Windows.Markup.XamlReader.Parse(xaml));
+        }
+        catch (Exception ex) when (ex is System.Windows.Markup.XamlParseException or InvalidOperationException)
+        {
+            Log.Write($"Settings: Material buttons failed, using the standard ones: {ex.Message}");
+        }
     }
 
     // ---- Building blocks ----

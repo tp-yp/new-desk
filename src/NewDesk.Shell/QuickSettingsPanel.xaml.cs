@@ -86,10 +86,10 @@ public partial class QuickSettingsPanel : PanelWindow
         if (Look.IsMaterial)
         {
             // Android's shade: wider, its own main page, no footer (battery and settings are in the header).
-            Width = 412;
+            Width = 372;
             Footer.Visibility = Visibility.Collapsed;
-            WindowLook.ClipToRadius(MBrightnessSlider, 24);
-            WindowLook.ClipToRadius(MVolumeSlider, 24);
+            WindowLook.ClipToRadius(MBrightnessSlider, 21);
+            WindowLook.ClipToRadius(MVolumeSlider, 21);
             MWifiLabel.Text = Strings.QsWifi;
             MBluetoothLabel.Text = Strings.QsBluetooth;
             MSaverLabel.Text = Strings.QsEnergySaver;
