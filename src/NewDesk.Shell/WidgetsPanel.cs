@@ -73,8 +73,9 @@ internal sealed class WidgetsPanel : PanelWindow
         pair.Children.Add(timer);
         page.Children.Add(pair);
 
-        // ---- Reminders ----
+        // ---- Reminders, and the times of the day ----
         page.Children.Add(Part("Reminders", WidgetCard(WidgetKind.Reminders)));
+        page.Children.Add(Part("Zmanim", WidgetCard(WidgetKind.Zmanim, WidgetSize.Large)));
 
         // ---- News headlines (when the user turned on weather and headlines) ----
         var headlines = new StackPanel();
@@ -204,10 +205,10 @@ internal sealed class WidgetsPanel : PanelWindow
     }
 
     /// <summary>One of the widgets that the desktop can show too, in its small size, on a card of the board.</summary>
-    private Border WidgetCard(WidgetKind kind)
+    private Border WidgetCard(WidgetKind kind, WidgetSize size = WidgetSize.Small)
     {
         var card = Card();
-        card.Child = WidgetViews.Create(new PlacedWidget { Kind = kind, Size = WidgetSize.Small }, () => { });
+        card.Child = WidgetViews.Create(new PlacedWidget { Kind = kind, Size = size }, () => { });
         return card;
     }
 
@@ -221,6 +222,7 @@ internal sealed class WidgetsPanel : PanelWindow
         "Clock" => WidgetKind.Clock,
         "Timer" => WidgetKind.Timer,
         "Reminders" => WidgetKind.Reminders,
+        "Zmanim" => WidgetKind.Zmanim,
         _ => null,
     };
 
@@ -346,25 +348,7 @@ internal sealed class WidgetsPanel : PanelWindow
         _headlines.Children.Clear();
         // All of them, as the bar's button takes turns showing them all.
         foreach (var headline in OnlineFeeds.Headlines)
-        {
-            var button = new Button
-            {
-                Content = new TextBlock { Text = headline.Title, TextWrapping = TextWrapping.Wrap, FontSize = 13 },
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(6, 4, 6, 4),
-                ToolTip = headline.Link,
-            };
-            button.SetResourceReference(StyleProperty, "FlatButton");
-            var link = headline.Link;
-            button.Click += (_, _) =>
-            {
-                if (link is null || !Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return;
-                HidePanel(fromDeactivate: false);
-                Popups.AllowAnyForeground();
-                Shell.Open(uri.AbsoluteUri);
-            };
-            _headlines.Children.Add(button);
-        }
+            _headlines.Children.Add(WidgetViews.HeadlineButton(headline, picture: true, () => HidePanel(fromDeactivate: false)));
         ApplyHidden();
     }
 

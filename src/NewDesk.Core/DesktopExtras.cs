@@ -127,6 +127,7 @@ public enum WidgetKind
     Notes,
     Reminders,
     Timer,
+    Zmanim,
 }
 
 public enum WidgetSize
