@@ -30,6 +30,7 @@ internal static class Strings
     public const string TickerHide = "הסתר את תקציר ההתראות";
     public const string WidgetClock = "שעון";
     public const string AlarmNone = "ללא צליל";
+    public const string SwitcherClose = "סגור חלון";
     public const string SoundSystem = "צליל ההתראות של Windows";
     public const string SoundAlarm = "שעון מעורר";
     public const string SoundRing = "צלצול";
