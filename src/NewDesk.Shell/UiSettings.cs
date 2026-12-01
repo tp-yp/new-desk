@@ -79,6 +79,12 @@ internal sealed class UiSettings
     /// <summary>More news sites or feeds of the user's own (one address each), read together with <see cref="NewsFeed"/>.</summary>
     public List<string> MoreNewsFeeds { get; set; } = [];
 
+    /// <summary>A reminder's sound: a file of Windows' Media folder, "*" for Windows' notification sound, "" for none.</summary>
+    public string ReminderSound { get; set; } = "Alarm01.wav";
+
+    /// <summary>The timer's sound, the same way.</summary>
+    public string TimerSound { get; set; } = "Alarm02.wav";
+
     /// <summary>Every site whose headlines are shown: the chosen one and the user's own, without repeats.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public List<string> AllNewsFeeds =>

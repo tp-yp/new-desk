@@ -721,7 +721,7 @@ internal static class WidgetViews
                 _left = TimeSpan.Zero;
                 _endsAt = null;
                 _tick.Stop();
-                ReminderService.Ring(Strings.WidgetTimerDone);
+                ReminderService.Ring(Strings.WidgetTimerDone, timer: true);
             }
             Show();
         }
@@ -788,10 +788,9 @@ internal static class ReminderService
     }
 
     /// <summary>Shows the pop-up with a sound. A reminder can be put off for five minutes from it.</summary>
-    public static void Ring(string text, Reminder? reminder = null)
+    public static void Ring(string text, Reminder? reminder = null, bool timer = false)
     {
-        try { SystemSounds.Exclamation.Play(); }
-        catch (Exception ex) { Log.Write($"Reminders: no sound: {ex.Message}"); }
+        AlarmSound.Play(timer ? UiSettings.Current.TimerSound : UiSettings.Current.ReminderSound);
         _popup ??= new ReminderPopup();
         _popup.ShowReminder(text, reminder is null ? null : () => Add(reminder.Text, DateTime.Now.AddMinutes(5)));
         Log.Write("Reminders: one came due.");
@@ -842,6 +841,8 @@ internal sealed class ReminderPopup : ShellPopup
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         _later = WidgetViews.FlatButton(new TextBlock { Text = Strings.WidgetReminderLater, Foreground = theme.Text }, () => { _snooze?.Invoke(); Hide(); });
         var close = WidgetViews.FlatButton(new TextBlock { Text = Strings.WidgetReminderClose, Foreground = theme.Text }, Hide);
+        // The alarm keeps ringing until the pop-up is answered or goes away by itself.
+        IsVisibleChanged += (_, _) => { if (!IsVisible) AlarmSound.Stop(); };
         close.Margin = new Thickness(6, 0, 0, 0);
         buttons.Children.Add(_later);
         buttons.Children.Add(close);
@@ -896,5 +897,75 @@ internal static class Zmanim
             Log.Write($"Zmanim: could not work out the times: {ex.Message}");
             return [];
         }
+    }
+}
+
+/// <summary>
+/// The sounds a reminder or the timer can ring with: Windows' own alarm and ring sounds (in its Media
+/// folder), repeated for up to half a minute, or none.
+/// </summary>
+internal static class AlarmSound
+{
+    private static System.Media.SoundPlayer? _player;
+    private static DispatcherTimer? _stop;
+
+    /// <summary>The choices for settings: (file name, shown name). An empty name is "no sound".</summary>
+    public static List<(string File, string Name)> Choices()
+    {
+        var list = new List<(string, string)> { ("", Strings.AlarmNone), ("*", Strings.SoundSystem) };
+        try
+        {
+            var media = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media");
+            foreach (var (prefix, name) in new[] { ("Alarm", Strings.SoundAlarm), ("Ring", Strings.SoundRing) })
+                foreach (var file in Directory.EnumerateFiles(media, prefix + "*.wav").Order(StringComparer.OrdinalIgnoreCase))
+                {
+                    var number = System.IO.Path.GetFileNameWithoutExtension(file)[prefix.Length..].TrimStart('0');
+                    list.Add((System.IO.Path.GetFileName(file), $"{name} {number}"));
+                }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return list;
+    }
+
+    /// <summary>Plays the sound ("" none, "*" Windows' notification sound, else a file of Windows' Media folder).</summary>
+    public static void Play(string? sound, bool once = false)
+    {
+        Stop();
+        try
+        {
+            if (string.IsNullOrEmpty(sound)) return;
+            var file = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", sound);
+            if (sound == "*" || !File.Exists(file))
+            {
+                SystemSounds.Exclamation.Play();
+                return;
+            }
+            _player = new System.Media.SoundPlayer(file);
+            if (once)
+            {
+                _player.Play();
+                return;
+            }
+            _player.PlayLooping();
+            _stop ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            _stop.Tick -= OnStop;
+            _stop.Tick += OnStop;
+            _stop.Start();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or TimeoutException)
+        {
+            Log.Write($"Alarm: could not play {sound}: {ex.Message}");
+        }
+    }
+
+    private static void OnStop(object? sender, EventArgs e) => Stop();
+
+    public static void Stop()
+    {
+        _stop?.Stop();
+        if (_player is null) return;
+        try { _player.Stop(); _player.Dispose(); }
+        catch (InvalidOperationException) { }
+        _player = null;
     }
 }

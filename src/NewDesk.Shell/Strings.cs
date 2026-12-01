@@ -29,6 +29,14 @@ internal static class Strings
     public const string ItemNotifications = "תקציר התראות";
     public const string TickerHide = "הסתר את תקציר ההתראות";
     public const string WidgetClock = "שעון";
+    public const string AlarmNone = "ללא צליל";
+    public const string SoundSystem = "צליל ההתראות של Windows";
+    public const string SoundAlarm = "שעון מעורר";
+    public const string SoundRing = "צלצול";
+    public const string SetReminderSound = "צליל לתזכורות";
+    public const string SetTimerSound = "צליל לטיימר";
+    public const string SetSoundTry = "השמע";
+    public const string SetSoundHint = "הצליל חוזר עד שסוגרים את החלון שקופץ, ולכל היותר חצי דקה.";
     public const string WidgetZmanim = "זמני היום";
     public const string ZmanimNote = "החישוב לפי מיקום העיר שנבחרה בהגדרות, ועשוי להיות שונה בדקה-שתיים מהלוחות. למעשה יש לבדוק בלוח מוסמך.";
     public const string ZmanAlos = "עלות השחר";

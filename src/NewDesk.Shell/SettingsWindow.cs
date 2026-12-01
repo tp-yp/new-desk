@@ -229,6 +229,31 @@ public sealed class SettingsWindow : Window
         minutes.TextChanged += (_, _) => { minutesTimer.Stop(); minutesTimer.Start(); };
         widgets.Children.Add(minutes);
         widgets.Children.Add(new TextBlock { Text = Strings.SetNewsMinutesHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
+        // The reminders' and the timer's sounds, each with a button to hear it.
+        foreach (var (label, current, save) in new (string, string, Action<string>)[]
+                 {
+                     (Strings.SetReminderSound, s.ReminderSound, v => UiSettings.Current.ReminderSound = v),
+                     (Strings.SetTimerSound, s.TimerSound, v => UiSettings.Current.TimerSound = v),
+                 })
+        {
+            widgets.Children.Add(Label(label, top: 16));
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var choices = AlarmSound.Choices();
+            var box = new ComboBox { MinWidth = 220, ItemsSource = choices.Select(c => c.Name).ToList() };
+            box.SelectedIndex = Math.Max(0, choices.FindIndex(c => string.Equals(c.File, current, StringComparison.OrdinalIgnoreCase)));
+            box.SelectionChanged += (_, _) =>
+            {
+                if (box.SelectedIndex < 0) return;
+                save(choices[box.SelectedIndex].File);
+                UiSettings.Save();
+            };
+            var listen = new Button { Content = Strings.SetSoundTry, Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(8, 0, 0, 0) };
+            listen.Click += (_, _) => AlarmSound.Play(box.SelectedIndex >= 0 ? choices[box.SelectedIndex].File : "", once: true);
+            row.Children.Add(box);
+            row.Children.Add(listen);
+            widgets.Children.Add(row);
+        }
+        widgets.Children.Add(new TextBlock { Text = Strings.SetSoundHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
         Section(Strings.SetWidgets, Card(widgets));
 
         var items = new StackPanel();
