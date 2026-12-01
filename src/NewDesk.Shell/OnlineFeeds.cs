@@ -57,8 +57,8 @@ internal static class OnlineFeeds
     /// </summary>
     public static readonly (string Name, string Url)[] NewsSites =
     [
-        ("אמס", "https://www.emess.co.il/"),
-        ("המחדש", "https://hm-news.co.il/"),
+        ("אמס (קול חי)", "https://www.emess.co.il/feed"),
+        ("המחדש", "https://hm-news.co.il/feed/"),
     ];
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
@@ -81,8 +81,13 @@ internal static class OnlineFeeds
         {
             // Like a browser: some news sites turn away requests that don't look like one.
             Http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) NewDesk/1.0");
-            _timer = new DispatcherTimer(TimeSpan.FromMinutes(15), DispatcherPriority.Background, (_, _) => Refresh(), ui);
-            UiSettings.Changed += () => ui.BeginInvoke(Refresh);
+            _timer = new DispatcherTimer(UiSettings.Current.NewsInterval, DispatcherPriority.Background, (_, _) => Refresh(), ui);
+            UiSettings.Changed += () => ui.BeginInvoke(() =>
+            {
+                // The user may have changed how often: the timer follows.
+                if (_timer.Interval != UiSettings.Current.NewsInterval) _timer.Interval = UiSettings.Current.NewsInterval;
+                Refresh();
+            });
         }
         Refresh();
     }
@@ -105,7 +110,7 @@ internal static class OnlineFeeds
         }
         // A settings change that touches something else (the clock, the bar) does not read again.
         var key = $"{settings.WeatherPlace}|{settings.NewsFeed}";
-        var due = key != _lastKey || DateTime.UtcNow - _lastRead > TimeSpan.FromMinutes(14);
+        var due = key != _lastKey || DateTime.UtcNow - _lastRead >= settings.NewsInterval * 0.9;
         if (_busy || !due) return;
         _busy = true;
         _lastKey = key;

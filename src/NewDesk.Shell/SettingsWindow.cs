@@ -169,6 +169,25 @@ public sealed class SettingsWindow : Window
         };
         ownSite.TextChanged += (_, _) => { ownTimer.Stop(); ownTimer.Start(); };
         widgets.Children.Add(ownSite);
+        widgets.Children.Add(Label(Strings.SetNewsMinutes, top: 16));
+        var minutes = new TextBox
+        {
+            Text = s.NewsMinutes.ToString(CultureInfo.CurrentCulture),
+            MaxLength = 8, Padding = new Thickness(6, 4, 6, 4), Width = 90, HorizontalAlignment = HorizontalAlignment.Left,
+            FlowDirection = FlowDirection.LeftToRight,
+        };
+        var minutesTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        minutesTimer.Tick += (_, _) =>
+        {
+            minutesTimer.Stop();
+            var text = minutes.Text.Trim().Replace(',', '.');
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || value <= 0 || !double.IsFinite(value)) return;
+            UiSettings.Current.NewsMinutes = value;
+            UiSettings.Save();
+        };
+        minutes.TextChanged += (_, _) => { minutesTimer.Stop(); minutesTimer.Start(); };
+        widgets.Children.Add(minutes);
+        widgets.Children.Add(new TextBlock { Text = Strings.SetNewsMinutesHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
         Section(Strings.SetWidgets, Card(widgets));
 
         var items = new StackPanel();

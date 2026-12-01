@@ -69,6 +69,14 @@ internal static class Strings
     public const string SetWidgetsOnlineHint = "NewDesk מביא אותם מהאינטרנט כל רבע שעה: מזג האוויר מ-Open-Meteo (חינמי, בלי חשבון, נשלח רק שם העיר), הכותרות מאתר החדשות שבחרתם.";
     public const string SetWeatherPlace = "עיר למזג האוויר";
     public const string SetNewsSite = "אתר החדשות";
+    public const string SetNewsMinutes = "לבדוק חדשות ומזג אוויר כל (דקות)";
+    public const string SetNewsMinutesHint = "כל מספר, גם חלקי (למשל 0.5 לחצי דקה). לכל הפחות פעם ב-5 שניות.";
+    public const string WidgetsEdit = "עריכה";
+    public const string WidgetsEditDone = "סיום";
+    public const string WidgetsEditHint = "לחצו על העין כדי להסתיר חלק או להחזיר אותו.";
+    public const string WidgetsToday = "היום";
+    public const string WidgetsHide = "הסתר";
+    public const string WidgetsShow = "הצג";
     public const string SetNewsOther = "או כתובת של אתר אחר (למשל הגזרה):";
     public const string SampleFilesApp = "הורדות";
     public const string SampleBarText = "המחשב של הבית";

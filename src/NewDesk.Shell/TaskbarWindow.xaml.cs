@@ -52,6 +52,9 @@ public partial class TaskbarWindow : AppBarWindow
     public Brush ChipBrush { get; }
     /// <summary>Resting background of the quick settings and clock buttons (pills in Material).</summary>
     public Brush PillBrush { get; }
+
+    /// <summary>The corners of a wide button: fully round in the Material look, the bar's usual corners otherwise.</summary>
+    public CornerRadius WideRadius => Look.IsMaterial ? new CornerRadius(Metrics.PillHeight / 2) : Look.BarButtonRadius;
     /// <summary>The Start glyph's fill: the accent, a little lighter at the top.</summary>
     public Brush StartBrush { get; }
     /// <summary>The bar's colour without see-through, to cut the charging bolt out of the battery.</summary>
@@ -785,6 +788,10 @@ public partial class TaskbarWindow : AppBarWindow
         var any = weather is not null || news.Count > 0;
         WidgetsInfo.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         WidgetsGlyph.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        // With words on it the button is wide: its highlight (and, Material, its pill) covers all of it.
+        WidgetsButton.Style = (Style)FindResource(any ? "WideBarButton" : "BarButton");
+        WidgetsButton.Background = any && Look.IsMaterial ? PillBrush : Brushes.Transparent;
+        WidgetsButton.Padding = any ? new Thickness(Look.IsMaterial ? 14 : 8, 0, Look.IsMaterial ? 14 : 8, 0) : new Thickness(8, 0, 8, 0);
         if (!any)
         {
             _headlineTimer.Stop();
@@ -990,7 +997,8 @@ public partial class TaskbarWindow : AppBarWindow
     {
         UpdateBatteryMode();
         var height = HeightFor(Role);
-        if (height != _height) ApplyHeight(height);
+        // The sizes depend on more than the height ("programs close together" too).
+        if (height != _height || BarMetrics.For(Look, height, Role) != Metrics) ApplyHeight(height);
         else ArrangeItems();
         _tooltipDay = default;
         UpdateClock();
@@ -1109,7 +1117,7 @@ public partial class TaskbarWindow : AppBarWindow
         // The start part and the corner at the two ends; the middle part centred on the whole bar (equal
         // room on both of its sides), or right after the start part when the programs go at the side.
         var centred = Role == BarRole.TopBar || settings.AppsAlignment == NewDesk.Core.AppsAlignment.Center;
-        if (centred)
+        if (Role == BarRole.Dock && centred)
         {
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1118,17 +1126,34 @@ public partial class TaskbarWindow : AppBarWindow
             Grid.SetColumn(MainZone, 1);
             Grid.SetColumn(CornerZone, 2);
             MainZone.Margin = new Thickness(0);
+            MainZone.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _centreMain = false;
         }
         else
         {
-            Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            // The two ends take the room they need; the middle part gets the rest and never slides under
+            // them (it is cut off at its own edges instead). Centred: moved as close to the middle of the
+            // whole bar as the ends allow.
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Grid.SetColumn(StartZone, 0);
             Grid.SetColumn(MainZone, 1);
-            Grid.SetColumn(CornerZone, 3);
-            MainZone.Margin = new Thickness(StartZone.Children.Count > 0 ? 2 : 6, 0, 0, 0);
+            Grid.SetColumn(CornerZone, 2);
+            MainZone.HorizontalAlignment = HorizontalAlignment.Left;
+            MainZone.ClipToBounds = true;
+            _centreMain = centred;
+            _mainGap = StartZone.Children.Count > 0 ? 2 : 6;
+            MainZone.Margin = new Thickness(_mainGap, 0, 0, 0);
+            if (!_centreHooked)
+            {
+                _centreHooked = true;
+                Root.SizeChanged += (_, _) => PlaceMain();
+                StartZone.SizeChanged += (_, _) => PlaceMain();
+                CornerZone.SizeChanged += (_, _) => PlaceMain();
+                MainZone.LayoutUpdated += (_, _) => PlaceMain();
+            }
+            PlaceMain();
         }
         StartZone.HorizontalAlignment = HorizontalAlignment.Left;
         CornerZone.HorizontalAlignment = HorizontalAlignment.Right;
@@ -1141,6 +1166,24 @@ public partial class TaskbarWindow : AppBarWindow
         UpdateQuickSettingsTooltips();
         UpdateUnread();
         _tooltipDay = default;
+    }
+
+    private bool _centreMain, _centreHooked;
+    private double _mainGap;
+
+    /// <summary>Centred programs: as near the middle of the bar as the two ends leave room for.</summary>
+    private void PlaceMain()
+    {
+        if (!_centreMain || Role == BarRole.Dock) return;
+        var total = Root.ActualWidth;
+        if (total <= 0) return;
+        var start = StartZone.ActualWidth + StartZone.Margin.Left + StartZone.Margin.Right;
+        var corner = CornerZone.ActualWidth + CornerZone.Margin.Left + CornerZone.Margin.Right;
+        MainZone.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var main = MainZone.DesiredSize.Width - MainZone.Margin.Left - MainZone.Margin.Right;
+        var room = total - start - corner;
+        var left = Math.Clamp((total - main) / 2 - start, Math.Min(_mainGap, Math.Max(0, room - main)), Math.Max(0, room - main));
+        if (Math.Abs(MainZone.Margin.Left - left) > 0.5) MainZone.Margin = new Thickness(left, 0, 0, 0);
     }
 
     private Border BarPill()
@@ -1224,6 +1267,7 @@ public partial class TaskbarWindow : AppBarWindow
         _height = height;
         Metrics = BarMetrics.For(Look, height, Role);
         OnPropertyChanged(nameof(Metrics));
+        OnPropertyChanged(nameof(WideRadius));
         if (Role == BarRole.Dock)
         {
             DockPlate.Height = Metrics.ButtonHeight;

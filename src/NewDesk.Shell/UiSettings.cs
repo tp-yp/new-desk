@@ -74,7 +74,17 @@ internal sealed class UiSettings
     public string? WeatherPlace { get; set; } = "ירושלים";
 
     /// <summary>The news feed (RSS) for the headlines.</summary>
-    public string? NewsFeed { get; set; } = "https://www.emess.co.il/";
+    public string? NewsFeed { get; set; } = "https://www.emess.co.il/feed";
+
+    /// <summary>How often the weather and the headlines are read again, in minutes (fractions allowed).</summary>
+    public double NewsMinutes { get; set; } = 15;
+
+    /// <summary>The shortest wait between readings NewDesk allows, so a typo can't flood the site.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public TimeSpan NewsInterval => TimeSpan.FromSeconds(Math.Max(5, double.IsFinite(NewsMinutes) ? NewsMinutes * 60 : 900));
+
+    /// <summary>Parts of the widgets board the user took off it ("Today", "Headlines", "Computer", "Notifications", "Notes").</summary>
+    public List<string> WidgetsHidden { get; set; } = [];
 
     /// <summary>Program buttons close together on the bar, with less space around each.</summary>
     public bool TaskbarCompact { get; set; }
@@ -144,7 +154,18 @@ internal sealed class UiSettings
         try
         {
             if (System.IO.File.Exists(File))
-                return JsonSerializer.Deserialize<UiSettings>(System.IO.File.ReadAllText(File), Options) ?? new UiSettings();
+            {
+                var loaded = JsonSerializer.Deserialize<UiSettings>(System.IO.File.ReadAllText(File), Options) ?? new UiSettings();
+                // Earlier versions kept the news sites' home pages; their feeds are known now.
+                loaded.NewsFeed = loaded.NewsFeed switch
+                {
+                    "https://www.emess.co.il/" => "https://www.emess.co.il/feed",
+                    "https://hm-news.co.il/" => "https://hm-news.co.il/feed/",
+                    var other => other,
+                };
+                loaded.WidgetsHidden ??= [];
+                return loaded;
+            }
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {

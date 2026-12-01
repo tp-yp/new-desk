@@ -80,6 +80,36 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- A bar button with words on it (the widgets button with the weather and headlines): the highlight
+             fills the whole button. Material: a pill like the bar's other pills. -->
+        <Style x:Key="WideBarButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" Height="{Binding Metrics.PillHeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    CornerRadius="{Binding WideRadius, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <Border x:Name="HoverLayer" Visibility="Collapsed" Background="{Binding HoverBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    Height="{Binding Metrics.PillHeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    CornerRadius="{Binding WideRadius, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <ContentPresenter x:Name="Content" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="HoverLayer" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Content" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="0.96" ScaleY="0.96" />
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </appbar:AppBarWindow.Resources>
 
     <Grid x:Name="Root">
