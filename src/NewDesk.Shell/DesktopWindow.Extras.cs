@@ -37,6 +37,9 @@ public partial class DesktopWindow
         _extras = DesktopExtrasFile.Load(ExtrasFile);
         _saveExtras = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _saveExtras.Tick += (_, _) => SaveExtras();
+        Action restyle = () => Dispatcher.BeginInvoke(RestyleExtras);
+        Theme.Changed += restyle;
+        Closed += (_, _) => Theme.Changed -= restyle;
     }
 
     private void ExtrasChanged()
@@ -460,6 +463,8 @@ public partial class DesktopWindow
         widget.Y = Math.Clamp(point.Y, 0, Math.Max(0, area.Height - 80));
         _extras.Widgets.Add(widget);
         AddCard(widget);
+        if (_widgetCards.TryGetValue(widget.Id, out var added))
+            added.Loaded += (_, _) => Dispatcher.BeginInvoke(() => SnapAndKeep(added, widget), DispatcherPriority.Loaded);
         ExtrasChanged();
         Log.Write($"Desktop: added a {kind} widget.");
     }
@@ -512,6 +517,7 @@ public partial class DesktopWindow
     private void HookWidgetMoves(Border card, PlacedWidget widget)
     {
         Point? grab = null;
+        var moved = false;
         card.PreviewMouseLeftButtonDown += (_, e) =>
         {
             for (var d = e.OriginalSource as DependencyObject; d is not null && d != card; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
@@ -520,7 +526,11 @@ public partial class DesktopWindow
                 if (d is TextBoxBase) Activate();
                 if (d is ButtonBase or TextBoxBase or ScrollBar) return;
             }
-            grab = e.GetPosition(card);
+            // Measured on the desktop, not on the card: the card is laid out right to left in Hebrew,
+            // so a point on it would count from its other side and the widget would jump.
+            var at = e.GetPosition(WidgetLayer);
+            grab = new Point(at.X - Canvas.GetLeft(card), at.Y - Canvas.GetTop(card));
+            moved = false;
             card.CaptureMouse();
             e.Handled = true;
         };
@@ -528,6 +538,8 @@ public partial class DesktopWindow
         {
             if (grab is not { } g || !card.IsMouseCaptured) return;
             var p = e.GetPosition(WidgetLayer);
+            if (!moved && Math.Abs(p.X - g.X - Canvas.GetLeft(card)) < 3 && Math.Abs(p.Y - g.Y - Canvas.GetTop(card)) < 3) return;
+            moved = true;
             var x = Math.Clamp(p.X - g.X, 0, Math.Max(0, WidgetLayer.ActualWidth - card.ActualWidth));
             var y = Math.Clamp(p.Y - g.Y, 0, Math.Max(0, WidgetLayer.ActualHeight - card.ActualHeight));
             Canvas.SetLeft(card, x);
@@ -538,10 +550,59 @@ public partial class DesktopWindow
             if (grab is null) return;
             grab = null;
             card.ReleaseMouseCapture();
+            if (!moved) return;
+            SnapToGrid(card);
             widget.X = Canvas.GetLeft(card);
             widget.Y = Canvas.GetTop(card);
             ExtrasChanged();
         };
+    }
+
+    /// <summary>
+    /// With "align icons to grid" on, a widget's starting corner (top right in Hebrew) goes to the corner
+    /// of the nearest icon cell, so widgets line up with the icons and each other.
+    /// </summary>
+    private void SnapToGrid(FrameworkElement card)
+    {
+        if (!_snap || _panel is null || !_panel.IsLoaded) return;
+        var left = Canvas.GetLeft(card);
+        var top = Canvas.GetTop(card);
+        var width = card.ActualWidth;
+        try
+        {
+            // The corner the icons count from, in the icon panel's own coordinates.
+            var corner = WidgetLayer.TranslatePoint(new Point(_rtl ? left + width : left, top), _panel);
+            var cell = _panel.CellAt(new Point(corner.X + IconPanel.CellWidth / 2, corner.Y + _panel.RowHeight / 2));
+            var start = _panel.TranslatePoint(_panel.RectOf(cell).TopLeft, WidgetLayer);
+            var x = _rtl ? start.X - width : start.X;
+            Canvas.SetLeft(card, Math.Clamp(x, 0, Math.Max(0, WidgetLayer.ActualWidth - width)));
+            Canvas.SetTop(card, Math.Clamp(start.Y, 0, Math.Max(0, WidgetLayer.ActualHeight - card.ActualHeight)));
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private void SnapAndKeep(FrameworkElement card, PlacedWidget widget)
+    {
+        SnapToGrid(card);
+        widget.X = Canvas.GetLeft(card);
+        widget.Y = Canvas.GetTop(card);
+        ExtrasChanged();
+    }
+
+    /// <summary>"Align icons to grid" was just turned on: the widgets line up too.</summary>
+    private void SnapAllWidgets()
+    {
+        foreach (var card in _widgetCards.Values)
+            if (card.Tag is PlacedWidget widget) SnapAndKeep(card, widget);
+    }
+
+    /// <summary>The look changed: folder tiles and widget cards are drawn again in the new one.</summary>
+    private void RestyleExtras()
+    {
+        foreach (var folder in _groups.Keys.ToList()) SyncTiles(folder);
+        foreach (var card in _widgetCards.Values) WidgetLayer.Children.Remove(card);
+        _widgetCards.Clear();
+        ShowWidgets();
     }
 
     private void ShowWidgetMenu(Border card, PlacedWidget widget)
