@@ -322,7 +322,7 @@ internal static class Screenshots
         // A folder tile made of a few programs every Windows has.
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var members = new[] { "notepad.exe", "regedit.exe", "explorer.exe", "System32\\calc.exe", "System32\\mspaint.exe", "System32\\cmd.exe" }
-            .Select(f => Path.Combine(windows, f)).Where(File.Exists).Select(f => new ManagedShell.ShellFolders.ShellItem(f)).ToList();
+            .Select(f => Path.Combine(windows, f)).Where(File.Exists).Select(f => new ManagedShell.ShellFolders.ShellItem(f) { AllowAsync = false }).ToList();
         var tile = new GroupTile(new NewDesk.Core.DesktopGroup { Name = Strings.GroupDefaultName });
         tile.Redraw(members);
         var tileView = new StackPanel { Width = 76, Margin = new Thickness(16) };
