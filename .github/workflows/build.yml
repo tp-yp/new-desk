@@ -24,16 +24,22 @@ jobs:
       - name: Test
         run: dotnet test tests/NewDesk.Core.Tests -c Release --no-build
 
-      # Temporary: shows what the news sites send to a program (status, type, first bytes).
+      # Temporary: whether the news feeds parse as XML, and where they break if not.
       - name: Check news feeds
         continue-on-error: true
-        shell: bash
+        shell: pwsh
         run: |
-          for u in https://hm-news.co.il/feed/ https://www.emess.co.il/feed; do
-            echo "== $u"
-            curl -sS -m 20 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) NewDesk/1.0" -D - -o feed.bin "$u" | head -20
-            head -c 300 feed.bin | od -c | head -8
-          done
+          foreach ($u in 'https://hm-news.co.il/feed/', 'https://www.emess.co.il/feed') {
+            "== $u"
+            $bytes = (Invoke-WebRequest -Uri $u -UserAgent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' -UseBasicParsing).RawContentStream.ToArray()
+            $text = [Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF, "`n", "`r", ' ', "`t")
+            try { $d = [System.Xml.Linq.XDocument]::Parse($text); "OK, items: " + @($d.Descendants('item')).Count }
+            catch {
+              "FAILED: " + $_.Exception.InnerException.Message
+              $ln = $_.Exception.InnerException.LineNumber
+              if ($ln) { ($text -split "`n")[[Math]::Max(0,$ln-2)..($ln)] | ForEach-Object { $_.Substring(0, [Math]::Min(300, $_.Length)) } }
+            }
+          }
 
       # Self-contained, so the test PC does not need .NET installed.
       # Shell and watchdog go into the same folder: the shell refuses to run without the watchdog next to it.

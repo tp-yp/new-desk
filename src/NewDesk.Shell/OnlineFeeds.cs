@@ -61,7 +61,11 @@ internal static class OnlineFeeds
         ("המחדש", "https://hm-news.co.il/feed/"),
     ];
 
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    // Compressed answers are unpacked: some sites send them to anything that looks like a browser.
+    private static readonly HttpClient Http = new(new HttpClientHandler
+    {
+        AutomaticDecompression = System.Net.DecompressionMethods.All,
+    }) { Timeout = TimeSpan.FromSeconds(15) };
     private static DispatcherTimer? _timer;
     private static bool _busy;
 
@@ -79,8 +83,12 @@ internal static class OnlineFeeds
     {
         if (_timer is null)
         {
+            // Hebrew sites may still send windows-1255.
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
             // Like a browser: some news sites turn away requests that don't look like one.
-            Http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) NewDesk/1.0");
+            Http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36");
+            Http.DefaultRequestHeaders.Accept.ParseAdd("application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, text/html;q=0.8, */*;q=0.5");
+            Http.DefaultRequestHeaders.AcceptLanguage.ParseAdd("he-IL, he;q=0.9, en;q=0.5");
             _timer = new DispatcherTimer(UiSettings.Current.NewsInterval, DispatcherPriority.Background, (_, _) => Refresh(), ui);
             UiSettings.Changed += () => ui.BeginInvoke(() =>
             {
@@ -186,7 +194,7 @@ internal static class OnlineFeeds
         if (!Uri.TryCreate(address, UriKind.Absolute, out var start) || start.Scheme is not ("http" or "https")) return null;
         if (Found.TryGetValue(start.AbsoluteUri, out var known) && await TryFeed(known) is { } again) return again;
 
-        var text = await Http.GetStringAsync(start);
+        var text = await GetText(start.AbsoluteUri);
         if (AsFeed(text) is { } direct) { Found[start.AbsoluteUri] = start.AbsoluteUri; return direct; }
         var candidates = new List<string>();
         foreach (System.Text.RegularExpressions.Match tag in System.Text.RegularExpressions.Regex.Matches(text, "<link[^>]+>", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
@@ -211,14 +219,42 @@ internal static class OnlineFeeds
 
     private static async Task<XDocument?> TryFeed(string url)
     {
-        try { return AsFeed(await Http.GetStringAsync(url)); }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return null; }
+        try
+        {
+            var text = await GetText(url);
+            var feed = AsFeed(text);
+            if (feed is null) Log.Write($"Widgets: {url} is not a feed (starts with \"{Start(text)}\").");
+            return feed;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            Log.Write($"Widgets: could not read {url}: {ex.Message}");
+            return null;
+        }
     }
 
-    private static XDocument? AsFeed(string text)
+    /// <summary>
+    /// The text as a feed, or null when it is a web page. Forgiving, because many WordPress feeds are not
+    /// clean XML: blank lines or a stray character before "&lt;?xml" (a theme or plugin prints them),
+    /// HTML entities such as &amp;nbsp; that XML does not know, or a broken item. Such a feed is first
+    /// cleaned and parsed again; if it still fails, its items are picked out of the text one by one.
+    /// </summary>
+    internal static XDocument? AsFeed(string text)
     {
-        var head = text.TrimStart();
-        if (!head.StartsWith('<') || head.StartsWith("<!DOCTYPE html", StringComparison.OrdinalIgnoreCase) || head.StartsWith("<html", StringComparison.OrdinalIgnoreCase)) return null;
+        var start = text.IndexOf('<');
+        if (start < 0) return null;
+        var head = text[start..];
+        if (head.StartsWith("<!DOCTYPE html", StringComparison.OrdinalIgnoreCase) || head.StartsWith("<html", StringComparison.OrdinalIgnoreCase)) return null;
+        // Everything before the XML declaration (or the root, when there is none) is dropped.
+        var decl = head.IndexOf("<?xml", StringComparison.OrdinalIgnoreCase);
+        if (decl > 0) head = head[decl..];
+        if (Parse(head) is { } doc) return doc;
+        if (Parse(FixEntities(head)) is { } fixedDoc) return fixedDoc;
+        return Salvage(head);
+    }
+
+    private static XDocument? Parse(string text)
+    {
         try
         {
             var doc = XDocument.Parse(text);
@@ -226,6 +262,66 @@ internal static class OnlineFeeds
         }
         catch (System.Xml.XmlException) { return null; }
     }
+
+    /// <summary>HTML-only named entities (&amp;nbsp;, &amp;rsquo;…) become the characters they stand for.</summary>
+    private static string FixEntities(string text) =>
+        System.Text.RegularExpressions.Regex.Replace(text, "&([a-zA-Z][a-zA-Z0-9]*);", m =>
+            m.Groups[1].Value is "amp" or "lt" or "gt" or "quot" or "apos"
+                ? m.Value
+                : System.Net.WebUtility.HtmlDecode(m.Value) is var c && c != m.Value ? System.Security.SecurityElement.Escape(c) : "");
+
+    /// <summary>Last resort for a feed XML refuses: each &lt;item&gt; or &lt;entry&gt; with its title and link.</summary>
+    private static XDocument? Salvage(string text)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(text, "<(rss|feed|rdf:RDF)[\\s>]", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return null;
+        var opts = System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline;
+        var channel = new XElement("channel");
+        foreach (System.Text.RegularExpressions.Match item in System.Text.RegularExpressions.Regex.Matches(text, "<(item|entry)[\\s>](.*?)</\\1>", opts))
+        {
+            var body = item.Groups[2].Value;
+            var title = Inner(System.Text.RegularExpressions.Regex.Match(body, "<title[^>]*>(.*?)</title>", opts));
+            if (title.Length == 0) continue;
+            var link = Inner(System.Text.RegularExpressions.Regex.Match(body, "<link[^>]*>(.*?)</link>", opts));
+            if (link.Length == 0 && System.Text.RegularExpressions.Regex.Match(body, "<link[^>]*href\\s*=\\s*[\"']([^\"']+)", opts) is { Success: true } href)
+                link = System.Net.WebUtility.HtmlDecode(href.Groups[1].Value);
+            channel.Add(new XElement("item", new XElement("title", title), new XElement("link", link)));
+        }
+        return channel.HasElements ? new XDocument(new XElement("rss", channel)) : null;
+    }
+
+    private static string Inner(System.Text.RegularExpressions.Match m)
+    {
+        if (!m.Success) return "";
+        var v = m.Groups[1].Value.Trim();
+        if (v.StartsWith("<![CDATA[", StringComparison.Ordinal) && v.EndsWith("]]>", StringComparison.Ordinal)) v = v[9..^3];
+        return System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(v, "<[^>]+>", "")).Trim();
+    }
+
+    /// <summary>
+    /// A page's text. Decoded here rather than by HttpClient, which gives up on a charset it does not know
+    /// or one written in quotes: the server's charset, else the one the XML declaration names, else UTF-8.
+    /// </summary>
+    private static async Task<string> GetText(string url)
+    {
+        using var answer = await Http.GetAsync(url);
+        answer.EnsureSuccessStatusCode();
+        var bytes = await answer.Content.ReadAsByteArrayAsync();
+        var name = answer.Content.Headers.ContentType?.CharSet?.Trim('"', '\'', ' ');
+        if (string.IsNullOrEmpty(name))
+        {
+            var head = System.Text.Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 200));
+            var m = System.Text.RegularExpressions.Regex.Match(head, "encoding\\s*=\\s*[\"']([^\"']+)");
+            if (m.Success) name = m.Groups[1].Value;
+        }
+        System.Text.Encoding encoding;
+        try { encoding = string.IsNullOrEmpty(name) ? System.Text.Encoding.UTF8 : System.Text.Encoding.GetEncoding(name); }
+        catch (ArgumentException) { encoding = System.Text.Encoding.UTF8; }
+        var text = encoding.GetString(bytes);
+        return text.Length > 0 && text[0] == '\uFEFF' ? text[1..] : text;
+    }
+
+    private static string Start(string text) =>
+        new string(text.TrimStart().Take(60).Select(c => char.IsControl(c) ? ' ' : c).ToArray());
 
     private static async Task<List<Headline>> ReadNews(string url)
     {
