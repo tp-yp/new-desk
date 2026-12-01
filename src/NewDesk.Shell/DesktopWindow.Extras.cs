@@ -641,6 +641,12 @@ internal sealed class GroupTile(DesktopGroup group) : INotifyPropertyChanged
             member.PropertyChanged += OnMemberChanged;
             _waiting.Add(member);
         }
+        Draw(members.Select(m => m.ExtraLargeIcon).OfType<ImageSource>());
+    }
+
+    /// <summary>Draws the plate with up to four (Mac: nine) icons.</summary>
+    public void Draw(IEnumerable<ImageSource> icons)
+    {
         var theme = Theme.Current;
         const double size = 96;
         var drawing = new DrawingGroup();
@@ -654,12 +660,12 @@ internal sealed class GroupTile(DesktopGroup group) : INotifyPropertyChanged
         var inset = theme.IsMaterial ? 22.0 : 14.0;
         var gap = theme.IsMac ? 4.0 : 6.0;
         var icon = (size - 2 * inset - (per - 1) * gap) / per;
-        var shown = members.Where(m => m.ExtraLargeIcon is not null).Take(per * per).ToList();
+        var shown = icons.Take(per * per).ToList();
         for (var i = 0; i < shown.Count; i++)
         {
             var col = i % per;
             var row = i / per;
-            drawing.Children.Add(new ImageDrawing(shown[i].ExtraLargeIcon, new Rect(inset + col * (icon + gap), inset + row * (icon + gap), icon, icon)));
+            drawing.Children.Add(new ImageDrawing(shown[i], new Rect(inset + col * (icon + gap), inset + row * (icon + gap), icon, icon)));
         }
         // Keeps the picture square even when fewer icons fill it.
         drawing.Children.Add(new GeometryDrawing(null, null, new RectangleGeometry(new Rect(0, 0, size, size))));

@@ -319,12 +319,11 @@ internal static class Screenshots
             card.VerticalAlignment = VerticalAlignment.Top;
             wrap.Children.Add(card);
         }
-        // A folder tile made of a few programs every Windows has.
-        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        var members = new[] { "notepad.exe", "regedit.exe", "explorer.exe", "System32\\calc.exe", "System32\\mspaint.exe", "System32\\cmd.exe" }
-            .Select(f => Path.Combine(windows, f)).Where(File.Exists).Select(f => new ManagedShell.ShellFolders.ShellItem(f) { AllowAsync = false }).ToList();
+        // A folder tile made of Windows' stock icons (program icons arrive later than a screenshot waits).
+        var stock = new[] { System.Drawing.SystemIcons.Application, System.Drawing.SystemIcons.Information, System.Drawing.SystemIcons.Shield, System.Drawing.SystemIcons.Warning }
+            .Select(i => (ImageSource)System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(i.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions())).ToList();
         var tile = new GroupTile(new NewDesk.Core.DesktopGroup { Name = Strings.GroupDefaultName });
-        tile.Redraw(members);
+        tile.Draw(stock.Concat(stock).Concat(stock));
         var tileView = new StackPanel { Width = 76, Margin = new Thickness(16) };
         tileView.Children.Add(new Image { Source = tile.ExtraLargeIcon, Width = 48, Height = 48 });
         tileView.Children.Add(new TextBlock { Text = tile.DisplayName, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });
