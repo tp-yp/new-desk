@@ -230,7 +230,7 @@ public sealed class SettingsWindow : Window
         widgets.Children.Add(minutes);
         widgets.Children.Add(new TextBlock { Text = Strings.SetNewsMinutesHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
         // The reminders' and the timer's sounds, each with a button to hear it.
-        foreach (var (label, current, save) in new (string, string, Action<string>)[]
+        foreach (var (label, chosenSound, save) in new (string, string, Action<string>)[]
                  {
                      (Strings.SetReminderSound, s.ReminderSound, v => UiSettings.Current.ReminderSound = v),
                      (Strings.SetTimerSound, s.TimerSound, v => UiSettings.Current.TimerSound = v),
@@ -240,7 +240,7 @@ public sealed class SettingsWindow : Window
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             var choices = AlarmSound.Choices();
             var box = new ComboBox { MinWidth = 220, ItemsSource = choices.Select(c => c.Name).ToList() };
-            box.SelectedIndex = Math.Max(0, choices.FindIndex(c => string.Equals(c.File, current, StringComparison.OrdinalIgnoreCase)));
+            box.SelectedIndex = Math.Max(0, choices.FindIndex(c => string.Equals(c.File, chosenSound, StringComparison.OrdinalIgnoreCase)));
             box.SelectionChanged += (_, _) =>
             {
                 if (box.SelectedIndex < 0) return;
