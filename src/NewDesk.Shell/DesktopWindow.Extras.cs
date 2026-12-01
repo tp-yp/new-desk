@@ -615,12 +615,32 @@ internal sealed class GroupTile(DesktopGroup group) : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    private IReadOnlyList<ShellItem> _members = [];
+    private readonly List<ShellItem> _waiting = [];
+
+    private void OnMemberChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (nameof(ShellItem.ExtraLargeIcon) or null or "")) return;
+        if (sender is ShellItem { ExtraLargeIcon: null }) return;
+        var members = _members;
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => Redraw(members));
+    }
+
     /// <summary>
     /// Draws the tile: Windows 11 a softly rounded square with four icons, Android a circle with four,
     /// Mac a rounded square with nine (like their folders).
     /// </summary>
     public void Redraw(IReadOnlyList<ShellItem> members)
     {
+        // Windows hands out icons a moment after they are asked for: draw again when each arrives.
+        foreach (var waiting in _waiting) waiting.PropertyChanged -= OnMemberChanged;
+        _waiting.Clear();
+        _members = members;
+        foreach (var member in members.Take(9).Where(m => m.ExtraLargeIcon is null))
+        {
+            member.PropertyChanged += OnMemberChanged;
+            _waiting.Add(member);
+        }
         var theme = Theme.Current;
         const double size = 96;
         var drawing = new DrawingGroup();

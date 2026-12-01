@@ -484,7 +484,18 @@ internal static class WidgetViews
         when.ToolTip = Strings.WidgetReminderWhenHint;
         addRow.Children.Add(addButton);
         addRow.Children.Add(when);
-        addRow.Children.Add(whatHost);
+        if (small)
+        {
+            // Narrow: what to remind on a row of its own, when and the add button under it.
+            whatHost.Margin = new Thickness(0, 8, 0, 0);
+            panel.Children.Add(whatHost);
+            addRow.Margin = new Thickness(0, 4, 0, 0);
+            when.HorizontalAlignment = HorizontalAlignment.Stretch;
+            when.Width = double.NaN;
+            DockPanel.SetDock(when, Dock.Left);
+            when.Margin = new Thickness(0, 0, 4, 0);
+        }
+        else addRow.Children.Add(whatHost);
         panel.Children.Add(addRow);
         if (!small)
         {
