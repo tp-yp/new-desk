@@ -105,6 +105,7 @@ public partial class DesktopWindow : Window
         PreviewMouseRightButtonUp += OnRightClick;
         PreviewKeyDown += OnKey;
         InitIcons();
+        InitExtras();
         PageBar.PreviewMouseWheel += (_, e) =>
         {
             // The mouse wheel over the page bar flips pages too.
@@ -237,6 +238,7 @@ public partial class DesktopWindow : Window
         _toastTimer.Stop();
         _watch?.Stop();
         CleanupIcons();
+        CleanupExtras();
         _source?.RemoveHook(WndProc);
         _layer?.Dispose();
         _layer = null;
@@ -285,7 +287,8 @@ public partial class DesktopWindow : Window
         {
             var (folder, view) = OpenFolder(path);
             _folder = folder;
-            Icons.ItemsSource = view;
+            Icons.ItemsSource = ItemsWithGroups(path, view, folder.IsDesktop ? WindowsDesktopFilter() : null);
+            RedrawTilesSoon(path);
             MissingPanel.Visibility = Visibility.Collapsed;
         }
         else
@@ -297,6 +300,7 @@ public partial class DesktopWindow : Window
         }
         CloseUnusedFolders();
         ApplyWallpaper();
+        ShowWidgets();
 
         if (direction != 0)
         {

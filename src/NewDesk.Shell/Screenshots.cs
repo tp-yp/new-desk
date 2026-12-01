@@ -77,6 +77,10 @@ internal static class Screenshots
                     Save(bar, Path.Combine(folder, $"{tag}-taskbar.png"));
                     bar.AllowClose = true;
                     bar.Close();
+                }
+                DesktopExtras(Path.Combine(folder, $"{tag}-desktop-widgets.png"), picture);
+                if (style != ShellStyle.Mac)
+                {
 
                     // The taskbar choices from settings: icons at the side, a low bar, both dates,
                     // the clock moved next to the apps and the volume apart from the network.
@@ -293,6 +297,49 @@ internal static class Screenshots
             window.Close();
         }
         finally { desktop.Close(); }
+    }
+
+    /// <summary>The desktop's widgets (small and large) and a folder tile, over the test picture.</summary>
+    private static void DesktopExtras(string file, Brush picture)
+    {
+        var rtl = System.Globalization.CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft;
+        var wrap = new WrapPanel { Margin = new Thickness(16), FlowDirection = FlowDirection.LeftToRight };
+        Thickness gap = new(8);
+        foreach (var kind in WidgetViews.Offered)
+        {
+            var card = DesktopWindow.WidgetCard(new NewDesk.Core.PlacedWidget { Kind = kind }, () => { }, rtl);
+            card.Margin = gap;
+            card.VerticalAlignment = VerticalAlignment.Top;
+            wrap.Children.Add(card);
+        }
+        foreach (var kind in new[] { NewDesk.Core.WidgetKind.Clock, NewDesk.Core.WidgetKind.Reminders, NewDesk.Core.WidgetKind.Timer })
+        {
+            var card = DesktopWindow.WidgetCard(new NewDesk.Core.PlacedWidget { Kind = kind, Size = NewDesk.Core.WidgetSize.Large }, () => { }, rtl);
+            card.Margin = gap;
+            card.VerticalAlignment = VerticalAlignment.Top;
+            wrap.Children.Add(card);
+        }
+        // A folder tile made of a few programs every Windows has.
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var members = new[] { "notepad.exe", "regedit.exe", "explorer.exe", "System32\\calc.exe", "System32\\mspaint.exe", "System32\\cmd.exe" }
+            .Select(f => Path.Combine(windows, f)).Where(File.Exists).Select(f => new ManagedShell.ShellFolders.ShellItem(f)).ToList();
+        var tile = new GroupTile(new NewDesk.Core.DesktopGroup { Name = Strings.GroupDefaultName });
+        tile.Redraw(members);
+        var tileView = new StackPanel { Width = 76, Margin = new Thickness(16) };
+        tileView.Children.Add(new Image { Source = tile.ExtraLargeIcon, Width = 48, Height = 48 });
+        tileView.Children.Add(new TextBlock { Text = tile.DisplayName, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });
+        wrap.Children.Add(tileView);
+        var window = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false,
+            Left = 0, Top = 0, Width = 1180, SizeToContent = SizeToContent.Height, Background = picture, Content = wrap,
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
+        };
+        OnlineFeeds.UseSamplesForScreenshot(true);
+        window.Show();
+        Save(window, file);
+        window.Close();
+        OnlineFeeds.UseSamplesForScreenshot(false);
     }
 
     private static void Save(Window window, string file)

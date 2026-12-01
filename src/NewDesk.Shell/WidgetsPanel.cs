@@ -61,6 +61,21 @@ internal sealed class WidgetsPanel : PanelWindow
         today.Child = todayPanel;
         page.Children.Add(Part("Today", today));
 
+        // ---- Small ones side by side: a clock and a timer ----
+        var pair = new Grid();
+        pair.ColumnDefinitions.Add(new ColumnDefinition());
+        pair.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        pair.ColumnDefinitions.Add(new ColumnDefinition());
+        var clock = Part("Clock", WidgetCard(WidgetKind.Clock));
+        var timer = Part("Timer", WidgetCard(WidgetKind.Timer));
+        Grid.SetColumn(timer, 2);
+        pair.Children.Add(clock);
+        pair.Children.Add(timer);
+        page.Children.Add(pair);
+
+        // ---- Reminders ----
+        page.Children.Add(Part("Reminders", WidgetCard(WidgetKind.Reminders)));
+
         // ---- News headlines (when the user turned on weather and headlines) ----
         var headlines = new StackPanel();
         headlines.Children.Add(Heading(Strings.WidgetsHeadlines, "\uE789"));
@@ -183,8 +198,66 @@ internal sealed class WidgetsPanel : PanelWindow
         var holder = new Grid();
         holder.Children.Add(card);
         holder.Children.Add(eye);
+        if (KindOf(key) is { } kind) LetOut(card, kind);
         _parts.Add((key, holder, card, eye));
         return holder;
+    }
+
+    /// <summary>One of the widgets that the desktop can show too, in its small size, on a card of the board.</summary>
+    private Border WidgetCard(WidgetKind kind)
+    {
+        var card = Card();
+        card.Child = WidgetViews.Create(new PlacedWidget { Kind = kind, Size = WidgetSize.Small }, () => { });
+        return card;
+    }
+
+    private static WidgetKind? KindOf(string key) => key switch
+    {
+        "Today" => WidgetKind.Today,
+        "Headlines" => WidgetKind.Headlines,
+        "Computer" => WidgetKind.Computer,
+        "Notifications" => WidgetKind.Notifications,
+        "Notes" => WidgetKind.Notes,
+        "Clock" => WidgetKind.Clock,
+        "Timer" => WidgetKind.Timer,
+        "Reminders" => WidgetKind.Reminders,
+        _ => null,
+    };
+
+    /// <summary>
+    /// A part can go to the desktop: dragged there (by any spot that is not a button or a text box), or
+    /// with "Add to desktop" on its right-click menu.
+    /// </summary>
+    private void LetOut(Border card, WidgetKind kind)
+    {
+        card.ToolTip = Strings.WidgetDragHint;
+        Point? press = null;
+        card.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            press = null;
+            if (_editing) return;
+            for (var d = e.OriginalSource as DependencyObject; d is not null && d != card; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+                if (d is System.Windows.Controls.Primitives.ButtonBase or System.Windows.Controls.Primitives.TextBoxBase or System.Windows.Controls.Primitives.ScrollBar) return;
+            press = e.GetPosition(card);
+        };
+        card.PreviewMouseMove += (_, e) =>
+        {
+            if (press is not { } start || e.LeftButton != MouseButtonState.Pressed) return;
+            var moved = e.GetPosition(card) - start;
+            if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            press = null;
+            var result = DragDrop.DoDragDrop(card, new DataObject(WidgetViews.DragFormat, kind.ToString()), DragDropEffects.Copy);
+            if (result == DragDropEffects.Copy) HidePanel(fromDeactivate: false);
+        };
+        card.PreviewMouseLeftButtonUp += (_, _) => press = null;
+        var menu = new ContextMenu { FlowDirection = FlowDirection };
+        var add = new MenuItem { Header = Strings.WidgetAddToDesktop };
+        add.Click += (_, _) =>
+        {
+            if (Application.Current is App app && app.AddWidgetToDesktop(kind)) HidePanel(fromDeactivate: false);
+        };
+        menu.Items.Add(add);
+        card.ContextMenu = menu;
     }
 
     private void SetEditing(bool on)

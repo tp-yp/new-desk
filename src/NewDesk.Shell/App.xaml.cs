@@ -119,6 +119,7 @@ public partial class App : Application
         _status = new SystemStatus(Dispatcher);
         NotificationCenter.Attach(_shellManager.NotificationArea is { IsFailed: false } tray ? tray : null, Dispatcher);
         OnlineFeeds.Start(Dispatcher);
+        ReminderService.Start();
         _panels = new Panels(_shellManager.NotificationArea is { IsFailed: false } t ? t : null, _status, _network);
 
         var screens = AppBarScreen.FromAllScreens();
@@ -571,6 +572,14 @@ public partial class App : Application
     }
 
     public void ToggleStartMenu(nint barHandle) => _startMenu?.Toggle(barHandle);
+
+    /// <summary>"Add to desktop" from the widgets board. False when NewDesk's desktop is turned off.</summary>
+    internal bool AddWidgetToDesktop(NewDesk.Core.WidgetKind kind)
+    {
+        if (_desktop is null) return false;
+        _desktop.AddWidget(kind);
+        return true;
+    }
 
     public void HideStartMenu() => _startMenu?.Hide();
 

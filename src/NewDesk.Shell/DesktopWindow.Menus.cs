@@ -32,12 +32,23 @@ public partial class DesktopWindow
     private sealed record DesktopCommand(uint Id, string Label, string Glyph, bool Enabled = true, bool Checked = false);
 
     private Cell? _menuCell;
+    private Point? _menuWidgetPoint;
     private Point? _menuSpot;
 
     private void OnRightClick(object sender, MouseButtonEventArgs e)
     {
         if (PageBar.IsMouseOver || _renaming is not null) return;
+        // A widget has its own menu.
+        if (e.OriginalSource is DependencyObject source && WidgetLayer.IsAncestorOf(source)) return;
         e.Handled = true;
+        _menuWidgetPoint = e.GetPosition(WidgetLayer);
+        if (TileAt(Icons, e.OriginalSource as DependencyObject) is { } tile)
+        {
+            Icons.UnselectAll();
+            Icons.SelectedItem = tile;
+            ShowGroupMenu(tile);
+            return;
+        }
         var classic = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         var item = ItemAt(e.OriginalSource as DependencyObject);
         _menuCell = _panel?.CellAt(e.GetPosition(_panel));
@@ -103,6 +114,13 @@ public partial class DesktopWindow
                 move.Items.Add(Item(page.Name, "\uE7F4", () => FileOps.Move(items.Select(i => i.Path).ToList(), target)));
             }
             menu.Items.Add(move);
+        }
+        if (single is null)
+        {
+            // Several icons: one folder tile for them, on screen only (nothing moves on disk).
+            var keys = items.Select(KeyOf).ToList();
+            var at = _menuCell;
+            menu.Items.Add(Item(Strings.MenuGroup, "\uF168", () => Group(keys, at)));
         }
         menu.Items.Add(Item(single is null ? Strings.MenuCopyPaths : Strings.MenuCopyPath, "\uE62F", () => CopyPaths(items)));
         menu.Items.Add(Item(Strings.MenuProperties, "\uE946", () =>
@@ -182,6 +200,7 @@ public partial class DesktopWindow
         menu.Items.Add(newMenu);
         menu.Items.Add(Item(Strings.DesktopPaste, "", Paste, hasFolder && ClipboardHasFiles()));
         menu.Items.Add(Item(Strings.DesktopRefresh, "", Refresh));
+        menu.Items.Add(AddWidgetMenu(_menuWidgetPoint));
         menu.Items.Add(new Separator());
         foreach (var command in DesktopCommands())
         {
