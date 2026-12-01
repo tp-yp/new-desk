@@ -80,19 +80,21 @@ public sealed class SettingsWindow : Window
         colors.Children.Add(modes);
         colors.Children.Add(Label(Strings.SetAccent, top: 16));
         colors.Children.Add(swatches);
+        // Each look keeps its own transparency: switching looks brings back what was chosen for it.
+        var glass = s.GlassOf(s.Style);
         colors.Children.Add(Toggle(Strings.SetTransparency,
-            s.Style switch
+            (s.Style switch
             {
                 ShellStyle.Material => Strings.SetTransparencyHintMaterial,
                 ShellStyle.Mac => Strings.SetTransparencyHintMac,
                 _ => Strings.SetTransparencyHint,
-            }, s.Transparency,
-            on => { UiSettings.Current.Transparency = on; SaveLook(); }, top: 16));
+            }) + " " + Strings.SetTransparencyPerLook, glass.On,
+            on => { UiSettings.Current.SetGlass(UiSettings.Current.Style, on: on); SaveLook(); }, top: 16));
         colors.Children.Add(Label(Strings.SetTransparencyLevel, top: 12));
         colors.Children.Add(Choice(
             ShellTheme.TransparencyLevels.Select(l => (l, l == ShellTheme.DefaultTransparencyLevel ? $"{l}% ({Strings.SetHeightNormal})" : $"{l}%")).ToArray(),
-            ShellTheme.TransparencyLevels.Contains(s.TransparencyLevel) ? s.TransparencyLevel : ShellTheme.DefaultTransparencyLevel,
-            value => { UiSettings.Current.TransparencyLevel = value; SaveLook(); }));
+            ShellTheme.TransparencyLevels.Contains(glass.Level) ? glass.Level : ShellTheme.DefaultTransparencyLevel,
+            value => { UiSettings.Current.SetGlass(UiSettings.Current.Style, level: value); SaveLook(); }));
         Section(Strings.SetColors, Card(colors));
 
         // ---- Taskbar (the Mac look: the dock and the top bar) ----
@@ -121,8 +123,11 @@ public sealed class SettingsWindow : Window
                 NewDesk.Core.TaskbarLayout.ClampHeight(s.TaskbarHeight), value => { UiSettings.Current.TaskbarHeight = value; UiSettings.Save(); }));
             bar.Children.Add(new TextBlock { Text = Strings.SetHeightHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 0) });
         }
-        bar.Children.Add(Toggle(Strings.SetCompact, Strings.SetCompactHint, s.TaskbarCompact,
-            on => { UiSettings.Current.TaskbarCompact = on; UiSettings.Save(); }, top: 16));
+        bar.Children.Add(Label(Strings.SetCompact, top: 16));
+        bar.Children.Add(Choice(
+            [(0, Strings.SetSpacingNormal), (1, Strings.SetSpacingMedium), (2, Strings.SetSpacingTight)],
+            Math.Clamp(s.TaskbarSpacing, 0, 2), value => { UiSettings.Current.TaskbarSpacing = value; UiSettings.Save(); }));
+        bar.Children.Add(new TextBlock { Text = Strings.SetCompactHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap });
         _tickerBox = (CheckBox)Toggle(Strings.SetTicker, Strings.SetTickerHint,
             s.Layout.Any(slot => slot.Item == NewDesk.Core.BarItem.Notifications && slot.Visible),
             on => SaveLayout(NewDesk.Core.TaskbarLayout.SetVisible(UiSettings.Current.Layout, NewDesk.Core.BarItem.Notifications, on)), top: 12);

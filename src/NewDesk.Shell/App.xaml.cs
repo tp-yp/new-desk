@@ -564,7 +564,8 @@ public partial class App : Application
             if (s.ColorMode != ColorMode.System && s.Accent is not null) return;
             var now = Theme.Current;
             var wantLight = s.ColorMode switch { ColorMode.Light => true, ColorMode.Dark => false, _ => Theme.WindowsIsLight() };
-            var probe = new ShellTheme(s.Style, wantLight, Theme.ParseColor(s.Accent), s.Transparency, s.TransparencyLevel);
+            var glass = s.GlassOf(s.Style);
+            var probe = new ShellTheme(s.Style, wantLight, Theme.ParseColor(s.Accent), glass.On, glass.Level);
             if (probe.IsLight != now.IsLight || probe.AccentColor != now.AccentColor) Theme.Reload();
         });
     }

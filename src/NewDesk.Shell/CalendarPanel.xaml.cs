@@ -264,6 +264,9 @@ public partial class CalendarPanel : PanelWindow
         UpdateEmpty();
     }
 
+    /// <summary>Many notifications: their list gets shorter so the calendar stays on the screen.</summary>
+    protected override void FitHeight(double room) => FitList(NotificationsScroll, room, 300);
+
     protected override void OnOpening()
     {
         UpdateTime();

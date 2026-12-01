@@ -81,7 +81,7 @@ internal static class Screenshots
                     // The taskbar choices from settings: icons at the side, a low bar, both dates,
                     // the clock moved next to the apps and the volume apart from the network.
                     var saved = (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems,
-                                 UiSettings.Current.TaskbarCompact, UiSettings.Current.TaskbarText);
+                                 UiSettings.Current.TaskbarSpacing, UiSettings.Current.TaskbarText);
                     var layout = NewDesk.Core.TaskbarLayout.MoveToZone(NewDesk.Core.TaskbarLayout.Default, NewDesk.Core.BarItem.Time, NewDesk.Core.BarZone.Main);
                     layout = NewDesk.Core.TaskbarLayout.Move(layout, NewDesk.Core.BarItem.Language, +1);
                     layout = NewDesk.Core.TaskbarLayout.SetVisible(layout, NewDesk.Core.BarItem.TrayArrow, false);
@@ -101,7 +101,7 @@ internal static class Screenshots
                     // Three parts, centred: the user's own text at the start, new notifications in short
                     // in the corner, and the programs close together.
                     OnlineFeeds.UseSamplesForScreenshot(true);
-                    UiSettings.Current.TaskbarCompact = true;
+                    UiSettings.Current.TaskbarSpacing = 2;
                     UiSettings.Current.TaskbarText = Strings.SampleBarText;
                     UiSettings.Current.TaskbarItems = NewDesk.Core.TaskbarLayout.SetVisible(NewDesk.Core.TaskbarLayout.Default, NewDesk.Core.BarItem.CustomText, true);
                     NotificationCenter.ShowSamplesForScreenshot();
@@ -113,7 +113,7 @@ internal static class Screenshots
                     NotificationCenter.MarkRead();
                     OnlineFeeds.UseSamplesForScreenshot(false);
                     (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems,
-                     UiSettings.Current.TaskbarCompact, UiSettings.Current.TaskbarText) = saved;
+                     UiSettings.Current.TaskbarSpacing, UiSettings.Current.TaskbarText) = saved;
                 }
 
                 var start = new StartMenuWindow(catalog) { ShowActivated = false, Left = 0, Top = 0 };

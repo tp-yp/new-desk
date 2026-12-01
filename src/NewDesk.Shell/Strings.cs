@@ -28,7 +28,10 @@ internal static class Strings
     public const string ItemCustomText = "כיתוב משלכם";
     public const string ItemNotifications = "תקציר התראות";
     public const string TickerHide = "הסתר את תקציר ההתראות";
-    public const string SetCompact = "יישומים צפופים";
+    public const string SetCompact = "צפיפות היישומים";
+    public const string SetSpacingNormal = "רגיל";
+    public const string SetSpacingMedium = "בינוני";
+    public const string SetSpacingTight = "צפוף";
     public const string SetCompactHint = "לחצני היישומים בשורה צמודים יותר זה לזה, כדי שיותר יישומים ייכנסו.";
     public const string SetTaskbarText = "כיתוב קבוע בשורה";
     public const string SetTaskbarTextHint = "טקסט שמופיע תמיד בשורה (ריק: לא מוצג). את מקומו בשורה משנים ברשימת הפריטים, בשורה \"כיתוב משלכם\".";
@@ -96,6 +99,7 @@ internal static class Strings
     public const string SetTransparencyHint = "שורת המשימות מזכוכית: התמונה שעל שולחן העבודה מטושטשת מאחוריה (פועל גם כשהשקיפות כבויה ב-Windows). \"התחל\" והלוחות שקופים-למחצה.";
     public const string SetTransparencyHintMaterial = "שורת המשימות מזכוכית: התמונה שעל שולחן העבודה מטושטשת מאחוריה. פועל גם כשהשקיפות כבויה ב-Windows.";
     public const string SetTransparencyLevel = "רמת השקיפות";
+    public const string SetTransparencyPerLook = "נשמר לסגנון הזה בלבד: לכל סגנון שקיפות משלו.";
     public const string SetTaskbar = "שורת המשימות";
     public const string SetAlignment = "מיקום סמלי היישומים";
     public const string SetAlignCenter = "במרכז";

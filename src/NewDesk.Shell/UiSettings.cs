@@ -86,8 +86,24 @@ internal sealed class UiSettings
     /// <summary>Parts of the widgets board the user took off it ("Today", "Headlines", "Computer", "Notifications", "Notes").</summary>
     public List<string> WidgetsHidden { get; set; } = [];
 
-    /// <summary>Program buttons close together on the bar, with less space around each.</summary>
+    /// <summary>Older versions' on/off for programs close together; read once into <see cref="TaskbarSpacing"/>.</summary>
     public bool TaskbarCompact { get; set; }
+
+    /// <summary>How close together the program buttons are: 0 as Windows, 1 a little closer, 2 as close as they go.</summary>
+    public int TaskbarSpacing { get; set; }
+
+    /// <summary>Transparency kept for each look on its own (the key is the look's name).</summary>
+    public Dictionary<string, LookGlass> GlassByLook { get; set; } = [];
+
+    /// <summary>Whether <paramref name="style"/> is see-through, and how much. Before a look has its own, the old shared choice.</summary>
+    public LookGlass GlassOf(ShellStyle style) =>
+        GlassByLook.TryGetValue(style.ToString(), out var glass) ? glass : new LookGlass { On = Transparency, Level = TransparencyLevel };
+
+    public void SetGlass(ShellStyle style, bool? on = null, int? level = null)
+    {
+        var now = GlassOf(style);
+        GlassByLook[style.ToString()] = new LookGlass { On = on ?? now.On, Level = level ?? now.Level };
+    }
 
     /// <summary>Which date the taskbar shows.</summary>
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<NewDesk.Core.BarDateMode>))]
@@ -164,6 +180,13 @@ internal sealed class UiSettings
                     var other => other,
                 };
                 loaded.WidgetsHidden ??= [];
+                loaded.GlassByLook ??= [];
+                // "Programs close together" was on or off; now there is a middle step.
+                if (loaded.TaskbarCompact)
+                {
+                    if (loaded.TaskbarSpacing == 0) loaded.TaskbarSpacing = 2;
+                    loaded.TaskbarCompact = false;
+                }
                 return loaded;
             }
         }
@@ -189,4 +212,11 @@ internal sealed class UiSettings
         }
         Changed?.Invoke();
     }
+}
+
+/// <summary>One look's transparency: on or off, and how see-through (percent).</summary>
+public sealed class LookGlass
+{
+    public bool On { get; set; } = true;
+    public int Level { get; set; } = ShellTheme.DefaultTransparencyLevel;
 }

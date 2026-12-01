@@ -1516,14 +1516,18 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
     double HighlightSize, CornerRadius HighlightRadius, Thickness IndicatorMargin, double ControlSize, CornerRadius ControlRadius, double TrayWidth,
     double GlyphSize, Thickness TaskMargin)
 {
-    /// <summary>The sizes for the user's choices (bar height, programs close together).</summary>
+    /// <summary>The sizes for the user's choices (bar height, how close together the programs are).</summary>
     public static BarMetrics For(ShellTheme theme, int height, BarRole role = BarRole.Taskbar) =>
-        For(theme, height, role, UiSettings.Current.TaskbarCompact);
+        For(theme, height, role, UiSettings.Current.TaskbarSpacing);
 
-    public static BarMetrics For(ShellTheme theme, int height, BarRole role, bool compact)
+    /// <param name="spacing">0 as Windows, 1 a little closer, 2 as close as they go.</param>
+    public static BarMetrics For(ShellTheme theme, int height, BarRole role, int spacing)
     {
         var scale = height / 48.0;
-        var taskMargin = compact ? new Thickness(0) : new Thickness(2, 0, 2, 0);
+        var k = Math.Clamp(spacing, 0, 2) / 2.0; // 0, ½, 1: how far from "as Windows" to "as close as they go"
+        double Between(double normal, double tight) => Math.Round(normal + (tight - normal) * k);
+        var side = 2 * (1 - k);
+        var taskMargin = new Thickness(side, 0, side, 0);
         if (role == BarRole.Dock)
         {
             // The Mac dock: a plate a little above the screen's edge, large rounded-square icons with a
@@ -1534,7 +1538,7 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
             var control = Math.Round(icon * 0.7);
             return new BarMetrics(
                 ButtonHeight: plate,
-                TaskButtonWidth: icon + (compact ? 2 : Math.Round(plate * 0.12)),
+                TaskButtonWidth: icon + Between(Math.Round(plate * 0.12), 2),
                 TaskIconSize: icon,
                 StartWidth: icon + Math.Round(plate * 0.12),
                 StartGlyph: icon,
@@ -1546,7 +1550,7 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
                 ControlRadius: new CornerRadius(Math.Round(control * 0.3)),
                 TrayWidth: control,
                 GlyphSize: Math.Round(icon * 0.5),
-                TaskMargin: compact ? new Thickness(0) : new Thickness(2, 0, 2, 0));
+                TaskMargin: taskMargin);
         }
         if (role == BarRole.TopBar)
         {
@@ -1554,7 +1558,7 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
             var item = height - 4;
             return new BarMetrics(
                 ButtonHeight: item,
-                TaskButtonWidth: Math.Round(height * (compact ? 0.9 : 1.2)),
+                TaskButtonWidth: Math.Round(height * (1.2 - 0.3 * k)),
                 TaskIconSize: Math.Round(height * 0.6),
                 StartWidth: height + 8,
                 StartGlyph: Math.Max(14, height - 10),
@@ -1579,7 +1583,7 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
             var dotRoom = Math.Max(1, Math.Floor((height - circle) / 2 - theme.IndicatorHeight) / 2);
             return new BarMetrics(
                 ButtonHeight: height,
-                TaskButtonWidth: compact ? circle + 2 : Math.Max(circle + 4, Math.Round(theme.TaskButtonWidth * scale)),
+                TaskButtonWidth: Between(Math.Max(circle + 4, Math.Round(theme.TaskButtonWidth * scale)), circle + 2),
                 TaskIconSize: icon,
                 StartWidth: Math.Max(circle + 4, Math.Round(48 * scale)),
                 StartGlyph: circle,
@@ -1598,7 +1602,7 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
         var taskIcon = Math.Max(16, Math.Round(theme.TaskIconSize * scale));
         return new BarMetrics(
             ButtonHeight: button,
-            TaskButtonWidth: compact ? Math.Max(26, taskIcon + 10) : Math.Max(30, Math.Round(theme.TaskButtonWidth * scale)),
+            TaskButtonWidth: Between(Math.Max(30, Math.Round(theme.TaskButtonWidth * scale)), Math.Max(26, taskIcon + 10)),
             TaskIconSize: taskIcon,
             StartWidth: Math.Max(30, Math.Round(44 * scale)),
             StartGlyph: Math.Round(20 * Math.Min(scale, 1.3)),

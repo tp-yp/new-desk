@@ -214,13 +214,14 @@ internal sealed class WidgetsPanel : PanelWindow
 
     protected override void OnOpening()
     {
-        // As tall as the screen allows; the rest scrolls.
-        _scroll.MaxHeight = Math.Max(300, SystemParameters.WorkArea.Height - 40);
         _load.Processor(); // the first reading starts the count
         UpdateAll();
         UpdateNotifications();
         _timer.Start();
     }
+
+    /// <summary>As tall as the screen allows; the rest scrolls.</summary>
+    protected override void FitHeight(double room) => FitList(_scroll, room, double.PositiveInfinity);
 
     protected override void OnHidden()
     {

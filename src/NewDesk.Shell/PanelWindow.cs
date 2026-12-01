@@ -167,6 +167,9 @@ public class PanelWindow : Window
             _alignRight = anchorCenter > (bar.Left + bar.Right) / 2;
             _anchorXPx = centered ? anchorCenter : _alignRight ? work.Right - gap : work.Left + gap;
 
+            // The room between the bar and the far edge of the work area: the panel never goes past it.
+            var room = ((_below ? work.Bottom - 4 - _topPx : _bottomPx - work.Top - 4) / scale) - 2;
+            if (room > 100) FitHeight(room);
             if (Content is FrameworkElement content)
             {
                 content.Measure(new Size(Width, double.PositiveInfinity));
@@ -190,6 +193,23 @@ public class PanelWindow : Window
         Left = 0;
         Top = 0;
         Show();
+    }
+
+    /// <summary>
+    /// Called before the panel opens with the height it may take (in device-independent units). A panel
+    /// with a list that can shrink (the calendar's notifications) makes it shorter here; by default the
+    /// whole panel is capped, so at worst its end scrolls out of view instead of out of the screen.
+    /// </summary>
+    protected virtual void FitHeight(double room) => MaxHeight = room;
+
+    /// <summary>Gives <paramref name="list"/> whatever height the rest of the panel leaves, up to <paramref name="most"/>.</summary>
+    protected void FitList(FrameworkElement list, double room, double most)
+    {
+        if (Content is not FrameworkElement content) return;
+        list.MaxHeight = 0;
+        content.Measure(new Size(Width, double.PositiveInfinity));
+        var rest = content.DesiredSize.Height;
+        list.MaxHeight = Math.Clamp(room - rest, 60, Math.Max(60, most));
     }
 
     /// <summary>Called once the panel is visible and active (to set keyboard focus).</summary>
