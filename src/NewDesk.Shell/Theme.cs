@@ -404,7 +404,8 @@ internal static class Theme
         // NewDesk's own switch decides (the user asked for it there), even when Windows' switch is off.
         if (s.Transparency && !WindowsTransparency())
             NewDesk.Platform.Log.Write("Look: transparency is on in NewDesk although Windows' transparency effects are off.");
-        return new ShellTheme(s.Style, light, ParseColor(s.Accent), s.Transparency, s.TransparencyLevel);
+        var glass = s.GlassOf(s.Style);
+        return new ShellTheme(s.Style, light, ParseColor(s.Accent), glass.On, glass.Level);
     }
 
     public static Color? ParseColor(string? hex)

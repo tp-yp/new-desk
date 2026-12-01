@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Win32 interop shared by the shell and the watchdog. No admin rights, no system files, no registry writes. -->
+  <!-- Win32 interop shared by the shell and the watchdog. No admin rights, no system files. The only registry
+       write is the user's own sign-in Shell value (ShellRegistry), and only when the user asks for it. -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

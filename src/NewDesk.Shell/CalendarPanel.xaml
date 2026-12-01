@@ -38,7 +38,7 @@
             <Button x:Name="ClearButton" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" FontSize="12" Click="OnClearAll" />
             <TextBlock x:Name="NotificationsTitle" Style="{StaticResource Title}" />
         </DockPanel>
-        <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="NotificationsScroll" MaxHeight="300" VerticalScrollBarVisibility="Auto">
             <ItemsControl x:Name="Notifications" />
         </ScrollViewer>
         <TextBlock x:Name="NoNotifications" Style="{StaticResource Subtle}" Margin="4,4,4,8" HorizontalAlignment="Center" />

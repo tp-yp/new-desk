@@ -129,7 +129,9 @@ public partial class DesktopWindow
         };
         _panel.CellOf = item =>
         {
-            if (item is not ShellItem shellItem || _folder is null || _rows == 0) return default;
+            if (_folder is null || _rows == 0) return default;
+            if (item is GroupTile tile) return GridFor(_folder.Path).CellOf(tile.Group.Key);
+            if (item is not ShellItem shellItem) return default;
             var key = KeyOf(shellItem);
             var grid = GridFor(_folder.Path);
             var cell = _pending.Remove((_folder.Path, key), out var wanted) ? grid.CellOf(key, wanted) : grid.CellOf(key);
@@ -138,7 +140,9 @@ public partial class DesktopWindow
         };
         _panel.FreeOf = item =>
         {
-            if (_snap || item is not ShellItem shellItem || _folder is null || _rows == 0) return null;
+            if (_snap || _folder is null || _rows == 0) return null;
+            if (item is GroupTile tile) return GridFor(_folder.Path).FreeOf(tile.Group.Key);
+            if (item is not ShellItem shellItem) return null;
             return GridFor(_folder.Path).FreeOf(KeyOf(shellItem));
         };
         ApplyDesktopSettings();
@@ -154,6 +158,10 @@ public partial class DesktopWindow
         {
             foreach (var item in removed.OfType<ShellItem>()) grid.Forget(KeyOf(item));
         }
+        // A grouped file that was deleted or moved away leaves its group.
+        if (e.OldItems is { } gone && e.Action is NotifyCollectionChangedAction.Remove && _groups.TryGetValue(folder, out var groups))
+            foreach (var item in gone.OfType<ShellItem>()) groups.Set.Remove(KeyOf(item));
+        RedrawTilesSoon(folder);
         if (e.NewItems is { } added && _renameWhenAppears is { } wanted && string.Equals(wanted.Folder, folder, StringComparison.OrdinalIgnoreCase))
         {
             foreach (var item in added.OfType<ShellItem>())
@@ -204,6 +212,12 @@ public partial class DesktopWindow
     {
         if (items.Count == 0 || _folder is null) return;
         Popups.AllowAnyForeground();
+        // Folders go to Files when it is in use; anything else opens as on Explorer's desktop.
+        if (FilesApp.InUse && items.All(i => System.IO.Directory.Exists(i.Path)))
+        {
+            foreach (var item in items) FilesApp.TryOpenFolder(item.Path);
+            return;
+        }
         try { _ = new ShellItemContextMenu([.. items], _folder, _handle, null, false); }
         catch (Exception ex) { Log.Write($"Desktop: could not open {items[0].Path}: {ex.Message}"); }
     }
@@ -216,6 +230,7 @@ public partial class DesktopWindow
             EndRename(commit: true);
         }
         _renameTimer.Stop();
+        if (TileMouseDown(e)) return;
         _pressPoint = e.GetPosition(this);
         _pressPanelPoint = _panel is not null ? e.GetPosition(_panel) : default;
         _dragged = false;
@@ -263,6 +278,7 @@ public partial class DesktopWindow
 
     private void OnIconsMouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (TileMouseUp(e)) return;
         if (_bandStart is not null)
         {
             EndBand();
@@ -531,6 +547,7 @@ public partial class DesktopWindow
 
     private void OnIconsMouseMove(object sender, MouseEventArgs e)
     {
+        if (TileMouseMove(e)) return;
         if (_bandStart is not null)
         {
             if (e.LeftButton != MouseButtonState.Pressed) EndBand();
@@ -606,6 +623,7 @@ public partial class DesktopWindow
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
+        if (DropWidget(e, drop: false)) return;
         e.Handled = true;
         e.Effects = DragDropEffects.None;
         UpdateFlip(e);
@@ -644,9 +662,20 @@ public partial class DesktopWindow
 
     private void OnDrop(object sender, DragEventArgs e)
     {
-        e.Handled = true;
         StopDragFeedback();
-        if (e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } files || DropTarget(e, files) is not { } target) return;
+        if (DropWidget(e, drop: true)) return;
+        e.Handled = true;
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } dropped) return;
+        // Onto another icon or a folder tile: a folder on screen only, as on Android.
+        if (DropIntoGroup(e, dropped))
+        {
+            e.Effects = DragDropEffects.Move;
+            return;
+        }
+        // Out of an open folder: the icon leaves its group and lands where it was dropped.
+        if (e.Data.GetData(FromGroupFormat) is string fromGroup) TakeOut([fromGroup], null);
+        var files = dropped;
+        if (DropTarget(e, files) is not { } target) return;
         var effect = ChooseEffect(e, files, target.Folder);
         e.Effects = effect;
         if (effect == DragDropEffects.None) return;

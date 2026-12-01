@@ -52,6 +52,9 @@ public partial class TaskbarWindow : AppBarWindow
     public Brush ChipBrush { get; }
     /// <summary>Resting background of the quick settings and clock buttons (pills in Material).</summary>
     public Brush PillBrush { get; }
+
+    /// <summary>The corners of a wide button: fully round in the Material look, the bar's usual corners otherwise.</summary>
+    public CornerRadius WideRadius => Look.IsMaterial ? new CornerRadius(Metrics.PillHeight / 2) : Look.BarButtonRadius;
     /// <summary>The Start glyph's fill: the accent, a little lighter at the top.</summary>
     public Brush StartBrush { get; }
     /// <summary>The bar's colour without see-through, to cut the charging bolt out of the battery.</summary>
@@ -92,6 +95,8 @@ public partial class TaskbarWindow : AppBarWindow
                role == BarRole.TopBar ? AppBarEdge.Top : AppBarEdge.Bottom, AppBarMode.None, HeightFor(role))
     {
         RequiresScreenEdge = true;
+        // As the only shell, NewDesk sets the work area itself (ApplyWorkArea); ManagedShell must not reset it.
+        DeferWorkArea = App.IsOnlyShell;
         Role = role;
 
         var theme = Look = Theme.Current;
@@ -381,6 +386,31 @@ public partial class TaskbarWindow : AppBarWindow
 
     private static App App => (App)Application.Current;
 
+    /// <summary>Opens a panel from the keyboard (Win+A, Win+N, Win+W) at its button on this bar. False when this bar has no such button showing.</summary>
+    internal bool OpenPanelByKey(PanelKind kind)
+    {
+        FrameworkElement? anchor = kind switch
+        {
+            PanelKind.QuickSettings => _quickButtons.Select(b => (FrameworkElement)b.Button).FirstOrDefault(b => b.IsVisible)
+                                       ?? (ControlCenterButton.IsVisible ? ControlCenterButton : null),
+            PanelKind.Calendar => _clockButtons.FirstOrDefault(b => b.IsVisible) ?? (NotificationTicker.IsVisible ? NotificationTicker : null),
+            PanelKind.Widgets => WidgetsButton.IsVisible ? WidgetsButton : null,
+            _ => null,
+        };
+        if (anchor is null) return false;
+        App.Panels.CloseAll();
+        App.Panels.Open(kind, Handle, anchor);
+        return true;
+    }
+
+    /// <summary>Win+X: the Start button's right-click menu.</summary>
+    internal void ShowStartButtonMenu()
+    {
+        StartMenu.PlacementTarget = StartButton.IsVisible ? StartButton : SettingsButton;
+        StartMenu.Placement = MenuSide;
+        StartMenu.IsOpen = true;
+    }
+
     private void OnStartClick(object sender, RoutedEventArgs e)
     {
         if (!_flyoutWasOpen) App.ToggleStartMenu(Handle);
@@ -388,8 +418,12 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void BuildStartMenu(ContextMenu menu, string? hotkey)
     {
-        menu.Items.Add(MenuItem(Strings.MenuWindowsStart, Input.TapWindowsKey));
-        menu.Items.Add(new Separator());
+        // Windows' own Start needs Explorer.
+        if (!App.IsOnlyShell)
+        {
+            menu.Items.Add(MenuItem(Strings.MenuWindowsStart, Input.TapWindowsKey));
+            menu.Items.Add(new Separator());
+        }
         var desktop = new MenuItem { Header = Strings.MenuNewDeskDesktop, IsCheckable = true };
         desktop.Click += (_, _) => App.SetDesktopEnabled(desktop.IsChecked);
         menu.Opened += (_, _) => desktop.IsChecked = App.IsDesktopEnabled;
@@ -403,7 +437,7 @@ public partial class TaskbarWindow : AppBarWindow
             if (MessageBox.Show(Strings.CrashConfirm, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
                 App.SimulateHardCrash();
         }));
-        menu.Items.Add(MenuItem(Strings.RestoreButton, () => ((App)Application.Current).RestoreAndExit()));
+        menu.Items.Add(MenuItem(App.IsOnlyShell ? Strings.RestoreButtonShell : Strings.RestoreButton, () => ((App)Application.Current).RestoreAndExit()));
         menu.Items.Add(new MenuItem
         {
             Header = hotkey is null ? Strings.HotkeyMissing : string.Format(CultureInfo.InvariantCulture, Strings.HotkeyHint, hotkey),
@@ -430,17 +464,7 @@ public partial class TaskbarWindow : AppBarWindow
         return item;
     }
 
-    private static void Launch(string target)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            Log.Write($"Could not open {target}: {ex.Message}");
-        }
-    }
+    private static void Launch(string target) => Launcher.Open(target);
 
     // ---- Task buttons ----
 
@@ -764,6 +788,10 @@ public partial class TaskbarWindow : AppBarWindow
         var any = weather is not null || news.Count > 0;
         WidgetsInfo.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         WidgetsGlyph.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        // With words on it the button is wide: its highlight (and, Material, its pill) covers all of it.
+        WidgetsButton.Style = (Style)FindResource(any ? "WideBarButton" : "BarButton");
+        WidgetsButton.Background = any && Look.IsMaterial ? PillBrush : Brushes.Transparent;
+        WidgetsButton.Padding = any ? new Thickness(Look.IsMaterial ? 14 : 8, 0, Look.IsMaterial ? 14 : 8, 0) : new Thickness(8, 0, 8, 0);
         if (!any)
         {
             _headlineTimer.Stop();
@@ -969,7 +997,8 @@ public partial class TaskbarWindow : AppBarWindow
     {
         UpdateBatteryMode();
         var height = HeightFor(Role);
-        if (height != _height) ApplyHeight(height);
+        // The sizes depend on more than the height ("programs close together" too).
+        if (height != _height || BarMetrics.For(Look, height, Role) != Metrics) ApplyHeight(height);
         else ArrangeItems();
         _tooltipDay = default;
         UpdateClock();
@@ -1088,7 +1117,7 @@ public partial class TaskbarWindow : AppBarWindow
         // The start part and the corner at the two ends; the middle part centred on the whole bar (equal
         // room on both of its sides), or right after the start part when the programs go at the side.
         var centred = Role == BarRole.TopBar || settings.AppsAlignment == NewDesk.Core.AppsAlignment.Center;
-        if (centred)
+        if (Role == BarRole.Dock && centred)
         {
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1097,17 +1126,34 @@ public partial class TaskbarWindow : AppBarWindow
             Grid.SetColumn(MainZone, 1);
             Grid.SetColumn(CornerZone, 2);
             MainZone.Margin = new Thickness(0);
+            MainZone.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _centreMain = false;
         }
         else
         {
-            Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            // The two ends take the room they need; the middle part gets the rest and never slides under
+            // them (it is cut off at its own edges instead). Centred: moved as close to the middle of the
+            // whole bar as the ends allow.
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Grid.SetColumn(StartZone, 0);
             Grid.SetColumn(MainZone, 1);
-            Grid.SetColumn(CornerZone, 3);
-            MainZone.Margin = new Thickness(StartZone.Children.Count > 0 ? 2 : 6, 0, 0, 0);
+            Grid.SetColumn(CornerZone, 2);
+            MainZone.HorizontalAlignment = HorizontalAlignment.Left;
+            MainZone.ClipToBounds = true;
+            _centreMain = centred;
+            _mainGap = StartZone.Children.Count > 0 ? 2 : 6;
+            MainZone.Margin = new Thickness(_mainGap, 0, 0, 0);
+            if (!_centreHooked)
+            {
+                _centreHooked = true;
+                Root.SizeChanged += (_, _) => PlaceMain();
+                StartZone.SizeChanged += (_, _) => PlaceMain();
+                CornerZone.SizeChanged += (_, _) => PlaceMain();
+                MainZone.LayoutUpdated += (_, _) => PlaceMain();
+            }
+            PlaceMain();
         }
         StartZone.HorizontalAlignment = HorizontalAlignment.Left;
         CornerZone.HorizontalAlignment = HorizontalAlignment.Right;
@@ -1120,6 +1166,24 @@ public partial class TaskbarWindow : AppBarWindow
         UpdateQuickSettingsTooltips();
         UpdateUnread();
         _tooltipDay = default;
+    }
+
+    private bool _centreMain, _centreHooked;
+    private double _mainGap;
+
+    /// <summary>Centred programs: as near the middle of the bar as the two ends leave room for.</summary>
+    private void PlaceMain()
+    {
+        if (!_centreMain || Role == BarRole.Dock) return;
+        var total = Root.ActualWidth;
+        if (total <= 0) return;
+        var start = StartZone.ActualWidth + StartZone.Margin.Left + StartZone.Margin.Right;
+        var corner = CornerZone.ActualWidth + CornerZone.Margin.Left + CornerZone.Margin.Right;
+        MainZone.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var main = MainZone.DesiredSize.Width - MainZone.Margin.Left - MainZone.Margin.Right;
+        var room = total - start - corner;
+        var left = Math.Clamp((total - main) / 2 - start, Math.Min(_mainGap, Math.Max(0, room - main)), Math.Max(0, room - main));
+        if (Math.Abs(MainZone.Margin.Left - left) > 0.5) MainZone.Margin = new Thickness(left, 0, 0, 0);
     }
 
     private Border BarPill()
@@ -1203,6 +1267,7 @@ public partial class TaskbarWindow : AppBarWindow
         _height = height;
         Metrics = BarMetrics.For(Look, height, Role);
         OnPropertyChanged(nameof(Metrics));
+        OnPropertyChanged(nameof(WideRadius));
         if (Role == BarRole.Dock)
         {
             DockPlate.Height = Metrics.ButtonHeight;
@@ -1283,6 +1348,16 @@ public partial class TaskbarWindow : AppBarWindow
         var topPixels = onScreen.Where(r => r.Top).Select(r => r.Pixels).DefaultIfEmpty(0).Max();
         var explorerStrip = ExplorerTaskbar.BottomStripOn(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
         var extra = bottomPixels - explorerStrip;
+
+        if (App.IsOnlyShell)
+        {
+            // No Explorer to keep a list of bars: NewDesk sets the work area itself, and nothing undoes it.
+            var monitorArea = new WorkArea.Rect(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+            var shellWanted = monitorArea with { Top = bounds.Top + topPixels, Bottom = bounds.Bottom - bottomPixels };
+            if (WorkArea.Of(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2) != shellWanted)
+                WorkArea.Set(monitorArea, shellWanted);
+            return;
+        }
 
         if (!Strips.TryGetValue(bar.Screen.DeviceName, out var strips))
             Strips[bar.Screen.DeviceName] = strips = (new AppBarReservation(top: true), new AppBarReservation(top: false));
@@ -1441,14 +1516,18 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
     double HighlightSize, CornerRadius HighlightRadius, Thickness IndicatorMargin, double ControlSize, CornerRadius ControlRadius, double TrayWidth,
     double GlyphSize, Thickness TaskMargin)
 {
-    /// <summary>The sizes for the user's choices (bar height, programs close together).</summary>
+    /// <summary>The sizes for the user's choices (bar height, how close together the programs are).</summary>
     public static BarMetrics For(ShellTheme theme, int height, BarRole role = BarRole.Taskbar) =>
-        For(theme, height, role, UiSettings.Current.TaskbarCompact);
+        For(theme, height, role, UiSettings.Current.TaskbarSpacing);
 
-    public static BarMetrics For(ShellTheme theme, int height, BarRole role, bool compact)
+    /// <param name="spacing">0 as Windows, 1 a little closer, 2 as close as they go.</param>
+    public static BarMetrics For(ShellTheme theme, int height, BarRole role, int spacing)
     {
         var scale = height / 48.0;
-        var taskMargin = compact ? new Thickness(0) : new Thickness(2, 0, 2, 0);
+        var k = Math.Clamp(spacing, 0, 2) / 2.0; // 0, ½, 1: how far from "as Windows" to "as close as they go"
+        double Between(double normal, double tight) => Math.Round(normal + (tight - normal) * k);
+        var side = 2 * (1 - k);
+        var taskMargin = new Thickness(side, 0, side, 0);
         if (role == BarRole.Dock)
         {
             // The Mac dock: a plate a little above the screen's edge, large rounded-square icons with a
@@ -1459,7 +1538,7 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
             var control = Math.Round(icon * 0.7);
             return new BarMetrics(
                 ButtonHeight: plate,
-                TaskButtonWidth: icon + (compact ? 2 : Math.Round(plate * 0.12)),
+                TaskButtonWidth: icon + Between(Math.Round(plate * 0.12), 2),
                 TaskIconSize: icon,
                 StartWidth: icon + Math.Round(plate * 0.12),
                 StartGlyph: icon,
@@ -1471,7 +1550,7 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
                 ControlRadius: new CornerRadius(Math.Round(control * 0.3)),
                 TrayWidth: control,
                 GlyphSize: Math.Round(icon * 0.5),
-                TaskMargin: compact ? new Thickness(0) : new Thickness(2, 0, 2, 0));
+                TaskMargin: taskMargin);
         }
         if (role == BarRole.TopBar)
         {
@@ -1479,7 +1558,7 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
             var item = height - 4;
             return new BarMetrics(
                 ButtonHeight: item,
-                TaskButtonWidth: Math.Round(height * (compact ? 0.9 : 1.2)),
+                TaskButtonWidth: Math.Round(height * (1.2 - 0.3 * k)),
                 TaskIconSize: Math.Round(height * 0.6),
                 StartWidth: height + 8,
                 StartGlyph: Math.Max(14, height - 10),
@@ -1504,7 +1583,7 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
             var dotRoom = Math.Max(1, Math.Floor((height - circle) / 2 - theme.IndicatorHeight) / 2);
             return new BarMetrics(
                 ButtonHeight: height,
-                TaskButtonWidth: compact ? circle + 2 : Math.Max(circle + 4, Math.Round(theme.TaskButtonWidth * scale)),
+                TaskButtonWidth: Between(Math.Max(circle + 4, Math.Round(theme.TaskButtonWidth * scale)), circle + 2),
                 TaskIconSize: icon,
                 StartWidth: Math.Max(circle + 4, Math.Round(48 * scale)),
                 StartGlyph: circle,
@@ -1523,7 +1602,7 @@ public sealed record BarMetrics(double ButtonHeight, double TaskButtonWidth, dou
         var taskIcon = Math.Max(16, Math.Round(theme.TaskIconSize * scale));
         return new BarMetrics(
             ButtonHeight: button,
-            TaskButtonWidth: compact ? Math.Max(26, taskIcon + 10) : Math.Max(30, Math.Round(theme.TaskButtonWidth * scale)),
+            TaskButtonWidth: Between(Math.Max(30, Math.Round(theme.TaskButtonWidth * scale)), Math.Max(26, taskIcon + 10)),
             TaskIconSize: taskIcon,
             StartWidth: Math.Max(30, Math.Round(44 * scale)),
             StartGlyph: Math.Round(20 * Math.Min(scale, 1.3)),

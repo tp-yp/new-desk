@@ -2,13 +2,15 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
   pull_request:
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write   # to publish the package as a GitHub release (faster to download than an artifact)
     steps:
       - uses: actions/checkout@v4
 
@@ -29,6 +31,7 @@ jobs:
           dotnet publish src/NewDesk.Shell -c Release -r win-x64 --self-contained -o out/NewDesk
           dotnet publish src/NewDesk.Watchdog -c Release -r win-x64 --self-contained -o out/NewDesk
           Copy-Item tools/restore-taskbar.ps1 out/NewDesk/
+          Copy-Item tools/restore-explorer.cmd out/NewDesk/
           if (-not (Test-Path out/NewDesk/NewDesk.Watchdog.exe)) { throw "watchdog missing from the package" }
 
       # Starts the packaged shell in self-check mode: loads every assembly and builds the taskbar
@@ -44,3 +47,26 @@ jobs:
         with:
           name: NewDesk-win-x64
           path: out/NewDesk
+
+      # The same package as a release: a pre-release named after the branch for work branches (replaced
+      # on every push), and "latest" for main. Releases download from GitHub's fast file servers.
+      # Only on push: a pull request run's token may not write releases.
+      - name: Publish as a release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          Compress-Archive -Path out/NewDesk/* -DestinationPath NewDesk-win-x64.zip -Force
+          if ('${{ github.ref_name }}' -ne 'main') {
+            $tag = 'test-' + ('${{ github.ref_name }}' -replace '[^A-Za-z0-9._-]', '-')
+            $title = 'NewDesk - test build (${{ github.ref_name }})'
+            $extra = '--prerelease'
+          } else {
+            $tag = 'latest'
+            $title = 'NewDesk - latest'
+            $extra = '--latest'
+          }
+          gh release delete $tag --yes --cleanup-tag 2>$null
+          $global:LASTEXITCODE = 0
+          gh release create $tag NewDesk-win-x64.zip --target ${{ github.sha }} --title $title --notes "Built from ${{ github.sha }}. Unzip and run NewDesk.Shell.exe." $extra

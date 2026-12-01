@@ -74,10 +74,36 @@ internal sealed class UiSettings
     public string? WeatherPlace { get; set; } = "ירושלים";
 
     /// <summary>The news feed (RSS) for the headlines.</summary>
-    public string? NewsFeed { get; set; } = "https://www.emess.co.il/";
+    public string? NewsFeed { get; set; } = "https://www.emess.co.il/feed";
 
-    /// <summary>Program buttons close together on the bar, with less space around each.</summary>
+    /// <summary>How often the weather and the headlines are read again, in minutes (fractions allowed).</summary>
+    public double NewsMinutes { get; set; } = 15;
+
+    /// <summary>The shortest wait between readings NewDesk allows, so a typo can't flood the site.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public TimeSpan NewsInterval => TimeSpan.FromSeconds(Math.Max(5, double.IsFinite(NewsMinutes) ? NewsMinutes * 60 : 900));
+
+    /// <summary>Parts of the widgets board the user took off it ("Today", "Headlines", "Computer", "Notifications", "Notes").</summary>
+    public List<string> WidgetsHidden { get; set; } = [];
+
+    /// <summary>Older versions' on/off for programs close together; read once into <see cref="TaskbarSpacing"/>.</summary>
     public bool TaskbarCompact { get; set; }
+
+    /// <summary>How close together the program buttons are: 0 as Windows, 1 a little closer, 2 as close as they go.</summary>
+    public int TaskbarSpacing { get; set; }
+
+    /// <summary>Transparency kept for each look on its own (the key is the look's name).</summary>
+    public Dictionary<string, LookGlass> GlassByLook { get; set; } = [];
+
+    /// <summary>Whether <paramref name="style"/> is see-through, and how much. Before a look has its own, the old shared choice.</summary>
+    public LookGlass GlassOf(ShellStyle style) =>
+        GlassByLook.TryGetValue(style.ToString(), out var glass) ? glass : new LookGlass { On = Transparency, Level = TransparencyLevel };
+
+    public void SetGlass(ShellStyle style, bool? on = null, int? level = null)
+    {
+        var now = GlassOf(style);
+        GlassByLook[style.ToString()] = new LookGlass { On = on ?? now.On, Level = level ?? now.Level };
+    }
 
     /// <summary>Which date the taskbar shows.</summary>
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<NewDesk.Core.BarDateMode>))]
@@ -85,6 +111,9 @@ internal sealed class UiSettings
 
     /// <summary>Desktop icons show a check box (on hover and when selected) for picking several with the mouse.</summary>
     public bool DesktopCheckBoxes { get; set; }
+
+    /// <summary>Folders NewDesk opens go to Files when it is installed.</summary>
+    public bool OpenFoldersInFiles { get; set; } = true;
 
     /// <summary>Desktop icons snap to the grid. Off: they stay exactly where they are dropped.</summary>
     public bool DesktopAlignToGrid { get; set; } = true;
@@ -141,7 +170,25 @@ internal sealed class UiSettings
         try
         {
             if (System.IO.File.Exists(File))
-                return JsonSerializer.Deserialize<UiSettings>(System.IO.File.ReadAllText(File), Options) ?? new UiSettings();
+            {
+                var loaded = JsonSerializer.Deserialize<UiSettings>(System.IO.File.ReadAllText(File), Options) ?? new UiSettings();
+                // Earlier versions kept the news sites' home pages; their feeds are known now.
+                loaded.NewsFeed = loaded.NewsFeed switch
+                {
+                    "https://www.emess.co.il/" => "https://www.emess.co.il/feed",
+                    "https://hm-news.co.il/" => "https://hm-news.co.il/feed/",
+                    var other => other,
+                };
+                loaded.WidgetsHidden ??= [];
+                loaded.GlassByLook ??= [];
+                // "Programs close together" was on or off; now there is a middle step.
+                if (loaded.TaskbarCompact)
+                {
+                    if (loaded.TaskbarSpacing == 0) loaded.TaskbarSpacing = 2;
+                    loaded.TaskbarCompact = false;
+                }
+                return loaded;
+            }
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -165,4 +212,11 @@ internal sealed class UiSettings
         }
         Changed?.Invoke();
     }
+}
+
+/// <summary>One look's transparency: on or off, and how see-through (percent).</summary>
+public sealed class LookGlass
+{
+    public bool On { get; set; } = true;
+    public int Level { get; set; } = ShellTheme.DefaultTransparencyLevel;
 }

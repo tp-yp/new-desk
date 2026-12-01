@@ -77,11 +77,15 @@ internal static class Screenshots
                     Save(bar, Path.Combine(folder, $"{tag}-taskbar.png"));
                     bar.AllowClose = true;
                     bar.Close();
+                }
+                DesktopExtras(Path.Combine(folder, $"{tag}-desktop-widgets.png"), picture);
+                if (style != ShellStyle.Mac)
+                {
 
                     // The taskbar choices from settings: icons at the side, a low bar, both dates,
                     // the clock moved next to the apps and the volume apart from the network.
                     var saved = (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems,
-                                 UiSettings.Current.TaskbarCompact, UiSettings.Current.TaskbarText);
+                                 UiSettings.Current.TaskbarSpacing, UiSettings.Current.TaskbarText);
                     var layout = NewDesk.Core.TaskbarLayout.MoveToZone(NewDesk.Core.TaskbarLayout.Default, NewDesk.Core.BarItem.Time, NewDesk.Core.BarZone.Main);
                     layout = NewDesk.Core.TaskbarLayout.Move(layout, NewDesk.Core.BarItem.Language, +1);
                     layout = NewDesk.Core.TaskbarLayout.SetVisible(layout, NewDesk.Core.BarItem.TrayArrow, false);
@@ -101,7 +105,7 @@ internal static class Screenshots
                     // Three parts, centred: the user's own text at the start, new notifications in short
                     // in the corner, and the programs close together.
                     OnlineFeeds.UseSamplesForScreenshot(true);
-                    UiSettings.Current.TaskbarCompact = true;
+                    UiSettings.Current.TaskbarSpacing = 2;
                     UiSettings.Current.TaskbarText = Strings.SampleBarText;
                     UiSettings.Current.TaskbarItems = NewDesk.Core.TaskbarLayout.SetVisible(NewDesk.Core.TaskbarLayout.Default, NewDesk.Core.BarItem.CustomText, true);
                     NotificationCenter.ShowSamplesForScreenshot();
@@ -113,7 +117,7 @@ internal static class Screenshots
                     NotificationCenter.MarkRead();
                     OnlineFeeds.UseSamplesForScreenshot(false);
                     (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems,
-                     UiSettings.Current.TaskbarCompact, UiSettings.Current.TaskbarText) = saved;
+                     UiSettings.Current.TaskbarSpacing, UiSettings.Current.TaskbarText) = saved;
                 }
 
                 var start = new StartMenuWindow(catalog) { ShowActivated = false, Left = 0, Top = 0 };
@@ -293,6 +297,48 @@ internal static class Screenshots
             window.Close();
         }
         finally { desktop.Close(); }
+    }
+
+    /// <summary>The desktop's widgets (small and large) and a folder tile, over the test picture.</summary>
+    private static void DesktopExtras(string file, Brush picture)
+    {
+        var rtl = System.Globalization.CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft;
+        var wrap = new WrapPanel { Margin = new Thickness(16), FlowDirection = FlowDirection.LeftToRight };
+        Thickness gap = new(8);
+        foreach (var kind in WidgetViews.Offered)
+        {
+            var card = DesktopWindow.WidgetCard(new NewDesk.Core.PlacedWidget { Kind = kind }, () => { }, rtl);
+            card.Margin = gap;
+            card.VerticalAlignment = VerticalAlignment.Top;
+            wrap.Children.Add(card);
+        }
+        foreach (var kind in new[] { NewDesk.Core.WidgetKind.Clock, NewDesk.Core.WidgetKind.Reminders, NewDesk.Core.WidgetKind.Timer })
+        {
+            var card = DesktopWindow.WidgetCard(new NewDesk.Core.PlacedWidget { Kind = kind, Size = NewDesk.Core.WidgetSize.Large }, () => { }, rtl);
+            card.Margin = gap;
+            card.VerticalAlignment = VerticalAlignment.Top;
+            wrap.Children.Add(card);
+        }
+        // A folder tile made of Windows' stock icons (program icons arrive later than a screenshot waits).
+        var stock = new[] { System.Drawing.SystemIcons.Application, System.Drawing.SystemIcons.Information, System.Drawing.SystemIcons.Shield, System.Drawing.SystemIcons.Warning }
+            .Select(i => (ImageSource)System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(i.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions())).ToList();
+        var tile = new GroupTile(new NewDesk.Core.DesktopGroup { Name = Strings.GroupDefaultName });
+        tile.Draw(stock.Concat(stock).Concat(stock));
+        var tileView = new StackPanel { Width = 76, Margin = new Thickness(16) };
+        tileView.Children.Add(new Image { Source = tile.ExtraLargeIcon, Width = 48, Height = 48 });
+        tileView.Children.Add(new TextBlock { Text = tile.DisplayName, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });
+        wrap.Children.Add(tileView);
+        var window = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false,
+            Left = 0, Top = 0, Width = 1180, SizeToContent = SizeToContent.Height, Background = picture, Content = wrap,
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
+        };
+        OnlineFeeds.UseSamplesForScreenshot(true);
+        window.Show();
+        Save(window, file);
+        window.Close();
+        OnlineFeeds.UseSamplesForScreenshot(false);
     }
 
     private static void Save(Window window, string file)

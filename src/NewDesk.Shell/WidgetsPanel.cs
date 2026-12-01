@@ -59,7 +59,22 @@ internal sealed class WidgetsPanel : PanelWindow
         todayPanel.Children.Add(_hebrewDate);
         todayPanel.Children.Add(_weather);
         today.Child = todayPanel;
-        page.Children.Add(today);
+        page.Children.Add(Part("Today", today));
+
+        // ---- Small ones side by side: a clock and a timer ----
+        var pair = new Grid();
+        pair.ColumnDefinitions.Add(new ColumnDefinition());
+        pair.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        pair.ColumnDefinitions.Add(new ColumnDefinition());
+        var clock = Part("Clock", WidgetCard(WidgetKind.Clock));
+        var timer = Part("Timer", WidgetCard(WidgetKind.Timer));
+        Grid.SetColumn(timer, 2);
+        pair.Children.Add(clock);
+        pair.Children.Add(timer);
+        page.Children.Add(pair);
+
+        // ---- Reminders ----
+        page.Children.Add(Part("Reminders", WidgetCard(WidgetKind.Reminders)));
 
         // ---- News headlines (when the user turned on weather and headlines) ----
         var headlines = new StackPanel();
@@ -67,7 +82,7 @@ internal sealed class WidgetsPanel : PanelWindow
         headlines.Children.Add(_headlines);
         _headlinesCard = Card();
         _headlinesCard.Child = headlines;
-        page.Children.Add(_headlinesCard);
+        page.Children.Add(Part("Headlines", _headlinesCard));
 
         // ---- The computer ----
         var machine = new StackPanel();
@@ -81,7 +96,7 @@ internal sealed class WidgetsPanel : PanelWindow
         machine.Children.Add(batteryHost);
         var machineCard = Card();
         machineCard.Child = machine;
-        page.Children.Add(machineCard);
+        page.Children.Add(Part("Computer", machineCard));
 
         // ---- Newest notifications ----
         var news = new StackPanel();
@@ -89,7 +104,7 @@ internal sealed class WidgetsPanel : PanelWindow
         news.Children.Add(_notifications);
         var newsCard = Card();
         newsCard.Child = news;
-        page.Children.Add(newsCard);
+        page.Children.Add(Part("Notifications", newsCard));
 
         // ---- A note of the user's own ----
         var note = new StackPanel();
@@ -124,9 +139,24 @@ internal sealed class WidgetsPanel : PanelWindow
         note.Children.Add(noteBox);
         var noteCard = Card();
         noteCard.Child = note;
-        page.Children.Add(noteCard);
+        page.Children.Add(Part("Notes", noteCard));
 
-        Content = page;
+        // Editing: an eye on every part hides it or brings it back (kept in settings).
+        var editRow = new DockPanel { Margin = new Thickness(2, 0, 2, 0) };
+        _editButton = new Button { Content = Strings.WidgetsEdit, Padding = new Thickness(12, 4, 12, 4) };
+        _editButton.SetResourceReference(StyleProperty, "FlatButton");
+        _editButton.Click += (_, _) => SetEditing(!_editing);
+        DockPanel.SetDock(_editButton, Dock.Right);
+        editRow.Children.Add(_editButton);
+        _editHint.SetResourceReference(StyleProperty, "Subtle");
+        editRow.Children.Add(_editHint);
+        page.Children.Add(editRow);
+
+        // Everything scrolls when the board is taller than the screen.
+        _scroll = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Wheel.ScrollGently(_scroll);
+        Content = _scroll;
+        ApplyHidden();
 
         _saveNotes = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _saveNotes.Tick += (_, _) => { _saveNotes.Stop(); SaveNotes(); };
@@ -142,6 +172,119 @@ internal sealed class WidgetsPanel : PanelWindow
         UpdateOnline();
     }
 
+    private readonly ScrollViewer _scroll;
+    private readonly Button _editButton;
+    private readonly TextBlock _editHint = new() { Text = Strings.WidgetsEditHint, TextWrapping = TextWrapping.Wrap, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+    private readonly List<(string Key, FrameworkElement Part, Border Card, Button Eye)> _parts = [];
+    private bool _editing;
+
+    /// <summary>A part of the board, with the eye that hides it while editing.</summary>
+    private FrameworkElement Part(string key, Border card)
+    {
+        var eye = new Button
+        {
+            Content = new TextBlock { Text = "\uE7B3", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14 },
+            Padding = new Thickness(6), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 6, 6, 0), Visibility = Visibility.Collapsed,
+        };
+        eye.SetResourceReference(StyleProperty, "FlatButton");
+        eye.Click += (_, _) =>
+        {
+            var hidden = UiSettings.Current.WidgetsHidden;
+            if (!hidden.Remove(key)) hidden.Add(key);
+            UiSettings.Save();
+            ApplyHidden();
+        };
+        var holder = new Grid();
+        holder.Children.Add(card);
+        holder.Children.Add(eye);
+        if (KindOf(key) is { } kind) LetOut(card, kind);
+        _parts.Add((key, holder, card, eye));
+        return holder;
+    }
+
+    /// <summary>One of the widgets that the desktop can show too, in its small size, on a card of the board.</summary>
+    private Border WidgetCard(WidgetKind kind)
+    {
+        var card = Card();
+        card.Child = WidgetViews.Create(new PlacedWidget { Kind = kind, Size = WidgetSize.Small }, () => { });
+        return card;
+    }
+
+    private static WidgetKind? KindOf(string key) => key switch
+    {
+        "Today" => WidgetKind.Today,
+        "Headlines" => WidgetKind.Headlines,
+        "Computer" => WidgetKind.Computer,
+        "Notifications" => WidgetKind.Notifications,
+        "Notes" => WidgetKind.Notes,
+        "Clock" => WidgetKind.Clock,
+        "Timer" => WidgetKind.Timer,
+        "Reminders" => WidgetKind.Reminders,
+        _ => null,
+    };
+
+    /// <summary>
+    /// A part can go to the desktop: dragged there (by any spot that is not a button or a text box), or
+    /// with "Add to desktop" on its right-click menu.
+    /// </summary>
+    private void LetOut(Border card, WidgetKind kind)
+    {
+        card.ToolTip = Strings.WidgetDragHint;
+        Point? press = null;
+        card.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            press = null;
+            if (_editing) return;
+            for (var d = e.OriginalSource as DependencyObject; d is not null && d != card; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+                if (d is System.Windows.Controls.Primitives.ButtonBase or System.Windows.Controls.Primitives.TextBoxBase or System.Windows.Controls.Primitives.ScrollBar) return;
+            press = e.GetPosition(card);
+        };
+        card.PreviewMouseMove += (_, e) =>
+        {
+            if (press is not { } start || e.LeftButton != MouseButtonState.Pressed) return;
+            var moved = e.GetPosition(card) - start;
+            if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            press = null;
+            var result = DragDrop.DoDragDrop(card, new DataObject(WidgetViews.DragFormat, kind.ToString()), DragDropEffects.Copy);
+            if (result == DragDropEffects.Copy) HidePanel(fromDeactivate: false);
+        };
+        card.PreviewMouseLeftButtonUp += (_, _) => press = null;
+        var menu = new ContextMenu { FlowDirection = FlowDirection };
+        var add = new MenuItem { Header = Strings.WidgetAddToDesktop };
+        add.Click += (_, _) =>
+        {
+            if (Application.Current is App app && app.AddWidgetToDesktop(kind)) HidePanel(fromDeactivate: false);
+        };
+        menu.Items.Add(add);
+        card.ContextMenu = menu;
+    }
+
+    private void SetEditing(bool on)
+    {
+        _editing = on;
+        _editButton.Content = on ? Strings.WidgetsEditDone : Strings.WidgetsEdit;
+        _editHint.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        ApplyHidden();
+    }
+
+    /// <summary>Hidden parts are gone, or (while editing) shown faded with their eye crossed out.</summary>
+    private void ApplyHidden()
+    {
+        var hidden = UiSettings.Current.WidgetsHidden;
+        foreach (var (key, part, card, eye) in _parts)
+        {
+            var off = hidden.Contains(key);
+            // The headlines only when there are some (weather and headlines may be turned off).
+            var empty = key == "Headlines" && _headlines.Children.Count == 0;
+            part.Visibility = empty || (off && !_editing) ? Visibility.Collapsed : Visibility.Visible;
+            card.Opacity = off ? 0.4 : 1;
+            eye.Visibility = _editing ? Visibility.Visible : Visibility.Collapsed;
+            eye.ToolTip = off ? Strings.WidgetsShow : Strings.WidgetsHide;
+            ((TextBlock)eye.Content).Text = off ? "\uED1A" : "\uE7B3";
+        }
+    }
+
     protected override void OnOpening()
     {
         _load.Processor(); // the first reading starts the count
@@ -150,8 +293,12 @@ internal sealed class WidgetsPanel : PanelWindow
         _timer.Start();
     }
 
+    /// <summary>As tall as the screen allows; the rest scrolls.</summary>
+    protected override void FitHeight(double room) => FitList(_scroll, room, double.PositiveInfinity);
+
     protected override void OnHidden()
     {
+        if (_editing) SetEditing(false);
         _timer.Stop();
         if (_saveNotes.IsEnabled)
         {
@@ -197,7 +344,8 @@ internal sealed class WidgetsPanel : PanelWindow
         _weather.FontFamily = new FontFamily("Segoe UI Symbol, Segoe UI");
         _weather.Visibility = weather is null ? Visibility.Collapsed : Visibility.Visible;
         _headlines.Children.Clear();
-        foreach (var headline in OnlineFeeds.Headlines.Take(5))
+        // All of them, as the bar's button takes turns showing them all.
+        foreach (var headline in OnlineFeeds.Headlines)
         {
             var button = new Button
             {
@@ -217,7 +365,7 @@ internal sealed class WidgetsPanel : PanelWindow
             };
             _headlines.Children.Add(button);
         }
-        _headlinesCard.Visibility = _headlines.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ApplyHidden();
     }
 
     private static string Gigabytes(ulong bytes) => (bytes / 1024.0 / 1024 / 1024).ToString("0.#", CultureInfo.CurrentCulture) + " GB";

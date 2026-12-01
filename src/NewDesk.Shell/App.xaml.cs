@@ -79,6 +79,12 @@ public partial class App : Application
         // watchdog stopped): back to Explorer's before NewDesk reads where Explorer's taskbar is.
         WorkArea.RestoreSaved();
 
+        // NewDesk is the sign-in shell and Explorer is not running: NewDesk does what Explorer would.
+        IsOnlyShell = e.Args.Contains(LogonShell.ShellFlag) && !ExplorerShell.IsRunning();
+        ManagedShell.Common.Helpers.EnvironmentHelper.IsAppRunningAsShell = IsOnlyShell;
+        if (IsOnlyShell) Log.Write("Running as the only shell (Explorer is not running).");
+        FilesApp.Enabled = UiSettings.Current.OpenFoldersInFiles;
+
         _hotkey = new EmergencyHotkey();
         ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
         Theme.ApplyToApplication();
@@ -88,6 +94,7 @@ public partial class App : Application
         StartTaskbars();
         StartStartMenu();
         StartDesktop();
+        if (IsOnlyShell) StartShellDuties(runStartup: e.Args.Contains(LogonShell.StartupFlag));
 
         base.OnStartup(e);
     }
@@ -112,10 +119,17 @@ public partial class App : Application
         _status = new SystemStatus(Dispatcher);
         NotificationCenter.Attach(_shellManager.NotificationArea is { IsFailed: false } tray ? tray : null, Dispatcher);
         OnlineFeeds.Start(Dispatcher);
+        ReminderService.Start();
         _panels = new Panels(_shellManager.NotificationArea is { IsFailed: false } t ? t : null, _status, _network);
 
         var screens = AppBarScreen.FromAllScreens();
         var used = new HashSet<string>();
+        if (IsOnlyShell)
+        {
+            // No Explorer taskbars to stand in for: a bar on every screen, as Windows does by default.
+            foreach (var screen in screens.OrderByDescending(s => s.Primary))
+                if (used.Add(screen.DeviceName)) OpenTaskbar(screen);
+        }
         foreach (var rect in explorerBars)
         {
             var screen = screens.FirstOrDefault(s => s.Bounds.Contains(rect.CenterX, rect.CenterY));
@@ -128,6 +142,7 @@ public partial class App : Application
             OpenTaskbar(AppBarScreen.FromPrimaryScreen());
         }
 
+        if (IsOnlyShell) return;
         ExplorerTaskbar.Hide();
 
         // If Explorer restarts, it shows its taskbar again; hide it again while NewDesk runs.
@@ -149,12 +164,8 @@ public partial class App : Application
         _winKey.Pressed += () => Dispatcher.BeginInvoke(() =>
         {
             if (IsExiting || _taskbars.Count == 0) return;
-            var foreground = Flyouts.Foreground();
             // The bar that has Start on this monitor (the Mac look has two bars on each).
-            var bars = _taskbars.OrderByDescending(b => b.ShowsStart).ThenBy(b => b.Role == BarRole.TopBar).ToList();
-            var bar = bars.FirstOrDefault(b => Popups.SameMonitor(b.Handle, foreground))
-                      ?? bars.FirstOrDefault(b => b.Screen.Primary) ?? bars[0];
-            ToggleStartMenu(bar.Handle);
+            ToggleStartMenu(MainBar()!.Handle);
         });
     }
 
@@ -227,6 +238,224 @@ public partial class App : Application
         if (enabled) OpenDesktop();
         else CloseDesktop();
         Log.Write($"Desktop turned {(enabled ? "on" : "off")}.");
+    }
+
+    // ---- NewDesk as the only shell (the sign-in shell, Explorer not running) ----
+
+    /// <summary>True when NewDesk is the sign-in shell and Explorer is not running.</summary>
+    public static bool IsOnlyShell { get; private set; }
+
+    private VolumeKeys? _volumeKeys;
+    private WindowSwitcher? _switcher;
+    private WindowSnap? _snap;
+    private SnapPreview? _snapPreview;
+
+    /// <summary>The program windows the taskbar shows (for the window switcher).</summary>
+    private IReadOnlyList<ManagedShell.WindowsTasks.ApplicationWindow> OpenWindows() =>
+        _shellManager?.Tasks?.CreateGroupedWindowsCollection() is System.Windows.Data.CollectionView { SourceCollection: IEnumerable<ManagedShell.WindowsTasks.ApplicationWindow> all }
+            ? all.Where(w => w.ShowInTaskbar).ToList()
+            : [];
+    private NotificationPopup? _toast;
+
+    /// <summary>
+    /// What Explorer does when it is the shell and nobody else would: tell Windows the desktop is up,
+    /// start the user's startup programs, answer the Windows-key shortcuts and the volume keys, and
+    /// show new notifications. Each part on its own: one failing leaves the others working.
+    /// </summary>
+    private void StartShellDuties(bool runStartup)
+    {
+        try { ExplorerShell.SignalReady(); }
+        catch (Exception ex) { Log.Write($"Telling Windows the shell is ready failed: {ex.Message}"); }
+
+        if (runStartup)
+        {
+            // A few seconds after the desktop, as Explorer does, so the desktop comes first.
+            var later = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            later.Tick += (_, _) =>
+            {
+                later.Stop();
+                try
+                {
+                    Log.Write("Starting the user's startup programs.");
+                    new ManagedShell.Common.SupportingClasses.StartupRunner().Run();
+                }
+                catch (Exception ex) { Log.Write($"Startup programs failed: {ex.Message}"); }
+            };
+            later.Start();
+        }
+
+        if (_winKey is not null) _winKey.Shortcut = OnWinShortcut;
+
+        try
+        {
+            _switcher = new WindowSwitcher(OpenWindows);
+            if (_winKey is not null)
+                _winKey.Switcher = key => Dispatcher.BeginInvoke(() =>
+                {
+                    if (IsExiting || _switcher is null) return;
+                    switch (key)
+                    {
+                        case WinKeyHook.SwitchKey.Next: _switcher.Move(forward: true); break;
+                        case WinKeyHook.SwitchKey.Previous: _switcher.Move(forward: false); break;
+                        case WinKeyHook.SwitchKey.Commit: _switcher.Commit(); break;
+                        case WinKeyHook.SwitchKey.Cancel: _switcher.Cancel(); break;
+                    }
+                });
+        }
+        catch (Exception ex) { Log.Write($"Window switcher failed: {ex.Message}"); }
+
+        try
+        {
+            var preview = new SnapPreview();
+            var watch = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(40) };
+            _snapPreview = preview;
+            _snap = new WindowSnap(on => { if (on) watch.Start(); else watch.Stop(); },
+                                   box => { if (box is { } b) preview.ShowAt(b); else preview.Hide(); });
+            watch.Tick += (_, _) => _snap?.Track();
+        }
+        catch (Exception ex) { Log.Write($"Window snapping failed: {ex.Message}"); }
+
+        try { StartGestures(); }
+        catch (Exception ex) { Log.Write($"Touchpad gestures failed: {ex.Message}"); }
+
+        try { _volumeKeys = new VolumeKeys(); }
+        catch (Exception ex) { Log.Write($"Volume keys failed: {ex.Message}"); }
+
+        NotificationCenter.Arrived += entry => Dispatcher.BeginInvoke(() =>
+        {
+            if (IsExiting || Panels.OpenKind == PanelKind.Calendar) return;
+            try
+            {
+                _toast ??= new NotificationPopup();
+                _toast.ShowEntry(entry);
+            }
+            catch (Exception ex) { Log.Write($"Notification pop-up failed: {ex.Message}"); }
+        });
+    }
+
+    /// <summary>
+    /// The Windows-key shortcuts Explorer answers (called from the keyboard hook: only decides, the work
+    /// is done on the UI thread). Shortcuts Windows answers itself (Win+L, Win+V, Win+period...) are left alone.
+    /// </summary>
+    private bool OnWinShortcut(uint key, bool shift)
+    {
+        Action? action = (key, shift) switch
+        {
+            ('E', false) => FilesApp.OpenHome,
+            ('R', false) => ShellActions.ShowRunDialog,
+            ('D', false) => () => ShellActions.ToggleDesktop(),
+            ('M', false) => ShellActions.MinimizeAll,
+            ('I', false) => () => Launcher.Open("ms-settings:"),
+            ('A', false) => () => OpenPanelByKey(PanelKind.QuickSettings),
+            ('N', false) => () => OpenPanelByKey(PanelKind.Calendar),
+            ('W', false) => () => OpenPanelByKey(PanelKind.Widgets),
+            ('S', false) or ('Q', false) => () => ToggleStartMenu(MainBar()?.Handle ?? 0),
+            ('X', false) => () => MainBar()?.ShowStartButtonMenu(),
+            ('S', true) => () => Launcher.Open("ms-screenclip:"),
+            ('P', false) => () => Launcher.Open("DisplaySwitch.exe"),
+            ('K', false) => () => Launcher.Open("ms-settings-connectabledevices:devicediscovery"),
+            (0x25, false) => () => WindowSnap.SnapForeground(SnapSide.Left),
+            (0x27, false) => () => WindowSnap.SnapForeground(SnapSide.Right),
+            (0x26, false) => () => WindowSnap.SnapForeground(SnapSide.Up),
+            (0x28, false) => () => WindowSnap.SnapForeground(SnapSide.Down),
+            (0x09, false) => () => _switcher?.Move(forward: true, sticky: true),
+            _ => null,
+        };
+        if (action is null) return false;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (IsExiting) return;
+            Popups.AllowAnyForeground();
+            try { action(); }
+            catch (Exception ex) { Log.Write($"Shortcut Win+{(shift ? "Shift+" : "")}{(char)key} failed: {ex.Message}"); }
+        });
+        return true;
+    }
+
+    private HwndSource? _gestureWindow;
+
+    /// <summary>
+    /// The touchpad gestures Explorer does: three fingers up for the open windows, down for the desktop,
+    /// sideways for the window used before, a tap for Start; four fingers sideways flip desktop pages,
+    /// a four-finger tap opens the notifications.
+    /// </summary>
+    private void StartGestures()
+    {
+        const int WS_POPUP = unchecked((int)0x80000000), WM_INPUT = 0x00FF;
+        _gestureWindow = new HwndSource(new HwndSourceParameters("NewDesk touchpad") { WindowStyle = WS_POPUP, Width = 0, Height = 0 });
+        var touchpad = new Touchpad();
+        var tracker = new GestureTracker();
+        touchpad.Frame += fingers =>
+        {
+            if (tracker.Frame(fingers, DateTimeOffset.Now) is { } gesture) OnGesture(gesture);
+        };
+        _gestureWindow.AddHook((nint hwnd, int msg, nint wParam, nint lParam, ref bool handled) =>
+        {
+            if (msg == WM_INPUT)
+            {
+                try { touchpad.OnInput(lParam); }
+                catch (Exception ex) { Log.Write($"Touchpad: a report could not be read: {ex.Message}"); }
+            }
+            return 0;
+        });
+        if (!Touchpad.Register(_gestureWindow.Handle))
+        {
+            _gestureWindow.Dispose();
+            _gestureWindow = null;
+        }
+    }
+
+    private void OnGesture(TouchGesture gesture)
+    {
+        if (IsExiting) return;
+        Log.Write($"Touchpad: {gesture.Fingers}-finger {(gesture.IsTap ? "tap" : gesture.Swipe.ToString()!.ToLowerInvariant())}.");
+        Popups.AllowAnyForeground();
+        switch (gesture)
+        {
+            case { IsTap: true, Fingers: 3 }:
+                ToggleStartMenu(MainBar()?.Handle ?? 0);
+                break;
+            case { IsTap: true }:
+                OpenPanelByKey(PanelKind.Calendar);
+                break;
+            case { Swipe: SwipeDirection.Up }:
+                _switcher?.Move(forward: true, sticky: true);
+                break;
+            case { Swipe: SwipeDirection.Down }:
+                if (_switcher?.IsOpen == true) _switcher.Cancel();
+                else ShellActions.ToggleDesktop();
+                break;
+            case { Fingers: 3, Swipe: SwipeDirection.Left or SwipeDirection.Right }:
+                _switcher?.SwitchToPrevious();
+                break;
+            case { Swipe: SwipeDirection.Left }:
+                _desktop?.ShowPage(+1);
+                break;
+            case { Swipe: SwipeDirection.Right }:
+                _desktop?.ShowPage(-1);
+                break;
+        }
+    }
+
+    /// <summary>The bar with the Start button on the screen in use (the primary screen's otherwise).</summary>
+    private TaskbarWindow? MainBar()
+    {
+        if (_taskbars.Count == 0) return null;
+        var foreground = Flyouts.Foreground();
+        var bars = _taskbars.OrderByDescending(b => b.ShowsStart).ThenBy(b => b.Role == BarRole.TopBar).ToList();
+        return bars.FirstOrDefault(b => Popups.SameMonitor(b.Handle, foreground))
+               ?? bars.FirstOrDefault(b => b.Screen.Primary) ?? bars[0];
+    }
+
+    private void OpenPanelByKey(PanelKind kind)
+    {
+        if (Panels.OpenKind == kind)
+        {
+            Panels.CloseAll();
+            return;
+        }
+        foreach (var bar in _taskbars.OrderByDescending(b => b == MainBar()))
+            if (bar.OpenPanelByKey(kind)) return;
     }
 
     // ---- NewDesk's settings and the look ----
@@ -336,12 +565,21 @@ public partial class App : Application
             if (s.ColorMode != ColorMode.System && s.Accent is not null) return;
             var now = Theme.Current;
             var wantLight = s.ColorMode switch { ColorMode.Light => true, ColorMode.Dark => false, _ => Theme.WindowsIsLight() };
-            var probe = new ShellTheme(s.Style, wantLight, Theme.ParseColor(s.Accent), s.Transparency, s.TransparencyLevel);
+            var glass = s.GlassOf(s.Style);
+            var probe = new ShellTheme(s.Style, wantLight, Theme.ParseColor(s.Accent), glass.On, glass.Level);
             if (probe.IsLight != now.IsLight || probe.AccentColor != now.AccentColor) Theme.Reload();
         });
     }
 
     public void ToggleStartMenu(nint barHandle) => _startMenu?.Toggle(barHandle);
+
+    /// <summary>"Add to desktop" from the widgets board. False when NewDesk's desktop is turned off.</summary>
+    internal bool AddWidgetToDesktop(NewDesk.Core.WidgetKind kind)
+    {
+        if (_desktop is null) return false;
+        _desktop.AddWidget(kind);
+        return true;
+    }
 
     public void HideStartMenu() => _startMenu?.Hide();
 
@@ -371,6 +609,18 @@ public partial class App : Application
     private void CloseTaskbars()
     {
         CloseDesktop();
+        _volumeKeys?.Dispose();
+        _volumeKeys = null;
+        _snap?.Dispose();
+        _snap = null;
+        _gestureWindow?.Dispose();
+        _gestureWindow = null;
+        CloseQuietly(_snapPreview, "snap preview");
+        _snapPreview = null;
+        CloseQuietly(_switcher, "window switcher");
+        _switcher = null;
+        CloseQuietly(_toast, "notification pop-up");
+        _toast = null;
         _keepHidden?.Stop();
         _winKey?.Dispose();
         _winKey = null;
@@ -498,6 +748,8 @@ public partial class App : Application
             Log.Write($"Self-check: desktop pages {desktopSet.Count}, Windows desktop folder has {DesktopWindow.CountDesktopItems()} item(s), wallpaper {(WindowsWallpaper.PicturePath() is null ? "none (colour)" : "found")} ({WindowsWallpaper.Fit()}).");
             var openWith = ShellVerbs.OpenWithApps(Path.Combine(Path.GetTempPath(), "newdesk-check.txt"));
             Log.Write($"Self-check: \"Open with\" for .txt offers {openWith.Count} program(s): {string.Join(", ", openWith.Select(a => a.Name))}.");
+            var signIn = ShellRegistry.UserValue();
+            Log.Write($"Self-check: sign-in shell {(signIn is null ? "(none: Explorer)" : signIn)}, NewDesk {(NewDesk.Core.LogonShell.IsNewDesk(signIn) ? "is" : "is not")} it; Explorer running as shell: {ExplorerShell.IsRunning()}; Files {(FilesApp.IsInstalled ? "installed" : "not installed")}.");
             Log.Write($"Self-check passed ({screens.Count} screen(s), {links} shortcut(s) read, {apps} Start app(s), {files} file(s) found by search).");
             return 0;
         }
@@ -542,6 +794,26 @@ public partial class App : Application
         IsExiting = true;
         SignalCleanExit();
         RestoreWindows("user asked to exit");
+        // The only shell is closing: Explorer comes back for this sign-in first (NewDesk stays the
+        // sign-in shell for next time; settings has the way back for good).
+        if (IsOnlyShell) ExplorerShell.Start("NewDesk closed by the user", forGood: false);
+        Shutdown(ShellExitCodes.CleanExit);
+    }
+
+    /// <summary>"Back to Explorer" for good: the sign-in shell goes back, Explorer starts, NewDesk closes.</summary>
+    public void BackToExplorerForGood()
+    {
+        if (IsExiting) return;
+        if (!ShellRegistry.Uninstall("user chose Explorer in settings"))
+        {
+            MessageBox.Show(Strings.ShellUninstallFailed, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (!IsOnlyShell) return;
+        IsExiting = true;
+        SignalCleanExit();
+        RestoreWindows("back to Explorer for good");
+        ExplorerShell.Start("back to Explorer for good", forGood: true);
         Shutdown(ShellExitCodes.CleanExit);
     }
 

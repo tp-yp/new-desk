@@ -17,6 +17,12 @@ internal static class Program
     {
         Log.Source = "watchdog";
 
+        if (args.Contains(LogonShell.WatchdogFlag))
+        {
+            RunAsLogonShell();
+            return 0;
+        }
+
         if (WatchdogArgs.TryParse(args) is not { } parsed)
         {
             Log.Write("Started without valid arguments; nothing to watch.");
@@ -47,7 +53,113 @@ internal static class Program
         return 0;
     }
 
-    private static void Watch(WatchdogArgs args)
+    /// <summary>
+    /// The watchdog is the user's sign-in shell. It starts NewDesk as the only shell and watches it.
+    /// Whatever happens, the user is never left without a shell: Shift held at sign-in, NewDesk closing,
+    /// crashing too often or missing, or this watchdog failing, all end with Explorer starting. After
+    /// three sign-ins in a row where NewDesk did not last, Explorer becomes the sign-in shell again for good.
+    /// </summary>
+    private static void RunAsLogonShell()
+    {
+        Log.Write("Started as the sign-in shell.");
+        var reason = "NewDesk stopped";
+        var forGood = false;
+        using var mutex = new Mutex(initiallyOwned: true, Names.WatchdogMutex, out var createdNew);
+        try
+        {
+            if (!createdNew)
+            {
+                reason = "another watchdog was already running";
+                return;
+            }
+            if (SafeMode.IsShiftHeld())
+            {
+                reason = "Shift held at sign-in";
+                return;
+            }
+            if (ExplorerShell.IsRunning())
+            {
+                Log.Write("Explorer is already the shell; nothing to do.");
+                return;
+            }
+
+            var failures = StartFailures.From(ReadFailures());
+            if (!failures.MayStart())
+            {
+                reason = $"NewDesk did not last {failures.InARow} sign-ins in a row";
+                forGood = true;
+                return;
+            }
+            var shellPath = Path.Combine(AppContext.BaseDirectory, "NewDesk.Shell.exe");
+            if (!File.Exists(shellPath))
+            {
+                reason = $"{shellPath} not found";
+                forGood = true;
+                return;
+            }
+
+            // Counted as failed until it has run for two minutes.
+            failures.Failed();
+            WriteFailures(failures.InARow);
+            using var healthy = new Timer(_ =>
+            {
+                WriteFailures(0);
+                Log.Write("NewDesk has run for two minutes: sign-in counted as good.");
+            }, null, TimeSpan.FromMinutes(2), Timeout.InfiniteTimeSpan);
+            // If NewDesk is slow to come up, Windows is still told the shell is ready.
+            using var ready = new Timer(_ => ExplorerShell.SignalReady(), null, TimeSpan.FromSeconds(20), Timeout.InfiniteTimeSpan);
+
+            using var shell = Process.Start(new ProcessStartInfo(shellPath) { UseShellExecute = false, ArgumentList = { LogonShell.ShellFlag, LogonShell.StartupFlag } });
+            if (shell is null)
+            {
+                reason = "NewDesk could not be started";
+                return;
+            }
+            Log.Write($"NewDesk started as the only shell (pid {shell.Id}).");
+            if (Watch(new WatchdogArgs(shell.Id, shellPath), logon: true))
+            {
+                reason = "NewDesk crashed too often";
+                forGood = true;
+                healthy.Change(Timeout.Infinite, Timeout.Infinite);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Watchdog failed as the sign-in shell: {ex}");
+            reason = "the watchdog failed";
+        }
+        finally
+        {
+            // Never leave the user without a shell.
+            if (!ExplorerShell.IsRunning()) ExplorerShell.Start(reason, forGood);
+            else if (forGood) ShellRegistry.Uninstall(reason);
+        }
+    }
+
+    private static string FailuresFile => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NewDesk", "logon-failures.txt");
+
+    private static int ReadFailures()
+    {
+        try { return File.Exists(FailuresFile) && int.TryParse(File.ReadAllText(FailuresFile).Trim(), out var n) ? n : 0; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
+    }
+
+    private static void WriteFailures(int count)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FailuresFile)!);
+            File.WriteAllText(FailuresFile, count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"Could not write the sign-in count: {ex.Message}");
+        }
+    }
+
+    /// <summary>Watches (and restarts) the shell. Returns true when it gave up after too many crashes.</summary>
+    private static bool Watch(WatchdogArgs args, bool logon = false)
     {
         var policy = new RestartPolicy();
         using var cleanExit = new EventWaitHandle(false, EventResetMode.ManualReset, Names.CleanExitEvent);
@@ -65,7 +177,7 @@ internal static class Program
             catch (ArgumentException)
             {
                 Log.Write($"Shell pid {pid} is gone before it could be watched.");
-                return;
+                return false;
             }
 
             using (shell)
@@ -78,7 +190,7 @@ internal static class Program
                     Log.Write($"Could not open shell pid {pid}: {ex.Message}");
                 }
 
-                var exitCode = WaitForExit(shell);
+                var exitCode = WaitForExit(shell, logon);
 
                 ExplorerTaskbar.Restore();
                 ExplorerTaskbar.AnnounceTaskbarCreated();
@@ -87,27 +199,30 @@ internal static class Program
                 if (signalled || exitCode is { } code && ShellExitCodes.IsDeliberate(code))
                 {
                     Log.Write($"Shell exited on purpose (code {exitCode?.ToString() ?? "unknown"}, signalled: {signalled}).");
-                    return;
+                    return false;
                 }
 
                 Log.Write($"Shell crashed (exit code {exitCode?.ToString() ?? "unknown"}). Taskbar restored.");
                 if (!policy.RecordCrashAndCheck(DateTimeOffset.Now))
                 {
                     Log.Write($"Shell crashed {policy.MaxCrashes} times within {policy.Window.TotalMinutes:0} minutes. Giving up; Windows stays on its normal taskbar.");
-                    return;
+                    return true;
                 }
 
                 if (!File.Exists(args.ShellPath))
                 {
                     Log.Write($"Cannot restart: {args.ShellPath} not found.");
-                    return;
+                    return true;
                 }
 
-                using var restarted = Process.Start(new ProcessStartInfo(args.ShellPath, "--restarted") { UseShellExecute = false });
+                var restart = new ProcessStartInfo(args.ShellPath) { UseShellExecute = false };
+                if (logon) restart.ArgumentList.Add(LogonShell.ShellFlag);
+                restart.ArgumentList.Add("--restarted");
+                using var restarted = Process.Start(restart);
                 if (restarted is null)
                 {
                     Log.Write("Restart failed to start a process.");
-                    return;
+                    return true;
                 }
                 pid = restarted.Id;
                 Log.Write($"Restarted shell as pid {pid}.");
@@ -116,9 +231,12 @@ internal static class Program
     }
 
     /// <summary>Blocks until the shell exits. While waiting, gives the taskbar back if the shell hangs.</summary>
-    private static int? WaitForExit(Process shell)
+    private static int? WaitForExit(Process shell, bool logon)
     {
         var hang = new HangDetector();
+        // As the only shell there is no Explorer taskbar to give back: a shell hung for a minute is
+        // ended, and counts as a crash (restarted, or Explorer after too many).
+        var stuck = new HangDetector(TimeSpan.FromSeconds(60));
         var restoredForHang = false;
 
         while (!shell.WaitForExit(PollInterval))
@@ -132,6 +250,14 @@ internal static class Program
             catch (InvalidOperationException)
             {
                 break; // exited between calls
+            }
+
+            if (logon && stuck.Sample(responding, DateTimeOffset.Now))
+            {
+                Log.Write("Shell has not responded for a minute; ending it.");
+                try { shell.Kill(); }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                continue;
             }
 
             if (hang.Sample(responding, DateTimeOffset.Now))

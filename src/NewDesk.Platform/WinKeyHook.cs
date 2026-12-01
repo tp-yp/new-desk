@@ -32,6 +32,77 @@ public sealed partial class WinKeyHook : IDisposable
     /// <summary>Raised on the thread that created the hook, after a lone Windows key press.</summary>
     public event Action? Pressed;
 
+    /// <summary>
+    /// Only while NewDesk is the only shell (Explorer, which normally answers Win+E, Win+R and the
+    /// like, is not running): asked for every key pressed with the Windows key held, with whether Shift
+    /// is held. Returning true takes the key (its press and release never reach the program in front).
+    /// Must return quickly; real work goes to the UI thread.
+    /// </summary>
+    public Func<uint, bool, bool>? Shortcut { get; set; }
+
+    private readonly HashSet<uint> _taken = [];
+
+    /// <summary>What the keyboard does to NewDesk's window switcher.</summary>
+    public enum SwitchKey { Next, Previous, Commit, Cancel }
+
+    /// <summary>
+    /// Only while NewDesk is the only shell: Alt+Tab (and Alt+Shift+Tab) goes to NewDesk's window switcher
+    /// instead of Windows' classic one. Called on the hook's thread; must return quickly.
+    /// </summary>
+    public Action<SwitchKey>? Switcher { get; set; }
+
+    private bool _switching;
+    private const uint LLKHF_ALTDOWN = 0x20;
+    private const uint VK_TAB = 0x09, VK_ESCAPE = 0x1B, VK_RETURN = 0x0D, VK_LEFT = 0x25, VK_RIGHT = 0x27, VK_MENU = 0x12, VK_LMENU = 0xA4, VK_RMENU = 0xA5;
+
+    /// <summary>Alt+Tab and the keys used while the switcher is open. Returns true when the key was taken.</summary>
+    private bool OnSwitchKey(KeyInfo key, bool down, bool up)
+    {
+        if (Switcher is not { } switcher) return false;
+        var alt = (key.Flags & LLKHF_ALTDOWN) != 0;
+        var isAlt = key.VkCode is VK_MENU or VK_LMENU or VK_RMENU;
+        void Raise(SwitchKey what)
+        {
+            try { switcher(what); }
+            catch (Exception ex) { Log.Write($"Window switcher failed: {ex.Message}"); }
+        }
+
+        if (key.VkCode == VK_TAB && alt && down)
+        {
+            _switching = true;
+            Raise((GetAsyncKeyState(0x10) & 0x8000) != 0 ? SwitchKey.Previous : SwitchKey.Next);
+            return true;
+        }
+        if (!_switching) return false;
+        if (key.VkCode == VK_TAB) return true; // its release
+        if (down && key.VkCode is VK_RIGHT) { Raise(SwitchKey.Next); return true; }
+        if (down && key.VkCode is VK_LEFT) { Raise(SwitchKey.Previous); return true; }
+        if (key.VkCode is VK_LEFT or VK_RIGHT) return true;
+        if (down && key.VkCode is VK_ESCAPE or VK_RETURN)
+        {
+            _switching = false;
+            _taken.Add(key.VkCode);
+            Raise(key.VkCode == VK_ESCAPE ? SwitchKey.Cancel : SwitchKey.Commit);
+            MaskAlt();
+            return true;
+        }
+        if (up && isAlt)
+        {
+            _switching = false;
+            // The program in front would take "Alt pressed and released" as "open the menu bar".
+            MaskAlt();
+            Raise(SwitchKey.Commit);
+            return false; // the release itself goes on, so Windows knows Alt is up
+        }
+        return false;
+    }
+
+    private static void MaskAlt()
+    {
+        keybd_event(VK_MASK, 0, 0, Marker);
+        keybd_event(VK_MASK, 0, KEYEVENTF_KEYUP, Marker);
+    }
+
     public bool IsActive => _hook != 0;
 
     /// <summary>Installs the hook. Must be called on a thread with a message loop (the UI thread).</summary>
@@ -55,6 +126,9 @@ public sealed partial class WinKeyHook : IDisposable
         var up = msg is WM_KEYUP or WM_SYSKEYUP;
         var isWin = key.VkCode is VK_LWIN or VK_RWIN;
 
+        if (!isWin && _winDown == 0 && OnSwitchKey(key, down, up)) return 1;
+        if (up && _taken.Remove(key.VkCode)) return 1;
+
         if (isWin && down)
         {
             if (_winDown == 0) { _winDown = key.VkCode; _usedWithOtherKey = false; }
@@ -62,6 +136,23 @@ public sealed partial class WinKeyHook : IDisposable
         else if (!isWin && down && _winDown != 0)
         {
             _usedWithOtherKey = true;
+            if (_taken.Contains(key.VkCode)) return 1; // held down: the shortcut already ran
+            if (Shortcut is { } shortcut && !IsModifier(key.VkCode))
+            {
+                var shift = (GetAsyncKeyState(0x10) & 0x8000) != 0;
+                bool taken;
+                try { taken = shortcut(key.VkCode, shift); }
+                catch (Exception ex) { Log.Write($"Shortcut handler failed: {ex.Message}"); taken = false; }
+                if (taken)
+                {
+                    _taken.Add(key.VkCode);
+                    return 1;
+                }
+            }
+        }
+        else if (!isWin && up && _taken.Remove(key.VkCode))
+        {
+            return 1; // the release of a key NewDesk took
         }
         else if (isWin && up && _winDown == key.VkCode)
         {
@@ -81,6 +172,8 @@ public sealed partial class WinKeyHook : IDisposable
         }
         return CallNextHookEx(0, code, message, data);
     }
+
+    private static bool IsModifier(uint vk) => vk is 0x10 or 0x11 or 0x12 or 0xA0 or 0xA1 or 0xA2 or 0xA3 or 0xA4 or 0xA5;
 
     public void Dispose()
     {
@@ -111,6 +204,9 @@ public sealed partial class WinKeyHook : IDisposable
 
     [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW", StringMarshalling = StringMarshalling.Utf16)]
     private static partial nint GetModuleHandle(string? name);
+
+    [LibraryImport("user32.dll")]
+    private static partial short GetAsyncKeyState(int vk);
 
     [LibraryImport("user32.dll")]
     private static partial void keybd_event(byte vk, byte scan, uint flags, nuint extraInfo);

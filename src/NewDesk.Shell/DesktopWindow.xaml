@@ -191,6 +191,9 @@
                 </ListBox.RenderTransform>
             </ListBox>
 
+            <!-- The page's widgets, placed freely over the icons (empty space lets clicks through to the icons). -->
+            <Canvas x:Name="WidgetLayer" />
+
             <!-- Shown when the page's folder is missing (a removed drive, a deleted folder). -->
             <StackPanel x:Name="MissingPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
                 <TextBlock x:Name="MissingText" Foreground="White" FontSize="16" TextWrapping="Wrap" MaxWidth="520" TextAlignment="Center"

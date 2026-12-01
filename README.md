@@ -127,9 +127,65 @@ right-click menu change only NewDesk's list; Windows' own pins stay as they were
 | Watchdog missing next to the shell | NewDesk refuses to hide anything |
 | All else fails | Run `restore-taskbar.ps1`, or restart `explorer.exe` from Task Manager |
 
-What NewDesk does **not** do: ask for admin rights, write to the registry, change system files,
+What NewDesk does **not** do: ask for admin rights, write to the registry (except the sign-in value above, when asked), change system files,
 inject into other processes, register an app bar, or change the screen work area
 (NewDesk's bar sits in the strip Explorer already reserves).
+
+## NewDesk as Windows' shell (instead of Explorer)
+
+NewDesk's settings > "Windows shell" > **Make NewDesk the shell** writes one value: this user's own
+`HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell` (no admin rights; other users and the
+machine-wide value are untouched; what was there before is kept in `%LOCALAPPDATA%\NewDesk\shell-backup.json`).
+From the next sign-in Windows starts NewDesk's **watchdog** there, never the shell itself; the watchdog
+starts NewDesk with `--as-shell` and keeps the way back.
+
+| What happens | Result |
+| --- | --- |
+| Shift held while signing in | Explorer for this sign-in (NewDesk again next time) |
+| NewDesk closed from its menu, or `Ctrl+Alt+Shift+F12` | Explorer starts for this sign-in, then NewDesk closes |
+| Settings > "Back to Explorer" | The value goes back to what it was, Explorer starts now |
+| NewDesk crashes | Restarted by the watchdog |
+| 3 crashes within 2 minutes | Explorer starts, and becomes the sign-in shell again for good |
+| 3 sign-ins in a row where NewDesk did not last 2 minutes | Same: Explorer for good |
+| NewDesk not responding for a minute | Ended and restarted (counts as a crash) |
+| NewDesk's folder missing at sign-in | Explorer for good |
+| All else fails | `Ctrl+Shift+Esc` > Run new task > `restore-explorer.cmd` from NewDesk's folder |
+
+Explorer only becomes the shell when the sign-in value names it (otherwise `explorer.exe` just opens a
+folder window), so to start it for one sign-in NewDesk removes its value for a moment, waits for Explorer's
+taskbar and puts the value back.
+
+What NewDesk does in Explorer's place while it is the only shell:
+- tells Windows the desktop is ready, and starts the startup programs (the Startup folders and the Run /
+  RunOnce keys, skipping what is turned off in Task Manager), through ManagedShell's startup runner;
+- a bar on every screen, and the work area (where maximized windows end) set directly;
+- the desktop pages sit at the bottom of the window stack (there is no Explorer desktop to follow);
+- Win+E (Files, or File Explorer), Win+R (Windows' Run box), Win+D / Win+M (show the desktop), Win+I
+  (Settings), Win+A (quick settings), Win+N (notifications), Win+W (widgets), Win+S / Win+Q (Start),
+  Win+X (the Start button's menu), Win+Shift+S (screen snip), Win+P, Win+K. Shortcuts Windows answers
+  itself (Win+L, Win+V, Win+.) are left alone;
+- the volume keys, with NewDesk's own volume indicator;
+- pop-ups for new notifications (Windows' own pop-ups need Explorer);
+- **Alt+Tab**: NewDesk's own switcher with live previews, most recently used first (Alt+Shift+Tab or the
+  arrows go back, Esc cancels, a click picks); Win+Tab opens it to stay until a window is picked;
+- **snapping**: drag a window by its title bar to the left or right edge (half the screen), the top (whole
+  screen) or a corner (a quarter), with a box showing where it goes; dragged away it gets its size back.
+  Win+Left/Right/Up/Down do the same (Win+Left on a left half moves it to the next screen);
+- **touchpad gestures** (precision touchpads, read through Windows' raw input): three fingers up for the
+  open windows, down for the desktop, sideways for the window used before, a tap for Start; four fingers
+  sideways flip desktop pages, a four-finger tap opens the notifications;
+- Store apps start through Windows' activation service rather than through Explorer.
+
+Not there yet without Explorer: Task View's virtual desktops, snap layouts' pop-up, the brightness
+indicator, Store apps' own startup tasks, and other programs' app bars.
+
+## Files
+
+When [Files](https://github.com/files-community/Files) is installed (found by its `files*.exe` command, or by its
+package when that command is turned off in Windows' "App execution aliases"), every
+folder NewDesk opens (desktop, Start, taskbar pins, Win+E, "show in folder") opens in Files. Turn it off in
+settings. For other programs to open folders in Files too, use Files' own setting that makes it the default
+file manager (it can be turned off there again); NewDesk does not change that.
 
 ## Testing on the spare PC
 

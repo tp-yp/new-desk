@@ -188,7 +188,7 @@ public static partial class Popups
     {
         try
         {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true })?.Dispose();
+            FilesApp.ShowInFolder(path);
         }
         catch (Exception ex)
         {

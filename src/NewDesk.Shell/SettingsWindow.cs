@@ -1,4 +1,5 @@
 using System.Diagnostics;
+
 using System.Globalization;
 using System.Reflection;
 using System.Windows;
@@ -79,19 +80,21 @@ public sealed class SettingsWindow : Window
         colors.Children.Add(modes);
         colors.Children.Add(Label(Strings.SetAccent, top: 16));
         colors.Children.Add(swatches);
+        // Each look keeps its own transparency: switching looks brings back what was chosen for it.
+        var glass = s.GlassOf(s.Style);
         colors.Children.Add(Toggle(Strings.SetTransparency,
-            s.Style switch
+            (s.Style switch
             {
                 ShellStyle.Material => Strings.SetTransparencyHintMaterial,
                 ShellStyle.Mac => Strings.SetTransparencyHintMac,
                 _ => Strings.SetTransparencyHint,
-            }, s.Transparency,
-            on => { UiSettings.Current.Transparency = on; SaveLook(); }, top: 16));
+            }) + " " + Strings.SetTransparencyPerLook, glass.On,
+            on => { UiSettings.Current.SetGlass(UiSettings.Current.Style, on: on); SaveLook(); }, top: 16));
         colors.Children.Add(Label(Strings.SetTransparencyLevel, top: 12));
         colors.Children.Add(Choice(
             ShellTheme.TransparencyLevels.Select(l => (l, l == ShellTheme.DefaultTransparencyLevel ? $"{l}% ({Strings.SetHeightNormal})" : $"{l}%")).ToArray(),
-            ShellTheme.TransparencyLevels.Contains(s.TransparencyLevel) ? s.TransparencyLevel : ShellTheme.DefaultTransparencyLevel,
-            value => { UiSettings.Current.TransparencyLevel = value; SaveLook(); }));
+            ShellTheme.TransparencyLevels.Contains(glass.Level) ? glass.Level : ShellTheme.DefaultTransparencyLevel,
+            value => { UiSettings.Current.SetGlass(UiSettings.Current.Style, level: value); SaveLook(); }));
         Section(Strings.SetColors, Card(colors));
 
         // ---- Taskbar (the Mac look: the dock and the top bar) ----
@@ -120,8 +123,11 @@ public sealed class SettingsWindow : Window
                 NewDesk.Core.TaskbarLayout.ClampHeight(s.TaskbarHeight), value => { UiSettings.Current.TaskbarHeight = value; UiSettings.Save(); }));
             bar.Children.Add(new TextBlock { Text = Strings.SetHeightHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 0) });
         }
-        bar.Children.Add(Toggle(Strings.SetCompact, Strings.SetCompactHint, s.TaskbarCompact,
-            on => { UiSettings.Current.TaskbarCompact = on; UiSettings.Save(); }, top: 16));
+        bar.Children.Add(Label(Strings.SetCompact, top: 16));
+        bar.Children.Add(Choice(
+            [(0, Strings.SetSpacingNormal), (1, Strings.SetSpacingMedium), (2, Strings.SetSpacingTight)],
+            Math.Clamp(s.TaskbarSpacing, 0, 2), value => { UiSettings.Current.TaskbarSpacing = value; UiSettings.Save(); }));
+        bar.Children.Add(new TextBlock { Text = Strings.SetCompactHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap });
         _tickerBox = (CheckBox)Toggle(Strings.SetTicker, Strings.SetTickerHint,
             s.Layout.Any(slot => slot.Item == NewDesk.Core.BarItem.Notifications && slot.Visible),
             on => SaveLayout(NewDesk.Core.TaskbarLayout.SetVisible(UiSettings.Current.Layout, NewDesk.Core.BarItem.Notifications, on)), top: 12);
@@ -168,6 +174,25 @@ public sealed class SettingsWindow : Window
         };
         ownSite.TextChanged += (_, _) => { ownTimer.Stop(); ownTimer.Start(); };
         widgets.Children.Add(ownSite);
+        widgets.Children.Add(Label(Strings.SetNewsMinutes, top: 16));
+        var minutes = new TextBox
+        {
+            Text = s.NewsMinutes.ToString(CultureInfo.CurrentCulture),
+            MaxLength = 8, Padding = new Thickness(6, 4, 6, 4), Width = 90, HorizontalAlignment = HorizontalAlignment.Left,
+            FlowDirection = FlowDirection.LeftToRight,
+        };
+        var minutesTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        minutesTimer.Tick += (_, _) =>
+        {
+            minutesTimer.Stop();
+            var text = minutes.Text.Trim().Replace(',', '.');
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || value <= 0 || !double.IsFinite(value)) return;
+            UiSettings.Current.NewsMinutes = value;
+            UiSettings.Save();
+        };
+        minutes.TextChanged += (_, _) => { minutesTimer.Stop(); minutesTimer.Start(); };
+        widgets.Children.Add(minutes);
+        widgets.Children.Add(new TextBlock { Text = Strings.SetNewsMinutesHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
         Section(Strings.SetWidgets, Card(widgets));
 
         var items = new StackPanel();
@@ -220,6 +245,28 @@ public sealed class SettingsWindow : Window
         more.Children.Add(Toggle(Strings.SetHebrewCalendar, null, s.HebrewCalendar,
             on => { UiSettings.Current.HebrewCalendar = on; UiSettings.Save(); }, top: 12));
         Section(Strings.SetGeneral, Card(more));
+
+        // ---- NewDesk as Windows' shell, and Files ----
+        var shell = new StackPanel();
+        var current = ShellRegistry.UserValue();
+        var set = NewDesk.Core.LogonShell.IsNewDesk(current);
+        var status = App.IsOnlyShell
+            ? (set ? Strings.SetShellNow : Strings.SetShellNowBackNext)
+            : set ? Strings.SetShellNext
+            : NewDesk.Core.LogonShell.IsExplorer(current) ? Strings.SetShellNowExplorer
+            : Strings.SetShellOther + current;
+        shell.Children.Add(new TextBlock { Text = status, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        shell.Children.Add(new TextBlock { Text = Strings.SetShellHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10) });
+        var shellButtons = new WrapPanel();
+        if (!set) shellButtons.Children.Add(PlainButton(Strings.SetShellMake, MakeShell));
+        if (set || App.IsOnlyShell) shellButtons.Children.Add(PlainButton(Strings.SetShellBack, BackToExplorer));
+        shell.Children.Add(shellButtons);
+        var files = FilesApp.IsInstalled;
+        var filesToggle = Toggle(Strings.SetFiles, files ? Strings.SetFilesHint : Strings.SetFilesMissing, s.OpenFoldersInFiles,
+            on => { UiSettings.Current.OpenFoldersInFiles = on; UiSettings.Save(); FilesApp.Enabled = on; }, top: 16);
+        filesToggle.IsEnabled = files;
+        shell.Children.Add(filesToggle);
+        Section(Strings.SetShell, Card(shell));
 
         // ---- About ----
         var about = new StackPanel();
@@ -644,6 +691,49 @@ public sealed class SettingsWindow : Window
         return box;
     }
 
+    /// <summary>Shows the settings again, with what changed.</summary>
+    private void Rebuild()
+    {
+        var (left, top) = (Left, Top);
+        Close();
+        var app = (App)Application.Current;
+        app.OpenSettings();
+        if (app.Windows.OfType<SettingsWindow>().FirstOrDefault(w => w != this) is { } again)
+        {
+            again.WindowStartupLocation = WindowStartupLocation.Manual;
+            again.Left = left;
+            again.Top = top;
+        }
+    }
+
+    private void MakeShell()
+    {
+        if (MessageBox.Show(this, Strings.SetShellConfirm, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        var error = ShellRegistry.Install(System.IO.Path.Combine(AppContext.BaseDirectory, Names.WatchdogExe));
+        if (error is not null)
+        {
+            MessageBox.Show(this, Strings.SetShellFailed + error, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (MessageBox.Show(this, Strings.SetShellSignOut, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            Power.SignOut();
+        else Rebuild();
+    }
+
+    private void BackToExplorer()
+    {
+        if (App.IsOnlyShell)
+        {
+            if (MessageBox.Show(this, Strings.SetShellBackConfirm, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            ((App)Application.Current).BackToExplorerForGood();
+            return;
+        }
+        if (!ShellRegistry.Uninstall("user chose Explorer in settings"))
+            MessageBox.Show(this, Strings.ShellUninstallFailed, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        else MessageBox.Show(this, Strings.SetShellBackDone, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+        Rebuild();
+    }
+
     private static Button PlainButton(string text, Action click)
     {
         var button = new Button { Content = text, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0) };
@@ -653,13 +743,6 @@ public sealed class SettingsWindow : Window
 
     private static void Open(string target)
     {
-        try
-        {
-            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            Log.Write($"Settings: could not open {target}: {ex.Message}");
-        }
+        Launcher.Open(target);
     }
 }
