@@ -189,8 +189,12 @@ file manager (it can be turned off there again); NewDesk does not change that.
 
 ## Testing on the spare PC
 
-1. Download the `NewDesk-win-x64` artifact from the latest [build](../../actions/workflows/build.yml) run and unzip it.
-2. Run `NewDesk.Shell.exe`. Explorer's taskbar is replaced by NewDesk's.
+1. Every [release](../../releases) has two builds, named with the version:
+   - `NewDesk-1.0-Setup.exe` installs for this user only (no admin rights) into `%LOCALAPPDATA%\Programs\NewDesk`,
+     with Start menu entries (and, if chosen, a desktop shortcut and starting at sign-in). Its uninstaller closes
+     NewDesk the clean way and gives the sign-in back to Explorer if NewDesk was made the shell.
+   - `NewDesk-1.0-Portable.zip`: unzip anywhere and run `NewDesk.Shell.exe`.
+2. Run NewDesk. Explorer's taskbar is replaced by NewDesk's.
 3. Try each row in the table above. For the crash row use "Test: simulated crash" in the Start
    button's right-click menu, or kill `NewDesk.Shell.exe` in Task Manager.
 4. Logs: `%LOCALAPPDATA%\NewDesk\logs` (`shell.log`, `watchdog.log`).

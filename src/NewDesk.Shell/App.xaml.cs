@@ -50,6 +50,13 @@ public partial class App : Application
             return;
         }
 
+        // The installer: close a running NewDesk (and, when uninstalling, give the sign-in back first).
+        if (e.Args.Contains(ExitFlag) || e.Args.Contains(UninstallFlag))
+        {
+            Shutdown(RequestExit(uninstall: e.Args.Contains(UninstallFlag)));
+            return;
+        }
+
         if (e.Args.Contains(SelfCheckFlag))
         {
             Shutdown(RunSelfCheck());
@@ -64,6 +71,7 @@ public partial class App : Application
             return;
         }
 
+        ListenForExitRequests();
         AppDomain.CurrentDomain.UnhandledException += (_, args) => RestoreWindows($"unhandled exception: {args.ExceptionObject}");
         DispatcherUnhandledException += (_, args) => RestoreWindows($"UI thread exception: {args.Exception}");
         AppDomain.CurrentDomain.ProcessExit += (_, _) => RestoreWindows("process exit");
@@ -694,6 +702,52 @@ public partial class App : Application
     }
 
     public const string SelfCheckFlag = "--self-check";
+    public const string ExitFlag = "--exit";
+    public const string UninstallFlag = "--uninstall";
+
+    private EventWaitHandle? _exitRequest;
+    private RegisteredWaitHandle? _exitWait;
+
+    /// <summary>Closes this NewDesk the clean way when the installer asks (another copy sets the event).</summary>
+    private void ListenForExitRequests()
+    {
+        try
+        {
+            _exitRequest = new EventWaitHandle(false, EventResetMode.AutoReset, Names.ExitRequestEvent);
+            _exitWait = ThreadPool.RegisterWaitForSingleObject(_exitRequest, (_, _) =>
+                Dispatcher.BeginInvoke(() => { Log.Write("Asked to exit by another copy (installer)."); RestoreAndExit(); }),
+                null, Timeout.Infinite, executeOnlyOnce: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException)
+        {
+            Log.Write($"Could not listen for exit requests: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// --exit / --uninstall: asks the running NewDesk to close (it restores Windows' taskbar, and Explorer
+    /// when it was the only shell) and waits for it. --uninstall first gives this user's sign-in back.
+    /// </summary>
+    private static int RequestExit(bool uninstall)
+    {
+        if (uninstall) ShellRegistry.Uninstall("NewDesk is being uninstalled");
+        var me = Environment.ProcessId;
+        var running = Process.GetProcessesByName("NewDesk.Shell").Where(p => p.Id != me).ToList();
+        if (running.Count == 0) return 0;
+        try
+        {
+            if (EventWaitHandle.TryOpenExisting(Names.ExitRequestEvent, out var request))
+                using (request) request.Set();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"Could not ask NewDesk to exit: {ex.Message}");
+        }
+        foreach (var process in running)
+            using (process)
+                process.WaitForExit(15000);
+        return 0;
+    }
     public const string ScreenshotsFlag = "--screenshots";
 
     /// <summary>
