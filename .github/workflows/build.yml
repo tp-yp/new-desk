@@ -24,6 +24,17 @@ jobs:
       - name: Test
         run: dotnet test tests/NewDesk.Core.Tests -c Release --no-build
 
+      # Temporary: shows what the news sites send to a program (status, type, first bytes).
+      - name: Check news feeds
+        continue-on-error: true
+        shell: bash
+        run: |
+          for u in https://hm-news.co.il/feed/ https://www.emess.co.il/feed; do
+            echo "== $u"
+            curl -sS -m 20 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) NewDesk/1.0" -D - -o feed.bin "$u" | head -20
+            head -c 300 feed.bin | od -c | head -8
+          done
+
       # Self-contained, so the test PC does not need .NET installed.
       # Shell and watchdog go into the same folder: the shell refuses to run without the watchdog next to it.
       - name: Publish
