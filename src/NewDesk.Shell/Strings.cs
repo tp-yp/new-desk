@@ -222,7 +222,12 @@ internal static class Strings
     public const string StartWindowsTools = "כלי Windows";
     public const string StartSortByName = "סדר לפי שם (מבטל את הסידור והתיקיות שלך)";
     public const string StartDrawerSettings = "הגדרות המגש";
-    public const string SetDrawer = "מגש היישומים (מראה אנדרואיד ו-Mac)";
+    public const string SetDrawer = "מגש היישומים";
+    public const string SetWeatherPlaceHint = "אפשר לבחור עיר מהרשימה או להקליד שם של מקום אחר. לפי המקום מחושבים גם זמני היום.";
+    public const string SetNewsMore = "אתרים נוספים (כתובת אחת בכל שורה)";
+    public const string SetNewsMoreHint = "הכותרות של כל האתרים מוצגות יחד, החדשות ביותר קודם. אפשר לכתוב כתובת של אתר או של פיד RSS.";
+    public const string SetAllAppsGrid = "\"כל היישומים\" כרשת סמלים במראה Windows";
+    public const string SetAllAppsGridHint = "במקום רשימה לפי אותיות: רשת של סמלים, כמו במגש של אנדרואיד. אפשר לגרור יישום כדי לשנות את מקומו או לגרור אותו על יישום אחר כדי ליצור תיקייה.";
     public const string SetDrawerHint = "גוררים יישום כדי לשנות את מקומו, או על יישום אחר כדי ליצור תיקייה. לחיצה ימנית על מקום ריק: סידור לפי שם.";
     public const string SetDrawerColumns = "מספר עמודות ברשת";
     public const string SetDrawerIconSize = "גודל הסמלים";
