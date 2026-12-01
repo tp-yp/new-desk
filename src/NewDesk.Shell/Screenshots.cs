@@ -189,6 +189,13 @@ internal static class Screenshots
                     Save(settings, Path.Combine(folder, $"{tag}-settings{page}.png"));
                 }
                 settings.Close();
+
+                var guide = new GuideWindow { ShowActivated = false, Left = 0, Top = 0, WindowStartupLocation = WindowStartupLocation.Manual };
+                guide.Show();
+                Save(guide, Path.Combine(folder, $"{tag}-guide.png"));
+                guide.Show(8);
+                Save(guide, Path.Combine(folder, $"{tag}-guide2.png"));
+                guide.Close();
             }
             UiSettings.Current.Style = ShellStyle.Windows11;
             Log.Write($"Screenshots saved to {Path.GetFullPath(folder)}.");

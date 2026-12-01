@@ -49,13 +49,37 @@ public sealed class SettingsWindow : Window
     private void Build()
     {
         var s = UiSettings.Current;
-        _page.Children.Add(new TextBlock
+        // The title, and the guide's button at its end.
+        var guide = new Button
         {
-            Text = Strings.NewDeskSettings,
-            FontSize = 28,
-            FontWeight = FontWeights.SemiBold,
-            FontFamily = _theme.HeadingFont,
+            Padding = new Thickness(14, 6, 14, 6), VerticalAlignment = VerticalAlignment.Center,
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children =
+                {
+                    new TextBlock { Text = "\uE82D", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) },
+                    new TextBlock { Text = Strings.GuideButton, VerticalAlignment = VerticalAlignment.Center },
+                },
+            },
+            ToolTip = Strings.GuideButtonHint,
+        };
+        guide.Click += (_, _) => new GuideWindow { Owner = this }.Show();
+        DockPanel.SetDock(guide, Dock.Right);
+        _page.Children.Add(new DockPanel
+        {
             Margin = new Thickness(0, 0, 0, 16),
+            Children =
+            {
+                guide,
+                new TextBlock
+                {
+                    Text = Strings.NewDeskSettings,
+                    FontSize = 28,
+                    FontWeight = FontWeights.SemiBold,
+                    FontFamily = _theme.HeadingFont,
+                },
+            },
         });
 
         // ---- Style ----

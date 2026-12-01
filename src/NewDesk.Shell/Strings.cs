@@ -31,6 +31,9 @@ internal static class Strings
     public const string WidgetClock = "שעון";
     public const string AlarmNone = "ללא צליל";
     public const string SwitcherClose = "סגור חלון";
+    public const string GuideButton = "הוראות";
+    public const string GuideButtonHint = "מדריך לכל מה ש־NewDesk יודע לעשות";
+    public const string GuideTitle = "NewDesk - הוראות";
     public const string SoundSystem = "צליל ההתראות של Windows";
     public const string SoundAlarm = "שעון מעורר";
     public const string SoundRing = "צלצול";
