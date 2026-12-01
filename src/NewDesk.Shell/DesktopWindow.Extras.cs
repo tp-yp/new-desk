@@ -355,6 +355,7 @@ public partial class DesktopWindow
             AllowsTransparency = true, PopupAnimation = PopupAnimation.Fade,
         };
         _groupPopup.Closed += (_, _) => CommitName();
+        Activate(); // so the folder's name can be typed into
         _groupPopup.IsOpen = true;
         if (rename)
         {
@@ -514,7 +515,11 @@ public partial class DesktopWindow
         card.PreviewMouseLeftButtonDown += (_, e) =>
         {
             for (var d = e.OriginalSource as DependencyObject; d is not null && d != card; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            {
+                // Typing into a widget (a note, a reminder): the desktop takes the keyboard, as when renaming.
+                if (d is TextBoxBase) Activate();
                 if (d is ButtonBase or TextBoxBase or ScrollBar) return;
+            }
             grab = e.GetPosition(card);
             card.CaptureMouse();
             e.Handled = true;
