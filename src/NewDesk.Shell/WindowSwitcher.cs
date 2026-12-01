@@ -184,7 +184,8 @@ internal sealed class WindowSwitcher : Window
             Width = w, Height = h, Background = theme.Hover,
             CornerRadius = new CornerRadius(theme.IsMaterial ? 16 : theme.IsMac ? 8 : 6),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Child = hasPreview ? null : new Image { Source = icon, Width = 48, Height = 48 },
+            // The Mac look shows the program's icon over the picture's foot already.
+            Child = hasPreview || theme.IsMac ? null : new Image { Source = icon, Width = 48, Height = 48 },
         };
         var name = new TextBlock
         {

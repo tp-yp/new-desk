@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -29,7 +28,8 @@ internal sealed class GuideWindow : Window
         Background = _theme.SolidMenu;
         Foreground = _theme.Text;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
-        FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        // The guide is written in Hebrew, so it reads right to left whatever Windows' own language is.
+        FlowDirection = FlowDirection.RightToLeft;
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
 
         var side = new ScrollViewer { Content = _topics, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Width = 240 };
