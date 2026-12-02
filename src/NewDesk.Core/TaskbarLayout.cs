@@ -62,6 +62,15 @@ public enum AppsAlignment
 }
 
 /// <summary>Which date the taskbar shows.</summary>
+/// <summary>The screen edge a bar sits on.</summary>
+public enum BarEdge
+{
+    Bottom,
+    Top,
+    Left,
+    Right,
+}
+
 public enum BarDateMode
 {
     /// <summary>The Hebrew date when the calendar panel is set to the Hebrew calendar, else the usual date.</summary>
@@ -282,6 +291,9 @@ public static partial class BarDate
     public static string Format(DateTime date, BarDateMode mode, bool hebrewCalendar, CultureInfo culture, bool longStyle)
     {
         if (mode == BarDateMode.FollowCalendar) mode = hebrewCalendar ? BarDateMode.Hebrew : BarDateMode.Gregorian;
+        // Windows can be set to show dates in the Hebrew calendar; the "Gregorian" parts must stay Gregorian,
+        // or "both" shows the Hebrew date twice.
+        culture = GregorianOf(culture);
         var gregorian = longStyle ? date.ToString("ddd, d MMM", culture) : date.ToString("d", culture);
         switch (mode)
         {
@@ -295,6 +307,41 @@ public static partial class BarDate
             default:
                 return gregorian;
         }
+    }
+
+    /// <summary>
+    /// The date for a bar at a side of the screen, which is narrow: no year and no weekday, and with
+    /// both calendars the Hebrew date above the Gregorian one ("כ״ב כסלו" / "2/12").
+    /// </summary>
+    public static string FormatNarrow(DateTime date, BarDateMode mode, bool hebrewCalendar, CultureInfo culture)
+    {
+        if (mode == BarDateMode.FollowCalendar) mode = hebrewCalendar ? BarDateMode.Hebrew : BarDateMode.Gregorian;
+        culture = GregorianOf(culture);
+        var gregorian = date.ToString(WithoutYear(culture.DateTimeFormat.ShortDatePattern), culture);
+        var hebrew = mode is BarDateMode.Hebrew or BarDateMode.Both ? Hebrew(date, withYear: false) : null;
+        return mode switch
+        {
+            BarDateMode.Hebrew => hebrew ?? gregorian,
+            BarDateMode.Both => hebrew is null ? gregorian : hebrew + "\n" + gregorian,
+            _ => gregorian,
+        };
+    }
+
+    /// <summary>The culture as is when it uses the Gregorian calendar, else a copy that does.</summary>
+    public static CultureInfo GregorianOf(CultureInfo culture)
+    {
+        if (culture.DateTimeFormat.Calendar is GregorianCalendar) return culture;
+        var copy = (CultureInfo)culture.Clone();
+        try
+        {
+            var gregorian = copy.OptionalCalendars.OfType<GregorianCalendar>().FirstOrDefault() ?? new GregorianCalendar();
+            copy.DateTimeFormat.Calendar = gregorian;
+        }
+        catch (ArgumentException)
+        {
+            return CultureInfo.InvariantCulture;
+        }
+        return copy;
     }
 
     [GeneratedRegex(@"[\s/.\-,]*y+[\s/.\-,]*(?=$)|^y+[\s/.\-,]*|(?<=[/.\-])y+[/.\-]")]

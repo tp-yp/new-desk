@@ -68,6 +68,7 @@ public partial class DesktopWindow : Window
         _set = set;
         _rtl = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft;
         InitializeComponent();
+        if (DesktopIconSize.Big) Icons.ItemTemplate = (DataTemplate)FindResource("IconTemplateBig");
 
         // Only the contents follow the reading direction; the window itself is laid out on screen pixels.
         var direction = _rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
@@ -170,11 +171,14 @@ public partial class DesktopWindow : Window
         // The Mac look's bars are kept clear even if Windows did not take the new work area.
         var mac = Theme.Current.IsMac;
         var settings = UiSettings.Current;
+        // The dock only where it is, and not when it hides itself.
+        var dock = mac && !settings.BarAutoHide ? NewDesk.Core.TaskbarLayout.ClampDockHeight(settings.DockHeight) : 0;
+        var dockEdge = settings.MainEdge;
         WorkArea.Margin = new Thickness(
-            Math.Max(0, w.Left - b.Left) / dpi.DpiScaleX,
+            Math.Max(dockEdge == NewDesk.Core.BarEdge.Left ? dock : 0, Math.Max(0, w.Left - b.Left) / dpi.DpiScaleX),
             Math.Max(mac ? NewDesk.Core.TaskbarLayout.ClampTopBarHeight(settings.TopBarHeight) : 0, Math.Max(0, w.Top - b.Top) / dpi.DpiScaleY),
-            Math.Max(0, b.Right - w.Right) / dpi.DpiScaleX,
-            Math.Max(mac ? NewDesk.Core.TaskbarLayout.ClampDockHeight(settings.DockHeight) : 0, Math.Max(0, b.Bottom - w.Bottom) / dpi.DpiScaleY));
+            Math.Max(dockEdge == NewDesk.Core.BarEdge.Right ? dock : 0, Math.Max(0, b.Right - w.Right) / dpi.DpiScaleX),
+            Math.Max(dockEdge == NewDesk.Core.BarEdge.Bottom ? dock : 0, Math.Max(0, b.Bottom - w.Bottom) / dpi.DpiScaleY));
         _layer?.Sink();
     }
 

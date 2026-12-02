@@ -12,10 +12,14 @@ namespace NewDesk.Shell;
 /// </summary>
 public sealed class IconPanel : Panel
 {
-    public const double CellWidth = 84, CellHeight = 102, Pad = 4;
+    public const double Pad = 4;
+
+    /// <summary>One icon's cell, for the icon size the user chose.</summary>
+    public static double CellWidth => DesktopIconSize.CellWidth;
+    public static double CellHeight => DesktopIconSize.CellHeight;
 
     /// <summary>The smallest row height an icon still fits in (picture, two lines of name, padding).</summary>
-    public const double MinCellHeight = 94;
+    public static double MinCellHeight => CellHeight - 8;
 
     /// <summary>
     /// The row height in use: rows are spread over the whole height of the screen so no empty strip is

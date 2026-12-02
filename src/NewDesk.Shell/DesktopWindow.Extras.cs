@@ -490,7 +490,7 @@ public partial class DesktopWindow
         var theme = Theme.Current;
         return new Border
         {
-            Width = (widget.Size == WidgetSize.Small ? WidgetViews.SmallWidth : WidgetViews.LargeWidth) + 28,
+            Width = WidgetViews.WidthOf(widget.Size) + 28,
             Padding = new Thickness(14),
             Background = WidgetBrush(theme),
             BorderBrush = theme.MenuBorder,
@@ -612,7 +612,7 @@ public partial class DesktopWindow
         title.FontWeight = FontWeights.SemiBold;
         menu.Items.Add(title);
         menu.Items.Add(new Separator());
-        foreach (var (size, text) in new[] { (WidgetSize.Small, Strings.WidgetSmall), (WidgetSize.Large, Strings.WidgetLarge) })
+        foreach (var (size, text) in new[] { (WidgetSize.Small, Strings.WidgetSmall), (WidgetSize.Medium, Strings.WidgetMedium), (WidgetSize.Large, Strings.WidgetLarge) })
         {
             var item = Item(text, "", () =>
             {
@@ -625,6 +625,32 @@ public partial class DesktopWindow
             });
             item.IsChecked = widget.Size == size;
             menu.Items.Add(item);
+        }
+        if (widget.Kind == WidgetKind.Pictures)
+        {
+            menu.Items.Add(new Separator());
+            void Rebuild()
+            {
+                WidgetLayer.Children.Remove(card);
+                _widgetCards.Remove(widget.Id);
+                AddCard(widget);
+                ExtrasChanged();
+            }
+            menu.Items.Add(Item(Strings.WidgetPicturesChoose, "\uE8B7", () => { if (WidgetViews.ChoosePictureFolder(widget)) Rebuild(); }));
+            var every = Item(Strings.WidgetPicturesEvery, "\uE916", null);
+            foreach (var (seconds, text) in WidgetViews.PictureTimes)
+            {
+                var chosen = seconds;
+                var time = Item(text, "", () =>
+                {
+                    if (widget.Seconds == chosen) return;
+                    widget.Seconds = chosen;
+                    Rebuild();
+                });
+                time.IsChecked = widget.Seconds == seconds;
+                every.Items.Add(time);
+            }
+            menu.Items.Add(every);
         }
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(Strings.WidgetRemove, "", () =>

@@ -128,12 +128,14 @@ public enum WidgetKind
     Reminders,
     Timer,
     Zmanim,
+    Pictures,
 }
 
 public enum WidgetSize
 {
     Small,
     Large,
+    Medium,
 }
 
 /// <summary>A widget the user put on a desktop page: what it is, how big, where (from the reading-start side and the top).</summary>
@@ -155,6 +157,12 @@ public sealed class PlacedWidget
 
     /// <summary>The widget's own text (a note's words).</summary>
     public string? Text { get; set; }
+
+    /// <summary>The pictures widget: the folder its pictures come from.</summary>
+    public string? Folder { get; set; }
+
+    /// <summary>The pictures widget: how long each picture stays, in seconds.</summary>
+    public int Seconds { get; set; } = 10;
 }
 
 /// <summary>Everything NewDesk keeps about the desktop besides icon places: virtual folders and widgets.</summary>
@@ -201,6 +209,15 @@ public sealed class Reminder
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..12];
     public string Text { get; set; } = "";
     public DateTime When { get; set; }
+
+    /// <summary>A fixed reminder that comes back every day at a time of the day (its name, e.g. "שקיעה"); null for a one-time reminder.</summary>
+    public string? Zman { get; set; }
+
+    /// <summary>For a fixed reminder: how many minutes before that time.</summary>
+    public int MinutesBefore { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Daily => Zman is not null;
 }
 
 public static class ReminderTime

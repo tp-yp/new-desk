@@ -12,6 +12,30 @@ public static partial class Popups
         public int Height => Bottom - Top;
     }
 
+    /// <summary>The screen edge a bar sits on.</summary>
+    public enum BarSide { Bottom, Top, Left, Right }
+
+    /// <summary>Which edge of its work area a bar is on, from where it is (a tall, narrow bar is at a side).</summary>
+    public static BarSide SideOf(PixelRect bar, PixelRect work)
+    {
+        if (bar.Width <= 0 || work.Width <= 0) return BarSide.Bottom;
+        if (bar.Height > bar.Width)
+            return (bar.Left + bar.Right) / 2 < (work.Left + work.Right) / 2 ? BarSide.Left : BarSide.Right;
+        return (bar.Top + bar.Bottom) / 2 < (work.Top + work.Bottom) / 2 ? BarSide.Top : BarSide.Bottom;
+    }
+
+    /// <summary>
+    /// Where a pop-up goes next to a bar at the left or right edge: beside the bar, at the height of
+    /// <paramref name="anchorY"/> (its middle there when <paramref name="centred"/>, else its top), inside the work area.
+    /// </summary>
+    public static (int X, int Y) BesideSideBar(PixelRect bar, PixelRect work, BarSide side, int width, int height, int anchorY, bool centred, int gap)
+    {
+        var x = side == BarSide.Left ? Math.Max(bar.Right, work.Left) + gap : Math.Min(bar.Left, work.Right) - gap - width;
+        var y = centred ? anchorY - height / 2 : anchorY;
+        y = Math.Clamp(y, work.Top + gap, Math.Max(work.Top + gap, work.Bottom - gap - height));
+        return (x, y);
+    }
+
     public static PixelRect WindowRect(nint hwnd) =>
         Native.GetWindowRect(hwnd, out var r) ? new PixelRect(r.Left, r.Top, r.Right, r.Bottom) : default;
 

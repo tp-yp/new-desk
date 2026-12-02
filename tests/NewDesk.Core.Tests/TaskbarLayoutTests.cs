@@ -186,4 +186,28 @@ public class TaskbarLayoutTests
         Assert.Equal(day.ToString("d", culture), BarDate.Format(day, BarDateMode.FollowCalendar, false, culture, false));
         Assert.Contains("כסלו", BarDate.Format(day, BarDateMode.FollowCalendar, true, culture, false));
     }
+
+    [Fact]
+    public void Narrow_date_for_a_side_bar_puts_each_calendar_on_its_own_line_without_year()
+    {
+        var culture = CultureInfo.GetCultureInfo("he-IL");
+        var day = new DateTime(2026, 11, 29);
+        var both = BarDate.FormatNarrow(day, BarDateMode.Both, false, culture);
+        var lines = both.Split('\n');
+        Assert.Equal(2, lines.Length);
+        Assert.Contains("כסלו", lines[0]);
+        Assert.DoesNotContain("2026", both);
+        Assert.DoesNotContain("\n", BarDate.FormatNarrow(day, BarDateMode.Gregorian, false, culture));
+        Assert.DoesNotContain("2026", BarDate.FormatNarrow(day, BarDateMode.Gregorian, false, culture));
+    }
+
+    [Fact]
+    public void Both_shows_the_hebrew_date_once_when_windows_uses_the_hebrew_calendar()
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("he-IL").Clone();
+        culture.DateTimeFormat.Calendar = new HebrewCalendar();
+        var text = BarDate.Format(new DateTime(2026, 11, 29), BarDateMode.Both, true, culture, longStyle: false);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, "כסלו"));
+        Assert.Matches(@"29[./]11$", text);
+    }
 }

@@ -16,8 +16,21 @@ internal static class Wheel
         viewer.PreviewMouseWheel += (_, e) =>
         {
             if (e.Handled || viewer.ScrollableHeight <= 0) return;
+            // A list inside this one (the headlines in the widgets board) scrolls first, until its end.
+            if (InnerCanScroll(viewer, e.OriginalSource as System.Windows.DependencyObject, e.Delta)) return;
             viewer.ScrollToVerticalOffset(viewer.VerticalOffset - e.Delta * pixelsPerNotch / 120.0);
             e.Handled = true;
         };
+    }
+
+    private static bool InnerCanScroll(ScrollViewer outer, System.Windows.DependencyObject? from, int delta)
+    {
+        for (var d = from; d is not null && d != outer;
+             d = d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D ? System.Windows.Media.VisualTreeHelper.GetParent(d) : System.Windows.LogicalTreeHelper.GetParent(d))
+        {
+            if (d is ScrollViewer inner && inner.ScrollableHeight > 0)
+                return delta > 0 ? inner.VerticalOffset > 0 : inner.VerticalOffset < inner.ScrollableHeight;
+        }
+        return false;
     }
 }

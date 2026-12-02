@@ -125,6 +125,7 @@ internal static class PinService
     public static ImageSource? LargeIconOf(string? path)
     {
         if (string.IsNullOrEmpty(path)) return null;
+        if (CustomIcons.Find(path) is { } own) return own;
         if (LargeIcons.TryGetValue(path, out var cached)) return cached;
         var image = ShellImages.Icon(path, 96) is { } pixels ? AdaptiveIcons.ToBitmap(pixels) : null;
         return LargeIcons[path] = image;
@@ -135,6 +136,7 @@ internal static class PinService
 
     public static ImageSource? IconOf(PinnedApp pin)
     {
+        if (CustomIcons.Find(CustomIcons.KeysOf(pin)) is { } own) return own;
         if (Icons.TryGetValue(pin.LaunchPath, out var cached)) return cached;
         ImageSource? image = null;
         var handle = WindowsPins.LargeIcon(pin);

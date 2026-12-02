@@ -35,6 +35,7 @@ internal sealed class WidgetsPanel : PanelWindow
     private readonly StackPanel _notifications = new();
     private readonly TextBlock _weather = new() { FontSize = 14, Margin = new Thickness(0, 8, 0, 0) };
     private readonly StackPanel _headlines = new();
+    private readonly TextBlock _headlinesUpdated = new() { FontSize = 11, Margin = new Thickness(0, -4, 0, 6) };
     private readonly Border _headlinesCard;
     private readonly TextBox _notes;
 
@@ -80,7 +81,15 @@ internal sealed class WidgetsPanel : PanelWindow
         // ---- News headlines (when the user turned on weather and headlines) ----
         var headlines = new StackPanel();
         headlines.Children.Add(Heading(Strings.WidgetsHeadlines, "\uE789"));
-        headlines.Children.Add(_headlines);
+        headlines.Children.Add(_headlinesUpdated);
+        // A list of its own that scrolls, so many headlines don't push the rest of the board away.
+        var headlinesScroll = new ScrollViewer
+        {
+            Content = _headlines, MaxHeight = 420,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        Wheel.ScrollGently(headlinesScroll);
+        headlines.Children.Add(headlinesScroll);
         _headlinesCard = Card();
         _headlinesCard.Child = headlines;
         page.Children.Add(Part("Headlines", _headlinesCard));
@@ -296,7 +305,16 @@ internal sealed class WidgetsPanel : PanelWindow
     }
 
     /// <summary>As tall as the screen allows; the rest scrolls.</summary>
-    protected override void FitHeight(double room) => FitList(_scroll, room, double.PositiveInfinity);
+    protected override void FitHeight(double room)
+    {
+        // The board is all one scrolling list: it gets the whole room, less the sheet's own frame. (Measuring
+        // the rest of the panel, as other panels do, sometimes came out as the whole board, which left
+        // the list at its smallest, a strip just above the bar.)
+        var frame = Content is Border sheet
+            ? sheet.Padding.Top + sheet.Padding.Bottom + sheet.BorderThickness.Top + sheet.BorderThickness.Bottom
+            : 0;
+        _scroll.MaxHeight = Math.Max(160, room - frame - 2);
+    }
 
     protected override void OnHidden()
     {
@@ -349,6 +367,8 @@ internal sealed class WidgetsPanel : PanelWindow
         // All of them, as the bar's button takes turns showing them all.
         foreach (var headline in OnlineFeeds.Headlines)
             _headlines.Children.Add(WidgetViews.HeadlineButton(headline, picture: true, () => HidePanel(fromDeactivate: false)));
+        _headlinesUpdated.Text = WidgetViews.UpdatedText();
+        _headlinesUpdated.Foreground = Theme.Current.SubtleText;
         ApplyHidden();
     }
 

@@ -64,6 +64,47 @@ internal sealed class UiSettings
     /// <summary>The user's own line of text on the bar (shown where the "own text" item is placed).</summary>
     public string? TaskbarText { get; set; }
 
+    /// <summary>Lines of own text the user kept, to show again later (the one shown is <see cref="TaskbarText"/>).</summary>
+    public List<string> SavedTexts { get; set; } = [];
+
+    /// <summary>A picture of the user's own for the Start button (a file), or null for the look's own.</summary>
+    public string? StartIcon { get; set; }
+
+    /// <summary>Pictures of the user's own for programs, by the program's key (its app ID or path): a picture file.</summary>
+    public Dictionary<string, string> AppIcons { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Desktop icons' size in device-independent pixels (one of <see cref="DesktopIconSizes"/>).</summary>
+    public int DesktopIconSize { get; set; } = 48;
+
+    public static readonly int[] DesktopIconSizes = [32, 40, 48, 64, 80, 96];
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int DesktopIconSizeValid => DesktopIconSizes.Contains(DesktopIconSize) ? DesktopIconSize : 48;
+
+    /// <summary>Which screen edge the taskbar sits on (Windows 11 and Android looks).</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<NewDesk.Core.BarEdge>))]
+    public NewDesk.Core.BarEdge TaskbarEdge { get; set; } = NewDesk.Core.BarEdge.Bottom;
+
+    /// <summary>Mac look: which edge the dock sits on (bottom, left or right; the top bar stays at the top).</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<NewDesk.Core.BarEdge>))]
+    public NewDesk.Core.BarEdge DockEdge { get; set; } = NewDesk.Core.BarEdge.Bottom;
+
+    /// <summary>The main bar (the taskbar, or the Mac look's dock) hides itself and shows when the pointer reaches its edge.</summary>
+    public bool BarAutoHide { get; set; }
+
+    /// <summary>The edge of the main bar (the taskbar, or the Mac look's dock) in the look in use.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public NewDesk.Core.BarEdge MainEdge => Style == ShellStyle.Mac
+        ? (DockEdge is NewDesk.Core.BarEdge.Left or NewDesk.Core.BarEdge.Right ? DockEdge : NewDesk.Core.BarEdge.Bottom)
+        : TaskbarEdge;
+
+    /// <summary>The news sites read, all of them (replaces the one site and the extra ones of earlier versions).</summary>
+    public void SetNewsFeeds(IEnumerable<string> feeds)
+    {
+        NewsFeed = null;
+        MoreNewsFeeds = feeds.Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => f.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     /// <summary>The widgets button opens Windows' own widgets board (when Explorer runs), else NewDesk's.</summary>
     public bool WidgetsWindowsBoard { get; set; } = true;
 
@@ -93,6 +134,12 @@ internal sealed class UiSettings
 
     /// <summary>How often the weather and the headlines are read again, in minutes (fractions allowed).</summary>
     public double NewsMinutes { get; set; } = 15;
+
+    /// <summary>How many of the newest headlines are kept and shown (older ones drop off).</summary>
+    public int NewsKeep { get; set; } = 30;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int NewsKeepCount => Math.Clamp(NewsKeep, 3, 200);
 
     /// <summary>The shortest wait between readings NewDesk allows, so a typo can't flood the site.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -194,12 +241,18 @@ internal sealed class UiSettings
                 loaded.NewsFeed = loaded.NewsFeed switch
                 {
                     "https://www.emess.co.il/" => "https://www.emess.co.il/feed",
-                    "https://hm-news.co.il/" => "https://hm-news.co.il/feed/",
+                    "https://hm-news.co.il/" or "https://hm-news.co.il/feed/" => "https://hm-news.co.il/feed",
                     var other => other,
                 };
+                // A version of the settings window saved the known sites' names instead of their addresses.
+                loaded.MoreNewsFeeds = (loaded.MoreNewsFeeds ?? [])
+                    .Select(f => OnlineFeeds.NewsSites.FirstOrDefault(k => k.Name == f.Trim()).Url ?? (f.Trim() == "https://hm-news.co.il/feed/" ? "https://hm-news.co.il/feed" : f))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 loaded.WidgetsHidden ??= [];
                 loaded.MoreNewsFeeds ??= [];
                 loaded.GlassByLook ??= [];
+                loaded.SavedTexts ??= [];
+                loaded.AppIcons = new Dictionary<string, string>(loaded.AppIcons ?? [], StringComparer.OrdinalIgnoreCase);
                 // "Programs close together" was on or off; now there is a middle step.
                 if (loaded.TaskbarCompact)
                 {
@@ -214,6 +267,13 @@ internal sealed class UiSettings
             Log.Write($"Settings: could not read ({ex.Message}); using defaults.");
         }
         return new UiSettings();
+    }
+
+    /// <summary>Reads the file again (after a backup was brought back) and lets everything update.</summary>
+    public static void Reload()
+    {
+        _current = Load();
+        Changed?.Invoke();
     }
 
     public static void Save()

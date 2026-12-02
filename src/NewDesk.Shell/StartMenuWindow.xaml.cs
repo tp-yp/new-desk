@@ -362,7 +362,15 @@ public partial class StartMenuWindow : Window
         var x = (bar.Left + bar.Right) / 2 - width / 2;
         x = Math.Clamp(x, work.Left + gap, Math.Max(work.Left + gap, work.Right - gap - width));
         int top, height;
-        if ((bar.Top + bar.Bottom) / 2 < (work.Top + work.Bottom) / 2)
+        var side = Popups.SideOf(bar, work);
+        if (side is Popups.BarSide.Left or Popups.BarSide.Right)
+        {
+            // A bar at a side of the screen: beside it, level with the Start button where it can be.
+            height = (int)Math.Min(MenuHeight * scale, work.Height - 2 * gap);
+            var anchorY = Application.Current.Windows.OfType<TaskbarWindow>().FirstOrDefault(b => b.Handle == barHandle)?.StartTopPx() ?? work.Top;
+            (x, top) = Popups.BesideSideBar(bar, work, side, width, height, anchorY, centred: false, gap);
+        }
+        else if ((bar.Top + bar.Bottom) / 2 < (work.Top + work.Bottom) / 2)
         {
             // Opened from the Mac look's bar at the top of the screen: below it.
             top = Math.Max(bar.Bottom, work.Top) + gap;
@@ -889,6 +897,9 @@ public partial class StartMenuWindow : Window
                 if (_catalog.Pinned.IndexOf(app) > 0) menu.Items.Add(MenuItem(Strings.StartMoveToFront, () => _catalog.MoveToFront(app)));
             }
             else menu.Items.Add(MenuItem(Strings.StartPin, () => _catalog.Pin(app)));
+            var iconKeys = CustomIcons.KeysOf(app.App);
+            menu.Items.Add(MenuItem(Strings.IconChange, () => { HideMenu(fromDeactivate: false); CustomIcons.Choose(iconKeys); }));
+            if (CustomIcons.Has(iconKeys)) menu.Items.Add(MenuItem(Strings.IconReset, () => CustomIcons.Reset(iconKeys)));
 
             // Folders: the drawer's in the drawer, the pinned programs' among the pinned ones (in every look).
             var pinnedContext = !Look.UsesDrawer || SuggestedList.IsAncestorOf(anchor)

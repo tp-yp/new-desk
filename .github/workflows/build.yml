@@ -7,7 +7,52 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Windows on ARM PCs (Snapdragon X, and every PC with Windows 11 26H1) get their own native build,
+  # built and started for real on an ARM runner. The x64 build is also started there, to see how it
+  # fares under Windows' x64 emulation.
+  arm64:
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish (ARM64)
+        run: |
+          dotnet publish src/NewDesk.Shell -c Release -r win-arm64 --self-contained -o out/NewDesk-arm64
+          dotnet publish src/NewDesk.Watchdog -c Release -r win-arm64 --self-contained -o out/NewDesk-arm64
+          Copy-Item tools/restore-taskbar.ps1 out/NewDesk-arm64/
+          Copy-Item tools/restore-explorer.cmd out/NewDesk-arm64/
+          if (-not (Test-Path out/NewDesk-arm64/NewDesk.Watchdog.exe)) { throw "watchdog missing from the package" }
+
+      - name: x64 build under emulation (for information)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          dotnet publish src/NewDesk.Shell -c Release -r win-x64 --self-contained -o out/x64
+          dotnet publish src/NewDesk.Watchdog -c Release -r win-x64 --self-contained -o out/x64
+          ./tools/ci-start-for-real.ps1 out/x64
+
+      - name: Start the ARM64 package for real
+        shell: pwsh
+        run: ./tools/ci-start-for-real.ps1 out/NewDesk-arm64
+
+      - name: Self-check the ARM64 package
+        run: |
+          $p = Start-Process out/NewDesk-arm64/NewDesk.Shell.exe -ArgumentList '--self-check' -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "self-check timed out" }
+          Get-Content "$env:LOCALAPPDATA/NewDesk/logs/shell.log" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "self-check failed with exit code $($p.ExitCode)" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-arm64
+          path: out/NewDesk-arm64
+
   build:
+    needs: arm64
     runs-on: windows-latest
     permissions:
       contents: write   # to publish the package as a GitHub release (faster to download than an artifact)
@@ -34,6 +79,16 @@ jobs:
           Copy-Item tools/restore-explorer.cmd out/NewDesk/
           if (-not (Test-Path out/NewDesk/NewDesk.Watchdog.exe)) { throw "watchdog missing from the package" }
 
+      # Starts the packaged shell for real, as a user would on a fresh PC (no settings yet), lets it run,
+      # and fails if it crashed (the watchdog logs every crash). Then closes it the clean way.
+      - name: Start the package for real
+        shell: pwsh
+        run: ./tools/ci-start-for-real.ps1 out/NewDesk
+
+      - name: Headlines are read again on time
+        shell: pwsh
+        run: ./tools/ci-news-refresh.ps1 out/NewDesk
+
       # Starts the packaged shell in self-check mode: loads every assembly and builds the taskbar
       # without showing or hiding anything. Catches packages that would crash on the test PC.
       - name: Self-check the package
@@ -43,6 +98,11 @@ jobs:
           Get-Content "$env:LOCALAPPDATA/NewDesk/logs/shell.log" -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "self-check failed with exit code $($p.ExitCode)" }
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-arm64
+          path: out/NewDesk-arm64
+
       # Every release has two builds: an installer (for this user, no admin rights) and a portable zip.
       # Both carry the version (Directory.Build.props) in their names: NewDesk-1.0-Setup.exe, NewDesk-1.0-Portable.zip.
       - name: Installer and portable zip
@@ -50,7 +110,9 @@ jobs:
         run: |
           [xml]$props = Get-Content Directory.Build.props
           $version = ($props.Project.PropertyGroup | Where-Object { $_.VersionPrefix } | Select-Object -First 1).VersionPrefix
-          $short = ($version -split '\.')[0..1] -join '.'
+          # 1.0.0 -> "1.0", 1.0.1 -> "1.0.1" (a fix release keeps its third number in the file names).
+          $parts = $version -split '\.'
+          $short = if ($parts.Count -ge 3 -and $parts[2] -ne '0') { $version } else { $parts[0..1] -join '.' }
           "VERSION=$version" >> $env:GITHUB_ENV
           "SHORT_VERSION=$short" >> $env:GITHUB_ENV
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -59,22 +121,24 @@ jobs:
             $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
           }
           if (-not $iscc) { throw "Inno Setup not found" }
-          & $iscc "/DAppVersion=$version" "/DSourceDir=$PWD\out\NewDesk" "/DOutputName=NewDesk-$short-Setup" installer\NewDesk.iss
+          & $iscc "/DAppVersion=$version" "/DSourceDir=$PWD\out\NewDesk" "/DSourceDirArm64=$PWD\out\NewDesk-arm64" "/DOutputName=NewDesk-$short-Setup" installer\NewDesk.iss
           if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
           New-Item -ItemType Directory -Force out/release | Out-Null
           Move-Item "out/installer/NewDesk-$short-Setup.exe" out/release/
           Compress-Archive -Path out/NewDesk/* -DestinationPath "out/release/NewDesk-$short-Portable.zip" -Force
+          Compress-Archive -Path out/NewDesk-arm64/* -DestinationPath "out/release/NewDesk-$short-Portable-ARM64.zip" -Force
 
       - uses: actions/upload-artifact@v4
         with:
           name: NewDesk-${{ env.SHORT_VERSION }}
           path: out/release
 
-      # The same builds as a release: a pre-release named after the branch for work branches (replaced
-      # on every push), and "latest" for main. Releases download from GitHub's fast file servers.
-      # Only on push: a pull request run's token may not write releases.
+      # The same builds as a release ("latest" from main, a test pre-release from a work branch).
+      # Releases download from GitHub's fast file servers. Only when the user asks for one: the workflow
+      # is started by hand (Actions > build > Run workflow). Pushes, merges to main included, leave just
+      # the artifact above.
       - name: Publish as a release
-        if: github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
@@ -88,7 +152,7 @@ jobs:
             $title = "NewDesk $env:SHORT_VERSION"
             $extra = '--latest'
           }
-          $notes = "NewDesk $env:VERSION, built from ${{ github.sha }}.`n`n- NewDesk-$env:SHORT_VERSION-Setup.exe: installs for this user (no admin rights), with an uninstaller that gives Windows back as it was.`n- NewDesk-$env:SHORT_VERSION-Portable.zip: no installing; unzip anywhere and run NewDesk.Shell.exe."
+          $notes = "NewDesk $env:VERSION, built from ${{ github.sha }}.`n`n- NewDesk-$env:SHORT_VERSION-Setup.exe: installs for this user (no admin rights), with an uninstaller that gives Windows back as it was.`n- NewDesk-$env:SHORT_VERSION-Portable.zip: no installing; unzip anywhere and run NewDesk.Shell.exe.`n- NewDesk-$env:SHORT_VERSION-Portable-ARM64.zip: the same for Windows on ARM PCs (Snapdragon). The installer picks the right one by itself."
           gh release delete $tag --yes --cleanup-tag 2>$null
           $global:LASTEXITCODE = 0
           gh release create $tag (Get-ChildItem out/release/*).FullName --target ${{ github.sha }} --title $title --notes $notes $extra

@@ -44,6 +44,15 @@ public partial class App : Application
             return;
         }
 
+        if (!CrashReport.IsWindows11 && !e.Args.Contains(ExitFlag) && !e.Args.Contains(UninstallFlag))
+        {
+            Log.Write($"Not Windows 11 ({Environment.OSVersion.VersionString}); closing without changing anything.");
+            MessageBox.Show(Strings.NotWindows11Message, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information,
+                MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            Shutdown(ShellExitCodes.NotWindows11);
+            return;
+        }
+
         if (Array.IndexOf(e.Args, ScreenshotsFlag) is var at and >= 0)
         {
             Shutdown(Screenshots.Run(at + 1 < e.Args.Length ? e.Args[at + 1] : "screenshots"));
@@ -63,6 +72,7 @@ public partial class App : Application
             return;
         }
 
+        WaitForOldCopy(e.Args);
         _singleInstance = new Mutex(initiallyOwned: true, Names.ShellMutex, out var createdNew);
         if (!createdNew)
         {
@@ -73,7 +83,21 @@ public partial class App : Application
 
         ListenForExitRequests();
         AppDomain.CurrentDomain.UnhandledException += (_, args) => RestoreWindows($"unhandled exception: {args.ExceptionObject}");
-        DispatcherUnhandledException += (_, args) => RestoreWindows($"UI thread exception: {args.Exception}");
+        var started = Stopwatch.StartNew();
+        DispatcherUnhandledException += (_, args) =>
+        {
+            RestoreWindows($"UI thread exception: {args.Exception}");
+            // An error while the first windows are still being laid out and drawn would only happen
+            // again on a restart: close the way a failed start does (the watchdog tells the user).
+            if (started.Elapsed < StartupGrace && !IsExiting)
+            {
+                args.Handled = true;
+                IsExiting = true;
+                Log.Write("The error came while NewDesk was still starting; closing as a failed start.");
+                if (IsOnlyShell) ExplorerShell.Start("NewDesk could not start", forGood: false);
+                Shutdown(ShellExitCodes.StartupFailed);
+            }
+        };
         AppDomain.CurrentDomain.ProcessExit += (_, _) => RestoreWindows("process exit");
 
         if (!EnsureWatchdog())
@@ -83,6 +107,30 @@ public partial class App : Application
             return;
         }
 
+        try
+        {
+            StartEverything(e);
+        }
+        catch (Exception ex)
+        {
+            // Whatever failed would fail again on a restart: give Windows back and let the watchdog tell
+            // the user (with a crash report) instead of flickering through restarts.
+            Log.Write($"Startup FAILED: {ex}");
+            IsExiting = true;
+            RestoreWindows("startup failed");
+            if (IsOnlyShell) ExplorerShell.Start("NewDesk could not start", forGood: false);
+            Shutdown(ShellExitCodes.StartupFailed);
+            return;
+        }
+
+        base.OnStartup(e);
+    }
+
+    /// <summary>An error this soon after starting counts as NewDesk not being able to start at all.</summary>
+    private static readonly TimeSpan StartupGrace = TimeSpan.FromSeconds(20);
+
+    private void StartEverything(StartupEventArgs e)
+    {
         // A work area left moved by an earlier run that could not clean up (both NewDesk and its
         // watchdog stopped): back to Explorer's before NewDesk reads where Explorer's taskbar is.
         WorkArea.RestoreSaved();
@@ -103,8 +151,7 @@ public partial class App : Application
         StartStartMenu();
         StartDesktop();
         if (IsOnlyShell) StartShellDuties(runStartup: e.Args.Contains(LogonShell.StartupFlag));
-
-        base.OnStartup(e);
+        Log.Write("Started.");
     }
 
     /// <summary>
@@ -237,6 +284,14 @@ public partial class App : Application
     }
 
     public bool IsDesktopEnabled => _desktop is not null;
+
+    /// <summary>Makes the desktop window again (after the icon size changed), if it is on.</summary>
+    public void ReopenDesktop()
+    {
+        if (_desktop is null) return;
+        CloseDesktop();
+        OpenDesktop();
+    }
 
     /// <summary>Turns NewDesk's desktop on or off (off: Explorer's own desktop shows, exactly as before).</summary>
     public void SetDesktopEnabled(bool enabled)
@@ -596,6 +651,9 @@ public partial class App : Application
     /// <summary>The pop-up panels (hidden icons, quick settings, calendar).</summary>
     internal Panels Panels => _panels!;
 
+    /// <summary>Whether one of NewDesk's panels or window previews is open (a bar that hides itself stays in view).</summary>
+    internal bool PopupShowing => _panels?.OpenKind is { } kind && kind != PanelKind.None || _previews?.IsVisible == true;
+
     private ThumbnailPreview? _previews;
 
     /// <summary>The window previews above taskbar buttons (one pop-up for every bar).</summary>
@@ -869,6 +927,48 @@ public partial class App : Application
         RestoreWindows("back to Explorer for good");
         ExplorerShell.Start("back to Explorer for good", forGood: true);
         Shutdown(ShellExitCodes.CleanExit);
+    }
+
+    public const string AfterFlag = "--after";
+
+    /// <summary>
+    /// Closes NewDesk the clean way and starts it again (after a backup was brought back). The new copy
+    /// waits for this one and its watchdog to be gone first. As the only shell, the change waits for the next sign-in.
+    /// </summary>
+    public void StartAgain()
+    {
+        if (IsOnlyShell)
+        {
+            UiSettings.Reload();
+            MessageBox.Show(Strings.BackupOnlyShellRestart, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (Environment.ProcessPath is { } exe)
+        {
+            var again = new ProcessStartInfo(exe) { UseShellExecute = false };
+            again.ArgumentList.Add(AfterFlag);
+            again.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Process.Start(again)?.Dispose();
+        }
+        RestoreAndExit();
+    }
+
+    /// <summary>Started again by <see cref="StartAgain"/>: waits for the old copy and its watchdog to close.</summary>
+    private static void WaitForOldCopy(string[] args)
+    {
+        var at = Array.IndexOf(args, AfterFlag);
+        if (at < 0 || at + 1 >= args.Length || !int.TryParse(args[at + 1], out var pid)) return;
+        try
+        {
+            using var old = Process.GetProcessById(pid);
+            old.WaitForExit(20000);
+        }
+        catch (ArgumentException) { }
+        for (var i = 0; i < 100 && Mutex.TryOpenExisting(Names.WatchdogMutex, out var m); i++)
+        {
+            m.Dispose();
+            Thread.Sleep(100);
+        }
     }
 
     /// <summary>For testing the watchdog: die instantly, with no cleanup code running at all.</summary>

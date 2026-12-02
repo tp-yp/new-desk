@@ -160,6 +160,8 @@
                                 Background="{Binding StartBrush, RelativeSource={RelativeSource AncestorType=Window}}">
                             <UniformGrid x:Name="MacStartSquares" Columns="3" Rows="3" Width="22" Height="22" />
                         </Border>
+                        <!-- A picture of the user's own, instead of the look's drawing. -->
+                        <Image x:Name="StartGlyphCustom" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality" Stretch="Uniform" />
                     </Grid>
                 </Viewbox>
             </Button>

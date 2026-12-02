@@ -1,0 +1,28 @@
+name: android-widget-host
+
+# The small Android app that shows one Android widget in its own window (for running Android apps as
+# windows on Windows). Builds a debug-signed APK as an artifact; no release.
+on:
+  push:
+    paths: ['android/**', '.github/workflows/android-widget-host.yml']
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+      - name: Build
+        working-directory: android/widget-host
+        run: gradle --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NewDesk-Widget-Host
+          path: android/widget-host/app/build/outputs/apk/debug/*.apk

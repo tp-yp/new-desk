@@ -156,8 +156,25 @@ public sealed class ThumbnailPreview : Window
         var height = (int)Math.Ceiling(Height * scale);
         var x = (int)((a1.X + a2.X) / 2) - width / 2;
         if (work.Width > 0) x = Math.Clamp(x, work.Left + 4, Math.Max(work.Left + 4, work.Right - 4 - width));
-        var bottom = (bar.Height > 0 ? Math.Min(bar.Top, work.Bottom) : work.Bottom) - (int)(Gap * scale);
-        Popups.Place(_handle, x, bottom - height, width, height);
+        var side = Popups.SideOf(bar, work);
+        if (side is Popups.BarSide.Left or Popups.BarSide.Right)
+        {
+            // A bar at a side: the previews beside it, level with the button.
+            var (sx, sy) = Popups.BesideSideBar(bar, work, side, width, height, (int)((a1.Y + a2.Y) / 2), centred: true, (int)(Gap * scale));
+            Popups.Place(_handle, sx, sy, width, height);
+            if (!IsVisible) Show();
+            Dispatcher.BeginInvoke(PlaceThumbnails, DispatcherPriority.Loaded);
+            return;
+        }
+        // A bar at the top of the screen shows the previews below it; otherwise above.
+        var barAtTop = bar.Height > 0 && work.Height > 0 && (bar.Top + bar.Bottom) / 2 < (work.Top + work.Bottom) / 2;
+        if (barAtTop)
+            Popups.Place(_handle, x, Math.Max(bar.Bottom, work.Top) + (int)(Gap * scale), width, height);
+        else
+        {
+            var bottom = (bar.Height > 0 ? Math.Min(bar.Top, work.Bottom) : work.Bottom) - (int)(Gap * scale);
+            Popups.Place(_handle, x, bottom - height, width, height);
+        }
         if (!IsVisible) Show();
         // Windows draws each preview into its box once WPF has laid the boxes out.
         Dispatcher.BeginInvoke(PlaceThumbnails, DispatcherPriority.Loaded);
