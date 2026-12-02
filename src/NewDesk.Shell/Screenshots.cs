@@ -182,11 +182,11 @@ internal static class Screenshots
                 var settings = new SettingsWindow { ShowActivated = false, Left = 0, Top = 0, Height = 2000 };
                 settings.Show();
                 Save(settings, Path.Combine(folder, $"{tag}-settings.png"));
-                // The rest of the page (the screen is not tall enough for all of it).
-                for (var page = 2; page <= 5; page++)
+                // Each of the other tabs at the side.
+                for (var tab = 1; tab < settings.TabCount; tab++)
                 {
-                    ((ScrollViewer)settings.Content).ScrollToVerticalOffset((page - 1) * 650);
-                    Save(settings, Path.Combine(folder, $"{tag}-settings{page}.png"));
+                    settings.ShowTab(tab);
+                    Save(settings, Path.Combine(folder, $"{tag}-settings{tab + 1}.png"));
                 }
                 settings.Close();
 

@@ -721,6 +721,14 @@ public sealed class SettingsWindow : Window
         _sections.Add((title, glyph, page));
     }
 
+    private Action<int>? _showTab;
+
+    /// <summary>How many tabs the side list has (for the screenshots).</summary>
+    internal int TabCount => _sections.Count;
+
+    /// <summary>Opens one of the side tabs (for the screenshots).</summary>
+    internal void ShowTab(int index) => _showTab?.Invoke(index);
+
     /// <summary>The looks at the top; under them the topics as tabs at the side, the chosen one beside them.</summary>
     private UIElement Compose()
     {
@@ -763,6 +771,7 @@ public sealed class SettingsWindow : Window
         grid.Children.Add(navScroll);
         Grid.SetColumn(host, 2);
         grid.Children.Add(host);
+        _showTab = Show;
         var start = Math.Max(0, _sections.FindIndex(x => x.Title == _lastSection));
         if (_sections.Count > 0) Show(start);
 
