@@ -1,5 +1,5 @@
 ﻿; NewDesk's installer (Inno Setup 6). CI builds it from the published folder:
-;   iscc /DAppVersion=1.0.0 /DSourceDir=..\out\NewDesk /DOutputName=NewDesk-1.0-Setup installer\NewDesk.iss
+;   iscc /DAppVersion=1.0.0 /DSourceDir=..\out\NewDesk /DSourceDirArm64=..\out\NewDesk-arm64 /DOutputName=NewDesk-1.0-Setup installer\NewDesk.iss
 ; Installs for this user only (no admin rights), like the rest of NewDesk.
 
 #ifndef AppVersion
@@ -7,6 +7,9 @@
 #endif
 #ifndef SourceDir
   #define SourceDir "..\out\NewDesk"
+#endif
+#ifndef SourceDirArm64
+  #define SourceDirArm64 "..\out\NewDesk-arm64"
 #endif
 #ifndef OutputName
   #define OutputName "NewDesk-Setup"
@@ -22,8 +25,8 @@ DefaultDirName={localappdata}\Programs\NewDesk
 DefaultGroupName=NewDesk
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed=x64compatible or arm64
+ArchitecturesInstallIn64BitMode=x64compatible or arm64
 MinVersion=10.0.22000
 OutputDir=..\out\installer
 OutputBaseFilename={#OutputName}
@@ -55,7 +58,9 @@ Name: "desktopicon"; Description: "{cm:DesktopIcon}"; Flags: unchecked
 Name: "startup"; Description: "{cm:StartAtSignIn}"; Flags: unchecked
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The native build for the PC's processor: ARM64 on Windows on ARM (Snapdragon), x64 everywhere else.
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: not IsArm64
+Source: "{#SourceDirArm64}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: IsArm64
 
 [Icons]
 Name: "{autoprograms}\NewDesk"; Filename: "{app}\NewDesk.Shell.exe"
