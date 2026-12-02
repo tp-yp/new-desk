@@ -241,9 +241,13 @@ internal sealed class UiSettings
                 loaded.NewsFeed = loaded.NewsFeed switch
                 {
                     "https://www.emess.co.il/" => "https://www.emess.co.il/feed",
-                    "https://hm-news.co.il/" => "https://hm-news.co.il/feed/",
+                    "https://hm-news.co.il/" or "https://hm-news.co.il/feed/" => "https://hm-news.co.il/feed",
                     var other => other,
                 };
+                // A version of the settings window saved the known sites' names instead of their addresses.
+                loaded.MoreNewsFeeds = (loaded.MoreNewsFeeds ?? [])
+                    .Select(f => OnlineFeeds.NewsSites.FirstOrDefault(k => k.Name == f.Trim()).Url ?? (f.Trim() == "https://hm-news.co.il/feed/" ? "https://hm-news.co.il/feed" : f))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 loaded.WidgetsHidden ??= [];
                 loaded.MoreNewsFeeds ??= [];
                 loaded.GlassByLook ??= [];

@@ -231,7 +231,7 @@ public sealed class SettingsWindow : Window
             UiSettings.Current.SetNewsFeeds(siteBoxes.Where(b => b.Box.IsChecked == true).Select(b => b.Url).Concat(own));
             UiSettings.Save();
         }
-        foreach (var (url, name) in known)
+        foreach (var (name, url) in known)
         {
             var box = (CheckBox)Toggle(name, null, s.AllNewsFeeds.Any(f => string.Equals(f, url, StringComparison.OrdinalIgnoreCase)), _ => SaveFeeds(), top: 4);
             siteBoxes.Add((box, url));

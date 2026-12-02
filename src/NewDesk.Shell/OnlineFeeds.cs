@@ -58,7 +58,7 @@ internal static class OnlineFeeds
     public static readonly (string Name, string Url)[] NewsSites =
     [
         ("אמס (קול חי)", "https://www.emess.co.il/feed"),
-        ("המחדש", "https://hm-news.co.il/feed/"),
+        ("המחדש", "https://hm-news.co.il/feed"),
     ];
 
     // Compressed answers are unpacked: some sites send them to anything that looks like a browser.
