@@ -94,6 +94,12 @@ internal sealed class UiSettings
     /// <summary>How often the weather and the headlines are read again, in minutes (fractions allowed).</summary>
     public double NewsMinutes { get; set; } = 15;
 
+    /// <summary>How many of the newest headlines are kept and shown (older ones drop off).</summary>
+    public int NewsKeep { get; set; } = 30;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int NewsKeepCount => Math.Clamp(NewsKeep, 3, 200);
+
     /// <summary>The shortest wait between readings NewDesk allows, so a typo can't flood the site.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public TimeSpan NewsInterval => TimeSpan.FromSeconds(Math.Max(5, double.IsFinite(NewsMinutes) ? NewsMinutes * 60 : 900));

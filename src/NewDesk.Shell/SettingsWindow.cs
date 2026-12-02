@@ -253,6 +253,24 @@ public sealed class SettingsWindow : Window
         minutes.TextChanged += (_, _) => { minutesTimer.Stop(); minutesTimer.Start(); };
         widgets.Children.Add(minutes);
         widgets.Children.Add(new TextBlock { Text = Strings.SetNewsMinutesHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
+        widgets.Children.Add(Label(Strings.SetNewsKeep, top: 16));
+        var keep = new TextBox
+        {
+            Text = s.NewsKeepCount.ToString(CultureInfo.CurrentCulture),
+            MaxLength = 3, Padding = new Thickness(6, 4, 6, 4), Width = 90, HorizontalAlignment = HorizontalAlignment.Left,
+            FlowDirection = FlowDirection.LeftToRight,
+        };
+        var keepTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        keepTimer.Tick += (_, _) =>
+        {
+            keepTimer.Stop();
+            if (!int.TryParse(keep.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) || count <= 0) return;
+            UiSettings.Current.NewsKeep = Math.Clamp(count, 3, 200);
+            UiSettings.Save();
+        };
+        keep.TextChanged += (_, _) => { keepTimer.Stop(); keepTimer.Start(); };
+        widgets.Children.Add(keep);
+        widgets.Children.Add(new TextBlock { Text = Strings.SetNewsKeepHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
         // The reminders' and the timer's sounds, each with a button to hear it.
         foreach (var (label, chosenSound, save) in new (string, string, Action<string>)[]
                  {

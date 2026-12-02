@@ -626,6 +626,32 @@ public partial class DesktopWindow
             item.IsChecked = widget.Size == size;
             menu.Items.Add(item);
         }
+        if (widget.Kind == WidgetKind.Pictures)
+        {
+            menu.Items.Add(new Separator());
+            void Rebuild()
+            {
+                WidgetLayer.Children.Remove(card);
+                _widgetCards.Remove(widget.Id);
+                AddCard(widget);
+                ExtrasChanged();
+            }
+            menu.Items.Add(Item(Strings.WidgetPicturesChoose, "\uE8B7", () => { if (WidgetViews.ChoosePictureFolder(widget)) Rebuild(); }));
+            var every = Item(Strings.WidgetPicturesEvery, "\uE916", null);
+            foreach (var (seconds, text) in WidgetViews.PictureTimes)
+            {
+                var chosen = seconds;
+                var time = Item(text, "", () =>
+                {
+                    if (widget.Seconds == chosen) return;
+                    widget.Seconds = chosen;
+                    Rebuild();
+                });
+                time.IsChecked = widget.Seconds == seconds;
+                every.Items.Add(time);
+            }
+            menu.Items.Add(every);
+        }
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(Strings.WidgetRemove, "", () =>
         {

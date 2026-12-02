@@ -128,6 +128,7 @@ public enum WidgetKind
     Reminders,
     Timer,
     Zmanim,
+    Pictures,
 }
 
 public enum WidgetSize
@@ -155,6 +156,12 @@ public sealed class PlacedWidget
 
     /// <summary>The widget's own text (a note's words).</summary>
     public string? Text { get; set; }
+
+    /// <summary>The pictures widget: the folder its pictures come from.</summary>
+    public string? Folder { get; set; }
+
+    /// <summary>The pictures widget: how long each picture stays, in seconds.</summary>
+    public int Seconds { get; set; } = 10;
 }
 
 /// <summary>Everything NewDesk keeps about the desktop besides icon places: virtual folders and widgets.</summary>

@@ -98,11 +98,20 @@ internal static class OnlineFeeds
             Http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36");
             Http.DefaultRequestHeaders.Accept.ParseAdd("application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, text/html;q=0.8, */*;q=0.5");
             Http.DefaultRequestHeaders.AcceptLanguage.ParseAdd("he-IL, he;q=0.9, en;q=0.5");
+            // Always the site's newest list, not a copy a cache on the way kept from earlier.
+            Http.DefaultRequestHeaders.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
+            Http.DefaultRequestHeaders.Pragma.ParseAdd("no-cache");
             _timer = new DispatcherTimer(UiSettings.Current.NewsInterval, DispatcherPriority.Background, (_, _) => Refresh(), ui);
             UiSettings.Changed += () => ui.BeginInvoke(() =>
             {
                 // The user may have changed how often: the timer follows.
                 if (_timer.Interval != UiSettings.Current.NewsInterval) _timer.Interval = UiSettings.Current.NewsInterval;
+                // Fewer headlines to keep: the oldest drop off now, not at the next reading.
+                if (Headlines.Count > UiSettings.Current.NewsKeepCount)
+                {
+                    Headlines = Headlines.Take(UiSettings.Current.NewsKeepCount).ToList();
+                    Changed?.Invoke();
+                }
                 Refresh();
             });
         }
@@ -131,6 +140,8 @@ internal static class OnlineFeeds
         var due = key != _lastKey || DateTime.UtcNow - _lastRead >= settings.NewsInterval * 0.9;
         if (_busy || !due) return;
         _busy = true;
+        // Other sites than last time: their headlines start a new list instead of joining the old one.
+        var otherSites = key != _lastKey;
         _lastKey = key;
         _lastRead = DateTime.UtcNow;
         var ui = Dispatcher.CurrentDispatcher;
@@ -150,13 +161,38 @@ internal static class OnlineFeeds
                 if (!t.IsCompletedSuccessfully) return;
                 var (weather, news) = t.Result;
                 if (weather is not null || string.IsNullOrWhiteSpace(place)) Weather = weather;
-                if (news.Count > 0 || feeds.Count == 0) Headlines = news;
+                if (news.Count > 0 || feeds.Count == 0)
+                {
+                    IReadOnlyList<Headline> before = otherSites ? [] : Headlines;
+                    var kept = Keep(news, before, UiSettings.Current.NewsKeepCount);
+                    var added = kept.Count(h => !before.Any(b => SameStory(b, h)));
+                    Headlines = kept;
+                    LastNews = DateTime.Now;
+                    Log.Write($"Widgets: read {news.Count} headline(s), {added} new; keeping {kept.Count}.");
+                }
                 Changed?.Invoke();
             });
         }, TaskScheduler.Default);
     }
 
     private static DateTime _lastRead;
+
+    /// <summary>When the headlines were last read successfully (shown in the headlines widget).</summary>
+    public static DateTime? LastNews { get; private set; }
+
+    private static bool SameStory(Headline a, Headline b) =>
+        string.Equals(a.Link ?? a.Title, b.Link ?? b.Title, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The newest <paramref name="count"/> headlines of what was just read and what was kept before (a story
+    /// the site already dropped stays until newer ones push it out). Newest first; without dates, the
+    /// fresh reading comes first.
+    /// </summary>
+    private static List<Headline> Keep(IReadOnlyList<Headline> fresh, IReadOnlyList<Headline> before, int count) =>
+        fresh.Concat(before).Select((h, i) => (h, i))
+            .DistinctBy(t => (t.h.Link ?? t.h.Title).ToLowerInvariant())
+            .OrderByDescending(t => t.h.Published ?? DateTimeOffset.MinValue).ThenBy(t => t.i)
+            .Select(t => t.h).Take(Math.Max(1, count)).ToList();
 
     private static async Task<WeatherNow?> ReadWeather(string place)
     {
@@ -372,7 +408,7 @@ internal static class OnlineFeeds
                     site.Length > 0 ? site : null,
                     DateOf(e)))
                 .Where(h => h.Title.Length > 0)
-                .Take(15)
+                .Take(50)
                 .ToList();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Xml.XmlException or InvalidOperationException)
@@ -388,7 +424,7 @@ internal static class OnlineFeeds
         if (lists.Count == 1) return lists[0];
         var turns = lists.SelectMany(l => l.Select((h, i) => (h, i))).ToList();
         return turns.OrderByDescending(t => t.h.Published ?? DateTimeOffset.MinValue).ThenBy(t => t.i)
-            .Select(t => t.h).DistinctBy(h => h.Link ?? h.Title).Take(30).ToList();
+            .Select(t => t.h).DistinctBy(h => h.Link ?? h.Title).ToList();
     }
 
     /// <summary>

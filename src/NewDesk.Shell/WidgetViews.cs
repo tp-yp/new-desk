@@ -17,7 +17,7 @@ namespace NewDesk.Shell;
 /// The widgets that can sit on the desktop or in the widgets board: what each one shows, in a small
 /// and a large size. Each builds its own content and updates it only while it is on screen.
 /// </summary>
-internal static class WidgetViews
+internal static partial class WidgetViews
 {
     /// <summary>The drag-and-drop format of a widget dragged from the board to the desktop (its kind's name).</summary>
     public const string DragFormat = "NewDesk.Widget";
@@ -28,7 +28,7 @@ internal static class WidgetViews
     public static readonly WidgetKind[] Offered =
     [
         WidgetKind.Clock, WidgetKind.Today, WidgetKind.Zmanim, WidgetKind.Reminders, WidgetKind.Timer, WidgetKind.Weather,
-        WidgetKind.Headlines, WidgetKind.Computer, WidgetKind.Notifications, WidgetKind.Notes,
+        WidgetKind.Headlines, WidgetKind.Pictures, WidgetKind.Computer, WidgetKind.Notifications, WidgetKind.Notes,
     ];
 
     public static string NameOf(WidgetKind kind) => kind switch
@@ -43,6 +43,7 @@ internal static class WidgetViews
         WidgetKind.Reminders => Strings.WidgetReminders,
         WidgetKind.Timer => Strings.WidgetTimer,
         WidgetKind.Zmanim => Strings.WidgetZmanim,
+        WidgetKind.Pictures => Strings.WidgetPictures,
         _ => kind.ToString(),
     };
 
@@ -58,6 +59,7 @@ internal static class WidgetViews
         WidgetKind.Reminders => "",
         WidgetKind.Timer => "",
         WidgetKind.Zmanim => "\uE706",
+        WidgetKind.Pictures => "\uE91B",
         _ => "",
     };
 
@@ -77,6 +79,7 @@ internal static class WidgetViews
             WidgetKind.Reminders => RemindersView(small),
             WidgetKind.Timer => new TimerView(small),
             WidgetKind.Zmanim => ZmanimView(small),
+            WidgetKind.Pictures => new PicturesView(widget, small, changed),
             _ => new TextBlock { Text = widget.Kind.ToString() },
         };
     }
@@ -290,14 +293,29 @@ internal static class WidgetViews
 
     // ---- Headlines ----
 
+    /// <summary>"עודכן ב-10:42", or nothing before the first reading.</summary>
+    public static string UpdatedText() =>
+        OnlineFeeds.LastNews is { } at ? string.Format(CultureInfo.CurrentCulture, Strings.WidgetUpdatedAt, at.ToString("t", CultureInfo.CurrentCulture)) : "";
+
     private static FrameworkElement Headlines(bool small)
     {
         var list = new StackPanel();
         var panel = new StackPanel();
         panel.Children.Add(Heading(WidgetKind.Headlines));
-        panel.Children.Add(list);
+        var updated = Text("", 10, subtle: true);
+        updated.Margin = new Thickness(0, -4, 0, 6);
+        panel.Children.Add(updated);
+        // All the kept headlines, in a list of fixed height that scrolls (the widget does not grow).
+        var scroll = new ScrollViewer
+        {
+            Content = list, Height = small ? 260 : 420,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        Wheel.ScrollGently(scroll);
+        panel.Children.Add(scroll);
         Follow(panel, h => OnlineFeeds.Changed += h, h => OnlineFeeds.Changed -= h, () =>
         {
+            updated.Text = UpdatedText();
             list.Children.Clear();
             if (OnlineFeeds.Headlines.Count == 0)
             {
@@ -306,7 +324,7 @@ internal static class WidgetViews
                 list.Children.Add(none);
                 return;
             }
-            foreach (var headline in OnlineFeeds.Headlines.Take(small ? 3 : 6))
+            foreach (var headline in OnlineFeeds.Headlines)
                 list.Children.Add(HeadlineButton(headline, picture: !small, null));
         });
         return panel;

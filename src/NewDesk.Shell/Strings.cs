@@ -42,6 +42,12 @@ internal static class Strings
     public const string SetSoundTry = "השמע";
     public const string SetSoundHint = "הצליל חוזר עד שסוגרים את החלון שקופץ, ולכל היותר חצי דקה.";
     public const string WidgetZmanim = "זמני היום";
+    public const string WidgetPictures = "תמונות";
+    public const string WidgetPicturesChoose = "בחר תיקיית תמונות...";
+    public const string WidgetPicturesNone = "עדיין לא נבחרה תיקייה.";
+    public const string WidgetPicturesEmpty = "אין תמונות בתיקייה הזו.";
+    public const string WidgetPicturesEvery = "כל תמונה מוצגת";
+    public const string WidgetUpdatedAt = "עודכן ב-{0}";
     public const string ZmanimNote = "החישוב לפי מיקום העיר שנבחרה בהגדרות, ועשוי להיות שונה בדקה-שתיים מהלוחות. למעשה יש לבדוק בלוח מוסמך.";
     public const string ZmanAlos = "עלות השחר";
     public const string ZmanMisheyakir = "משיכיר";
@@ -135,6 +141,8 @@ internal static class Strings
     public const string SetWeatherPlace = "עיר למזג האוויר";
     public const string SetNewsSite = "אתר החדשות";
     public const string SetNewsMinutes = "לבדוק חדשות ומזג אוויר כל (דקות)";
+    public const string SetNewsKeep = "כמה כותרות אחרונות לשמור";
+    public const string SetNewsKeepHint = "הכותרות החדשות נכנסות למעלה, והישנות יורדות כשעוברים את המספר הזה (בין 3 ל-200).";
     public const string SetNewsMinutesHint = "כל מספר, גם חלקי (למשל 0.5 לחצי דקה). לכל הפחות פעם ב-5 שניות.";
     public const string WidgetsEdit = "עריכה";
     public const string WidgetsEditDone = "סיום";
