@@ -185,6 +185,8 @@ public partial class TaskbarWindow : AppBarWindow
             ShowHeadline(animate: true);
         };
         OnlineFeeds.Changed += UpdateWidgetsInfo;
+        CustomIcons.Changed += ApplyStartPicture;
+        ApplyStartPicture();
         UpdateWidgetsInfo();
 
         _tickerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -226,6 +228,20 @@ public partial class TaskbarWindow : AppBarWindow
         ClockDate.Foreground = theme.SubtleText;
         ClockTime.FontSize = 13;
         ClockTime.FontWeight = FontWeights.SemiBold;
+    }
+
+    /// <summary>The Start button shows the user's own picture when one was chosen, else the look's drawing.</summary>
+    private void ApplyStartPicture()
+    {
+        var picture = CustomIcons.StartPicture();
+        var look = Theme.Current;
+        var size = look.IsMac ? 40 : look.IsMaterial ? 36 : 20;
+        StartGlyphCustom.Source = picture;
+        StartGlyphCustom.Width = StartGlyphCustom.Height = size;
+        StartGlyphCustom.Visibility = picture is null ? Visibility.Collapsed : Visibility.Visible;
+        StartGlyphWindows.Visibility = picture is null && !look.IsMac && !look.IsMaterial ? Visibility.Visible : Visibility.Collapsed;
+        StartGlyphMaterial.Visibility = picture is null && look.IsMaterial ? Visibility.Visible : Visibility.Collapsed;
+        StartGlyphMac.Visibility = picture is null && look.IsMac ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>
@@ -318,6 +334,7 @@ public partial class TaskbarWindow : AppBarWindow
         NotificationCenter.Changed -= UpdateTicker;
         _tickerTimer.Stop();
         OnlineFeeds.Changed -= UpdateWidgetsInfo;
+        CustomIcons.Changed -= ApplyStartPicture;
         _headlineTimer.Stop();
         UiSettings.Changed -= OnSettingsChanged;
         _network.PropertyChanged -= OnStatusChanged;
@@ -642,6 +659,15 @@ public partial class TaskbarWindow : AppBarWindow
         }
     }
 
+    /// <summary>"Change icon" (and "back to the original" when one was chosen) for a program's button.</summary>
+    private static void AddIconItems(ContextMenu menu, TaskGroup group)
+    {
+        var keys = group.IconKeys;
+        if (keys.All(string.IsNullOrEmpty)) return;
+        menu.Items.Add(MenuItem(Strings.IconChange, () => CustomIcons.Choose(keys)));
+        if (CustomIcons.Has(keys)) menu.Items.Add(MenuItem(Strings.IconReset, () => CustomIcons.Reset(keys)));
+    }
+
     /// <summary>Right-click menu for a program's button.</summary>
     private void ShowWindowMenu(FrameworkElement anchor, TaskGroup group)
     {
@@ -657,6 +683,7 @@ public partial class TaskbarWindow : AppBarWindow
                 if (WindowsPins.IsFileOrFolder(pin))
                     menu.Items.Add(MenuItem(Strings.OpenFileLocation, () => Popups.ShowInFolder(pin.LaunchPath)));
                 menu.Items.Add(MenuItem(Strings.Unpin, () => PinService.Unpin(pin)));
+                AddIconItems(menu, group);
             }
             menu.IsOpen = true;
             return;
@@ -668,6 +695,7 @@ public partial class TaskbarWindow : AppBarWindow
             menu.Items.Add(MenuItem(Strings.Unpin, () => PinService.Unpin(pinned)));
         else if (CanPin(group.First))
             menu.Items.Add(MenuItem(Strings.Pin, () => PinService.Pin(WindowsPins.ForWindow(group.First.AppUserModelID, group.First.WinFileName, group.First.IsUWP))));
+        AddIconItems(menu, group);
         menu.Items.Add(new Separator());
 
         if (!group.IsMultiple)

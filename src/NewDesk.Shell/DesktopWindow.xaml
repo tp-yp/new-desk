@@ -66,8 +66,27 @@
 
         <!-- One icon: picture above, name below (two lines, all of it when selected). The editor replaces the name while renaming. -->
         <DataTemplate x:Key="IconTemplate">
-            <StackPanel Width="76">
-                <Image Source="{Binding ExtraLargeIcon}" Width="48" Height="48" RenderOptions.BitmapScalingMode="HighQuality" />
+            <StackPanel Width="{x:Static local:DesktopIconSize.ItemWidth}">
+                <Image Source="{Binding ExtraLargeIcon}" Width="{x:Static local:DesktopIconSize.Picture}" Height="{x:Static local:DesktopIconSize.Picture}" RenderOptions.BitmapScalingMode="HighQuality" />
+                <Grid Margin="0,4,0,0">
+                    <TextBlock x:Name="Label" Text="{Binding DisplayName}" Foreground="White" TextAlignment="Center" TextWrapping="Wrap"
+                               TextTrimming="CharacterEllipsis" MaxHeight="34" Effect="{StaticResource TextShadow}" />
+                    <TextBox x:Name="Editor" Visibility="Collapsed" TextWrapping="Wrap" TextAlignment="Center" AcceptsReturn="False"
+                             MinHeight="0" Padding="1" FontSize="12" MaxLength="255"
+                             KeyDown="OnEditorKeyDown" LostKeyboardFocus="OnEditorLostFocus" />
+                </Grid>
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="Label" Property="MaxHeight" Value="200" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- The same for big icons: drawn from the large (256 px) picture, so they stay sharp. -->
+        <DataTemplate x:Key="IconTemplateBig">
+            <StackPanel Width="{x:Static local:DesktopIconSize.ItemWidth}">
+                <Image Source="{Binding JumboIcon}" Width="{x:Static local:DesktopIconSize.Picture}" Height="{x:Static local:DesktopIconSize.Picture}" RenderOptions.BitmapScalingMode="HighQuality" />
                 <Grid Margin="0,4,0,0">
                     <TextBlock x:Name="Label" Text="{Binding DisplayName}" Foreground="White" TextAlignment="Center" TextWrapping="Wrap"
                                TextTrimming="CharacterEllipsis" MaxHeight="34" Effect="{StaticResource TextShadow}" />

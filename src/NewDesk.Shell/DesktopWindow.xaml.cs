@@ -68,6 +68,7 @@ public partial class DesktopWindow : Window
         _set = set;
         _rtl = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft;
         InitializeComponent();
+        if (DesktopIconSize.Big) Icons.ItemTemplate = (DataTemplate)FindResource("IconTemplateBig");
 
         // Only the contents follow the reading direction; the window itself is laid out on screen pixels.
         var direction = _rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;

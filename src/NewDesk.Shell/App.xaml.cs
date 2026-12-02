@@ -284,6 +284,14 @@ public partial class App : Application
 
     public bool IsDesktopEnabled => _desktop is not null;
 
+    /// <summary>Makes the desktop window again (after the icon size changed), if it is on.</summary>
+    public void ReopenDesktop()
+    {
+        if (_desktop is null) return;
+        CloseDesktop();
+        OpenDesktop();
+    }
+
     /// <summary>Turns NewDesk's desktop on or off (off: Explorer's own desktop shows, exactly as before).</summary>
     public void SetDesktopEnabled(bool enabled)
     {

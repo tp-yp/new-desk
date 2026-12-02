@@ -25,10 +25,20 @@ public sealed class TaskGroup : INotifyPropertyChanged
     /// (the icon their window reports can be an old one). Otherwise the window's icon.
     /// </summary>
     public ImageSource? Icon =>
-        (Theme.Current.UsesDrawer ? LargeIcon : null)
+        OwnIcon
+        ?? (Theme.Current.UsesDrawer ? LargeIcon : null)
         ?? (Pin is not null ? PinService.IconOf(Pin) : null)
         ?? (Windows.Count > 0 && First.IsUWP && !string.IsNullOrEmpty(First.AppUserModelID) ? PinService.IconOfStoreApp(First.AppUserModelID) : null)
         ?? (Windows.Count > 0 ? First.Icon : null);
+    /// <summary>The picture the user chose for this program, if any.</summary>
+    private ImageSource? OwnIcon =>
+        (Pin is not null ? CustomIcons.Find(CustomIcons.KeysOf(Pin)) : null)
+        ?? (Windows.Count > 0 ? CustomIcons.Find(First.AppUserModelID, First.WinFileName) : null);
+
+    /// <summary>The keys a picture of the user's own is kept under for this program.</summary>
+    public string?[] IconKeys =>
+        [.. (Pin is not null ? CustomIcons.KeysOf(Pin) : []), .. (Windows.Count > 0 ? new[] { First.AppUserModelID, First.WinFileName } : [])];
+
     /// <summary>
     /// Android and Mac: the program's icon at 96 pixels, so it stays sharp drawn large on its circle or
     /// rounded square (the usual 32-pixel icon looks blurred there).
@@ -79,7 +89,13 @@ public sealed class TaskGrouper : IDisposable
         _windows = windows;
         _windows.CollectionChanged += OnWindowsChanged;
         PinService.Changed += OnPinsChanged;
+        CustomIcons.Changed += OnIconsChanged;
         Refresh();
+    }
+
+    private void OnIconsChanged()
+    {
+        foreach (var g in Groups) g.NotifyAll();
     }
 
     private void OnPinsChanged(object? sender, EventArgs e) => Refresh();
@@ -196,6 +212,7 @@ public sealed class TaskGrouper : IDisposable
     {
         _windows.CollectionChanged -= OnWindowsChanged;
         PinService.Changed -= OnPinsChanged;
+        CustomIcons.Changed -= OnIconsChanged;
         foreach (var w in _watched) w.PropertyChanged -= OnWindowPropertyChanged;
         _watched.Clear();
     }

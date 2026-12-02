@@ -889,6 +889,9 @@ public partial class StartMenuWindow : Window
                 if (_catalog.Pinned.IndexOf(app) > 0) menu.Items.Add(MenuItem(Strings.StartMoveToFront, () => _catalog.MoveToFront(app)));
             }
             else menu.Items.Add(MenuItem(Strings.StartPin, () => _catalog.Pin(app)));
+            var iconKeys = CustomIcons.KeysOf(app.App);
+            menu.Items.Add(MenuItem(Strings.IconChange, () => { HideMenu(fromDeactivate: false); CustomIcons.Choose(iconKeys); }));
+            if (CustomIcons.Has(iconKeys)) menu.Items.Add(MenuItem(Strings.IconReset, () => CustomIcons.Reset(iconKeys)));
 
             // Folders: the drawer's in the drawer, the pinned programs' among the pinned ones (in every look).
             var pinnedContext = !Look.UsesDrawer || SuggestedList.IsAncestorOf(anchor)

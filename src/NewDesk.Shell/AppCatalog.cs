@@ -115,6 +115,8 @@ internal sealed class AppCatalog
     public AppCatalog(Dispatcher ui)
     {
         _ui = ui;
+        // A picture chosen (or taken back) for a program: every program's icon is fetched again.
+        CustomIcons.Changed += () => { foreach (var item in _byId.Values.ToList()) LoadIcon(item, item.App.LaunchPath); };
         // One STA worker for the Apps folder and icons: Windows' shell objects want an STA thread,
         // and the UI thread must never wait on them.
         var worker = new Thread(() =>
@@ -477,6 +479,12 @@ internal sealed class AppCatalog
     /// <summary>Fetches the item's icon on the worker thread and hands it to the UI when ready.</summary>
     public void LoadIcon(IconItem item, string path)
     {
+        // A picture the user chose comes first.
+        if (CustomIcons.Find(item is AppItem a ? CustomIcons.KeysOf(a.App) : [path]) is { } own)
+        {
+            item.Icon = own;
+            return;
+        }
         _work.Add(() =>
         {
             // A large, sharp icon from Windows' image factory; the 32-pixel icon when it has none.

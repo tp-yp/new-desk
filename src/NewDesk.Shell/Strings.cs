@@ -94,6 +94,11 @@ internal static class Strings
     public const string WidgetSmall = "קטן";
     public const string WidgetLarge = "גדול";
     public const string WidgetMedium = "בינוני";
+    public const string IconChoose = "בחירת סמל";
+    public const string IconFilter = "תמונות";
+    public const string IconUnreadable = "לא ניתן לקרוא את התמונה הזו. נסו קובץ PNG או ICO.";
+    public const string IconChange = "החלף סמל...";
+    public const string IconReset = "החזר את הסמל המקורי";
     public const string WidgetRemove = "הסר מהשולחן";
     public const string MenuAddWidget = "הוסף ווידג'ט";
     public const string MenuGroup = "קבץ לתיקייה";
