@@ -67,6 +67,8 @@ public class ExitCodeAndArgsTests
     [InlineData(0, true)]
     [InlineData(2, true)]
     [InlineData(3, true)]
+    [InlineData(4, true)] // could not start: no restart, a crash report instead
+    [InlineData(5, true)] // not Windows 11
     [InlineData(1, false)]
     [InlineData(-1, false)]
     [InlineData(unchecked((int)0xE0434352), false)] // .NET unhandled exception

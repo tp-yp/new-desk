@@ -45,7 +45,7 @@ jobs:
           $logs = "$env:LOCALAPPDATA/NewDesk/logs"
           "---- shell.log"; Get-Content "$logs/shell.log" -ErrorAction SilentlyContinue | Select-Object -Last 150
           "---- watchdog.log"; Get-Content "$logs/watchdog.log" -ErrorAction SilentlyContinue
-          Get-ChildItem "$env:LOCALAPPDATA/NewDesk" -Filter 'crash-*.txt' -ErrorAction SilentlyContinue | ForEach-Object { "---- $($_.Name)"; Get-Content $_.FullName }
+          Get-Content "$env:LOCALAPPDATA/NewDesk/NewDesk-crash-report.txt" -ErrorAction SilentlyContinue
           $q = Start-Process out/NewDesk/NewDesk.Shell.exe -ArgumentList '--exit' -PassThru
           $q.WaitForExit(30000) | Out-Null
           Start-Sleep -Seconds 3
@@ -69,7 +69,9 @@ jobs:
         run: |
           [xml]$props = Get-Content Directory.Build.props
           $version = ($props.Project.PropertyGroup | Where-Object { $_.VersionPrefix } | Select-Object -First 1).VersionPrefix
-          $short = ($version -split '\.')[0..1] -join '.'
+          # 1.0.0 -> "1.0", 1.0.1 -> "1.0.1" (a fix release keeps its third number in the file names).
+          $parts = $version -split '\.'
+          $short = if ($parts.Count -ge 3 -and $parts[2] -ne '0') { $version } else { $parts[0..1] -join '.' }
           "VERSION=$version" >> $env:GITHUB_ENV
           "SHORT_VERSION=$short" >> $env:GITHUB_ENV
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1

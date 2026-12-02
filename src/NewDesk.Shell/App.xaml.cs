@@ -44,6 +44,15 @@ public partial class App : Application
             return;
         }
 
+        if (!CrashReport.IsWindows11 && !e.Args.Contains(ExitFlag) && !e.Args.Contains(UninstallFlag))
+        {
+            Log.Write($"Not Windows 11 ({Environment.OSVersion.VersionString}); closing without changing anything.");
+            MessageBox.Show(Strings.NotWindows11Message, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information,
+                MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            Shutdown(ShellExitCodes.NotWindows11);
+            return;
+        }
+
         if (Array.IndexOf(e.Args, ScreenshotsFlag) is var at and >= 0)
         {
             Shutdown(Screenshots.Run(at + 1 < e.Args.Length ? e.Args[at + 1] : "screenshots"));
@@ -73,7 +82,21 @@ public partial class App : Application
 
         ListenForExitRequests();
         AppDomain.CurrentDomain.UnhandledException += (_, args) => RestoreWindows($"unhandled exception: {args.ExceptionObject}");
-        DispatcherUnhandledException += (_, args) => RestoreWindows($"UI thread exception: {args.Exception}");
+        var started = Stopwatch.StartNew();
+        DispatcherUnhandledException += (_, args) =>
+        {
+            RestoreWindows($"UI thread exception: {args.Exception}");
+            // An error while the first windows are still being laid out and drawn would only happen
+            // again on a restart: close the way a failed start does (the watchdog tells the user).
+            if (started.Elapsed < StartupGrace && !IsExiting)
+            {
+                args.Handled = true;
+                IsExiting = true;
+                Log.Write("The error came while NewDesk was still starting; closing as a failed start.");
+                if (IsOnlyShell) ExplorerShell.Start("NewDesk could not start", forGood: false);
+                Shutdown(ShellExitCodes.StartupFailed);
+            }
+        };
         AppDomain.CurrentDomain.ProcessExit += (_, _) => RestoreWindows("process exit");
 
         if (!EnsureWatchdog())
@@ -83,6 +106,30 @@ public partial class App : Application
             return;
         }
 
+        try
+        {
+            StartEverything(e);
+        }
+        catch (Exception ex)
+        {
+            // Whatever failed would fail again on a restart: give Windows back and let the watchdog tell
+            // the user (with a crash report) instead of flickering through restarts.
+            Log.Write($"Startup FAILED: {ex}");
+            IsExiting = true;
+            RestoreWindows("startup failed");
+            if (IsOnlyShell) ExplorerShell.Start("NewDesk could not start", forGood: false);
+            Shutdown(ShellExitCodes.StartupFailed);
+            return;
+        }
+
+        base.OnStartup(e);
+    }
+
+    /// <summary>An error this soon after starting counts as NewDesk not being able to start at all.</summary>
+    private static readonly TimeSpan StartupGrace = TimeSpan.FromSeconds(20);
+
+    private void StartEverything(StartupEventArgs e)
+    {
         // A work area left moved by an earlier run that could not clean up (both NewDesk and its
         // watchdog stopped): back to Explorer's before NewDesk reads where Explorer's taskbar is.
         WorkArea.RestoreSaved();
@@ -103,8 +150,7 @@ public partial class App : Application
         StartStartMenu();
         StartDesktop();
         if (IsOnlyShell) StartShellDuties(runStartup: e.Args.Contains(LogonShell.StartupFlag));
-
-        base.OnStartup(e);
+        Log.Write("Started.");
     }
 
     /// <summary>

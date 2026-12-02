@@ -420,5 +420,6 @@ internal static class Strings
     public const string CrashButton = "בדיקה: קריסה מדומה";
     public const string CrashConfirm = "התוכנה תיסגר בכוח, כדי לבדוק שהשומר מחזיר את שורת המשימות ומפעיל אותה מחדש. להמשיך?";
     public const string SafeModeMessage = "מצב בטוח: Shift היה לחוץ בהפעלה, ולכן NewDesk לא שינה כלום ונסגר.";
+    public const string NotWindows11Message = "NewDesk מיועדת ל-Windows 11 בלבד, והמחשב הזה מריץ גרסה קודמת של Windows. התוכנה נסגרה בלי לשנות דבר.";
     public const string NoWatchdogMessage = "לא נמצא תהליך השומר (NewDesk.Watchdog.exe) ליד התוכנה, ולכן NewDesk לא מסתיר את שורת המשימות ונסגר.";
 }

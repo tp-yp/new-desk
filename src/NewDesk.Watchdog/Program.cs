@@ -36,9 +36,10 @@ internal static class Program
             return 0;
         }
 
+        string? failure = null;
         try
         {
-            Watch(parsed);
+            failure = Watch(parsed);
         }
         catch (Exception ex)
         {
@@ -50,8 +51,17 @@ internal static class Program
             ExplorerTaskbar.Restore();
             ExplorerTaskbar.AnnounceTaskbarCreated();
         }
+        if (failure is not null) Tell(failure);
         return 0;
     }
+
+    /// <summary>NewDesk could not run: a crash report, and a message in Hebrew that says so and where it is.</summary>
+    private static void Tell(string failure) =>
+        CrashReport.WriteAndTell(failure, failure == StartupFailedText
+            ? "NewDesk לא הצליח לעלות במחשב הזה, ולכן נסגר. Windows חזר לעבוד כרגיל."
+            : "NewDesk קרס כמה פעמים ברציפות, ולכן נסגר. Windows חזר לעבוד כרגיל.");
+
+    private const string StartupFailedText = "NewDesk could not start";
 
     /// <summary>
     /// The watchdog is the user's sign-in shell. It starts NewDesk as the only shell and watches it.
@@ -64,6 +74,7 @@ internal static class Program
         Log.Write("Started as the sign-in shell.");
         var reason = "NewDesk stopped";
         var forGood = false;
+        string? tell = null;
         using var mutex = new Mutex(initiallyOwned: true, Names.WatchdogMutex, out var createdNew);
         try
         {
@@ -116,9 +127,10 @@ internal static class Program
                 return;
             }
             Log.Write($"NewDesk started as the only shell (pid {shell.Id}).");
-            if (Watch(new WatchdogArgs(shell.Id, shellPath), logon: true))
+            if (Watch(new WatchdogArgs(shell.Id, shellPath), logon: true) is { } failed)
             {
-                reason = "NewDesk crashed too often";
+                reason = failed;
+                tell = failed;
                 forGood = true;
                 healthy.Change(Timeout.Infinite, Timeout.Infinite);
             }
@@ -134,6 +146,7 @@ internal static class Program
             if (!ExplorerShell.IsRunning()) ExplorerShell.Start(reason, forGood);
             else if (forGood) ShellRegistry.Uninstall(reason);
         }
+        if (tell is not null) Tell(tell);
     }
 
     private static string FailuresFile => Path.Combine(
@@ -158,8 +171,11 @@ internal static class Program
         }
     }
 
-    /// <summary>Watches (and restarts) the shell. Returns true when it gave up after too many crashes.</summary>
-    private static bool Watch(WatchdogArgs args, bool logon = false)
+    /// <summary>
+    /// Watches (and restarts) the shell. Returns null when the shell stopped on purpose, or what went wrong
+    /// when it gave up (NewDesk could not start, or crashed too often).
+    /// </summary>
+    private static string? Watch(WatchdogArgs args, bool logon = false)
     {
         var policy = new RestartPolicy();
         using var cleanExit = new EventWaitHandle(false, EventResetMode.ManualReset, Names.CleanExitEvent);
@@ -177,7 +193,7 @@ internal static class Program
             catch (ArgumentException)
             {
                 Log.Write($"Shell pid {pid} is gone before it could be watched.");
-                return false;
+                return null;
             }
 
             using (shell)
@@ -196,23 +212,28 @@ internal static class Program
                 ExplorerTaskbar.AnnounceTaskbarCreated();
 
                 var signalled = cleanExit.WaitOne(0);
+                if (!signalled && exitCode == ShellExitCodes.StartupFailed)
+                {
+                    Log.Write("Shell could not start; not restarting it (it would fail again).");
+                    return StartupFailedText;
+                }
                 if (signalled || exitCode is { } code && ShellExitCodes.IsDeliberate(code))
                 {
                     Log.Write($"Shell exited on purpose (code {exitCode?.ToString() ?? "unknown"}, signalled: {signalled}).");
-                    return false;
+                    return null;
                 }
 
                 Log.Write($"Shell crashed (exit code {exitCode?.ToString() ?? "unknown"}). Taskbar restored.");
                 if (!policy.RecordCrashAndCheck(DateTimeOffset.Now))
                 {
                     Log.Write($"Shell crashed {policy.MaxCrashes} times within {policy.Window.TotalMinutes:0} minutes. Giving up; Windows stays on its normal taskbar.");
-                    return true;
+                    return "NewDesk crashed too often";
                 }
 
                 if (!File.Exists(args.ShellPath))
                 {
                     Log.Write($"Cannot restart: {args.ShellPath} not found.");
-                    return true;
+                    return "NewDesk could not be restarted (file missing)";
                 }
 
                 var restart = new ProcessStartInfo(args.ShellPath) { UseShellExecute = false };
@@ -222,7 +243,7 @@ internal static class Program
                 if (restarted is null)
                 {
                     Log.Write("Restart failed to start a process.");
-                    return true;
+                    return "NewDesk could not be restarted";
                 }
                 pid = restarted.Id;
                 Log.Write($"Restarted shell as pid {pid}.");
