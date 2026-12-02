@@ -324,8 +324,9 @@ internal static partial class WidgetViews
                 list.Children.Add(none);
                 return;
             }
+            // Every kept headline, each with its picture, in both sizes.
             foreach (var headline in OnlineFeeds.Headlines)
-                list.Children.Add(HeadlineButton(headline, picture: !small, null));
+                list.Children.Add(HeadlineButton(headline, picture: true, null));
         });
         return panel;
     }
@@ -353,6 +354,8 @@ internal static partial class WidgetViews
                 {
                     Width = 72, Height = 48, CornerRadius = new CornerRadius(Look.IsMaterial ? 12 : 6), Margin = new Thickness(0, 0, 10, 0),
                     Background = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill }, VerticalAlignment = VerticalAlignment.Top,
+                    // Not mirrored in a right-to-left (Hebrew) layout.
+                    FlowDirection = FlowDirection.LeftToRight,
                 };
                 bitmap.DownloadFailed += (_, _) => image.Visibility = Visibility.Collapsed;
                 DockPanel.SetDock(image, Dock.Left);
@@ -389,6 +392,7 @@ internal static partial class WidgetViews
         var list = new Grid();
         list.ColumnDefinitions.Add(new ColumnDefinition());
         list.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        list.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var note = Text(Strings.ZmanimNote, 10, subtle: true);
         note.TextWrapping = TextWrapping.Wrap;
         note.Margin = new Thickness(0, 6, 0, 0);
@@ -398,7 +402,7 @@ internal static partial class WidgetViews
         panel.Children.Add(list);
         if (!small) panel.Children.Add(note);
         var shownFor = "";
-        return Ticking(panel, TimeSpan.FromSeconds(30), () =>
+        void Update()
         {
             var where = OnlineFeeds.Location;
             var now = DateTime.Now;
@@ -411,7 +415,7 @@ internal static partial class WidgetViews
             var from = small ? Math.Max(0, Math.Min(next < 0 ? 0 : next, times.Count - 5)) : 0;
             var shown = small ? times.Skip(from).Take(5).ToList() : times;
             place.Text = $"{where.Name} · {times[0].When.ToString("ddd d/M", CultureInfo.CurrentCulture)}";
-            var key = $"{where.Name}|{times[0].When.Date:d}|{next}|{small}";
+            var key = $"{where.Name}|{times[0].When.Date:d}|{next}|{small}|{string.Join(",", ReminderService.All.Where(r => r.Daily).Select(r => r.Zman + r.MinutesBefore))}";
             if (key == shownFor) return;
             shownFor = key;
             list.Children.Clear();
@@ -431,8 +435,59 @@ internal static partial class WidgetViews
                 Grid.SetColumn(time, 1);
                 list.Children.Add(label);
                 list.Children.Add(time);
+                var bell = ZmanBell(name);
+                Grid.SetRow(bell, i);
+                Grid.SetColumn(bell, 2);
+                list.Children.Add(bell);
             }
-        });
+        }
+        // The bells follow the reminders at once (set here or removed in the reminders widget).
+        Follow(panel, h => ReminderService.Changed += h, h => ReminderService.Changed -= h, Update);
+        return Ticking(panel, TimeSpan.FromSeconds(30), Update);
+    }
+
+    private static readonly int[] ZmanReminderMinutes = [0, 5, 10, 15, 20, 30, 45, 60];
+
+    /// <summary>
+    /// A bell beside a time of the day: lit when a fixed daily reminder is set for it. A click offers
+    /// reminders at that time or a few minutes before it, every day.
+    /// </summary>
+    private static Button ZmanBell(string zman)
+    {
+        var set = ReminderService.DailyFor(zman);
+        var glyph = Glyph(set.Count > 0 ? "\uEA8F" : "\uE7ED", 11);
+        glyph.Foreground = set.Count > 0 ? Look.Accent : Look.SubtleText;
+        Button? bell = null;
+        bell = FlatButton(glyph, () =>
+        {
+            var menu = new ContextMenu { PlacementTarget = bell, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            menu.Items.Add(new MenuItem { Header = $"{Strings.ZmanRemind} ({zman})", IsEnabled = false, FontWeight = FontWeights.SemiBold });
+            menu.Items.Add(new Separator());
+            var now = ReminderService.DailyFor(zman);
+            foreach (var minutes in ZmanReminderMinutes)
+            {
+                var m = minutes;
+                var item = new MenuItem
+                {
+                    Header = m == 0 ? Strings.ZmanRemindAt : string.Format(CultureInfo.CurrentCulture, Strings.ZmanRemindBefore, m),
+                    IsCheckable = true, IsChecked = now.Contains(m),
+                };
+                item.Click += (_, _) => ReminderService.ToggleDaily(zman, m);
+                menu.Items.Add(item);
+            }
+            if (now.Count > 0)
+            {
+                menu.Items.Add(new Separator());
+                var none = new MenuItem { Header = Strings.ZmanRemindNone };
+                none.Click += (_, _) => ReminderService.RemoveDaily(zman);
+                menu.Items.Add(none);
+            }
+            menu.IsOpen = true;
+        }, Strings.ZmanRemind);
+        bell.Padding = new Thickness(5, 1, 5, 1);
+        bell.Margin = new Thickness(4, 0, 0, 0);
+        bell.VerticalAlignment = VerticalAlignment.Center;
+        return bell;
     }
 
     // ---- The computer ----
@@ -639,7 +694,7 @@ internal static partial class WidgetViews
                 remove.Padding = new Thickness(5);
                 DockPanel.SetDock(remove, Dock.Right);
                 row.Children.Add(remove);
-                var at = Text(When(reminder.When), 11, subtle: true);
+                var at = Text(reminder.Daily ? $"{Strings.WidgetEveryDay} {reminder.When.ToString("t", CultureInfo.CurrentCulture)}" : When(reminder.When), 11, subtle: true);
                 at.Margin = new Thickness(8, 0, 4, 0);
                 at.VerticalAlignment = VerticalAlignment.Center;
                 DockPanel.SetDock(at, Dock.Right);
@@ -793,12 +848,56 @@ internal static class ReminderService
         if (_all.RemoveAll(r => r.Id == id) > 0) Save();
     }
 
+    /// <summary>The fixed daily reminders set for this time of the day (their minutes before it).</summary>
+    public static IReadOnlyList<int> DailyFor(string zman) =>
+        _all.Where(r => r.Zman == zman).Select(r => r.MinutesBefore).Order().ToList();
+
+    /// <summary>Turns a fixed daily reminder <paramref name="minutesBefore"/> minutes before <paramref name="zman"/> on or off.</summary>
+    public static void ToggleDaily(string zman, int minutesBefore)
+    {
+        if (_all.RemoveAll(r => r.Zman == zman && r.MinutesBefore == minutesBefore) == 0)
+        {
+            var text = minutesBefore == 0 ? zman : string.Format(CultureInfo.CurrentCulture, Strings.ZmanRemindText, minutesBefore, zman);
+            _all.Add(new Reminder { Text = text, Zman = zman, MinutesBefore = minutesBefore, When = NextDaily(zman, minutesBefore, DateTime.Now) });
+            Log.Write($"Reminders: daily reminder {minutesBefore} min before {zman}.");
+        }
+        Save();
+    }
+
+    public static void RemoveDaily(string zman)
+    {
+        if (_all.RemoveAll(r => r.Zman == zman) > 0) Save();
+    }
+
+    /// <summary>The next time after <paramref name="after"/> that is <paramref name="minutesBefore"/> minutes before the day's <paramref name="zman"/>, in the user's town.</summary>
+    private static DateTime NextDaily(string zman, int minutesBefore, DateTime after)
+    {
+        for (var day = 0; day < 4; day++)
+        {
+            var times = Zmanim.Of(OnlineFeeds.Location, after.Date.AddDays(day));
+            var match = times.FindIndex(t => t.Name == zman);
+            if (match < 0) continue;
+            var at = times[match].When.AddMinutes(-minutesBefore);
+            if (at > after) return at;
+        }
+        return after.AddDays(1);
+    }
+
     private static void Check()
     {
-        var due = ReminderTime.Due(_all, DateTime.Now);
+        var now = DateTime.Now;
+        var due = ReminderTime.Due(_all, now);
         if (due.Count == 0) return;
         foreach (var reminder in due)
         {
+            if (reminder.Daily)
+            {
+                // Rings only when it is on time (a computer that was off does not ring old ones), then
+                // waits for tomorrow's.
+                if (now - reminder.When < TimeSpan.FromMinutes(10)) Ring(reminder.Text, reminder);
+                reminder.When = NextDaily(reminder.Zman!, reminder.MinutesBefore, now.AddMinutes(1));
+                continue;
+            }
             _all.Remove(reminder);
             Ring(reminder.Text, reminder);
         }

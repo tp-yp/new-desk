@@ -74,6 +74,12 @@ internal static class Strings
     public const string WidgetReminderClose = "סגור";
     public const string WidgetNoReminders = "אין תזכורות.";
     public const string WidgetTomorrow = "מחר";
+    public const string ZmanRemind = "תזכורת קבועה כל יום";
+    public const string ZmanRemindAt = "בדיוק בזמן";
+    public const string ZmanRemindBefore = "{0} דקות לפני";
+    public const string ZmanRemindText = "{0} דקות לפני {1}";
+    public const string ZmanRemindNone = "בלי תזכורת";
+    public const string WidgetEveryDay = "כל יום";
     public const string WidgetIn10 = "בעוד 10 דק'";
     public const string WidgetIn30 = "בעוד 30 דק'";
     public const string WidgetIn60 = "בעוד שעה";

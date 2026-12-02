@@ -66,7 +66,8 @@ internal static partial class WidgetViews
                 Height = small ? 132 : 250,
                 CornerRadius = new CornerRadius(Look.IsMaterial ? 18 : Look.IsMac ? 12 : 6),
                 Background = Look.Hover,
-                ToolTip = null,
+                // The card is laid out right to left in Hebrew, which would show the picture mirrored.
+                FlowDirection = FlowDirection.LeftToRight,
             };
             Children.Add(_picture);
             _message = Text("", 12, subtle: true);

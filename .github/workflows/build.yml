@@ -85,6 +85,10 @@ jobs:
         shell: pwsh
         run: ./tools/ci-start-for-real.ps1 out/NewDesk
 
+      - name: Headlines are read again on time
+        shell: pwsh
+        run: ./tools/ci-news-refresh.ps1 out/NewDesk
+
       # Starts the packaged shell in self-check mode: loads every assembly and builds the taskbar
       # without showing or hiding anything. Catches packages that would crash on the test PC.
       - name: Self-check the package
@@ -132,8 +136,11 @@ jobs:
       # The same builds as a release: a pre-release named after the branch for work branches (replaced
       # on every push), and "latest" for main. Releases download from GitHub's fast file servers.
       # Only on push: a pull request run's token may not write releases.
+      # Releases only when asked: "latest" when main changes (a merge the user approved), and a test
+      # pre-release of a work branch only when the workflow is started by hand on it. Ordinary pushes
+      # to work branches leave just the artifact above.
       - name: Publish as a release
-        if: github.event_name == 'push'
+        if: (github.event_name == 'push' && github.ref_name == 'main') || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh

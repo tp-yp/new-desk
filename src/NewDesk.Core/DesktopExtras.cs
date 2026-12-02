@@ -208,6 +208,15 @@ public sealed class Reminder
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..12];
     public string Text { get; set; } = "";
     public DateTime When { get; set; }
+
+    /// <summary>A fixed reminder that comes back every day at a time of the day (its name, e.g. "שקיעה"); null for a one-time reminder.</summary>
+    public string? Zman { get; set; }
+
+    /// <summary>For a fixed reminder: how many minutes before that time.</summary>
+    public int MinutesBefore { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Daily => Zman is not null;
 }
 
 public static class ReminderTime

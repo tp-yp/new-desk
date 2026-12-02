@@ -305,7 +305,16 @@ internal sealed class WidgetsPanel : PanelWindow
     }
 
     /// <summary>As tall as the screen allows; the rest scrolls.</summary>
-    protected override void FitHeight(double room) => FitList(_scroll, room, double.PositiveInfinity);
+    protected override void FitHeight(double room)
+    {
+        // The board is all one scrolling list: it gets the whole room, less the sheet's own frame. (Measuring
+        // the rest of the panel, as other panels do, sometimes came out as the whole board, which left
+        // the list at its smallest, a strip just above the bar.)
+        var frame = Content is Border sheet
+            ? sheet.Padding.Top + sheet.Padding.Bottom + sheet.BorderThickness.Top + sheet.BorderThickness.Bottom
+            : 0;
+        _scroll.MaxHeight = Math.Max(160, room - frame - 2);
+    }
 
     protected override void OnHidden()
     {

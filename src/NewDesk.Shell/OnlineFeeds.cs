@@ -101,7 +101,8 @@ internal static class OnlineFeeds
             // Always the site's newest list, not a copy a cache on the way kept from earlier.
             Http.DefaultRequestHeaders.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
             Http.DefaultRequestHeaders.Pragma.ParseAdd("no-cache");
-            _timer = new DispatcherTimer(UiSettings.Current.NewsInterval, DispatcherPriority.Background, (_, _) => Refresh(), ui);
+            // Normal priority: a background one can wait behind a busy screen; the timer's own reading is always due.
+            _timer = new DispatcherTimer(UiSettings.Current.NewsInterval, DispatcherPriority.Normal, (_, _) => Refresh(onTime: true), ui);
             UiSettings.Changed += () => ui.BeginInvoke(() =>
             {
                 // The user may have changed how often: the timer follows.
@@ -120,7 +121,7 @@ internal static class OnlineFeeds
 
     private static string _lastKey = "";
 
-    public static void Refresh()
+    public static void Refresh(bool onTime = false)
     {
         var settings = UiSettings.Current;
         if (!settings.WidgetsOnline)
@@ -137,8 +138,14 @@ internal static class OnlineFeeds
         // A settings change that touches something else (the clock, the bar) does not read again.
         var feeds = settings.AllNewsFeeds;
         var key = $"{settings.WeatherPlace}|{string.Join("|", feeds)}";
-        var due = key != _lastKey || DateTime.UtcNow - _lastRead >= settings.NewsInterval * 0.9;
-        if (_busy || !due) return;
+        var due = onTime || key != _lastKey || DateTime.UtcNow - _lastRead >= settings.NewsInterval * 0.9;
+        if (!due) return;
+        if (_busy)
+        {
+            // A reading that never came back (it cannot take longer than the 15 s timeout) does not block the next.
+            if (DateTime.UtcNow - _lastRead < TimeSpan.FromMinutes(2)) return;
+            Log.Write("Widgets: the last reading did not finish; reading again.");
+        }
         _busy = true;
         // Other sites than last time: their headlines start a new list instead of joining the old one.
         var otherSites = key != _lastKey;
