@@ -90,7 +90,7 @@ NewDesk חינמי **לשימוש אישי שאינו מסחרי**, לפי [Poly
 NewDesk משתמש ברכיבי קוד פתוח, וכל אחד מהם נשאר תחת הרישיון שלו:
 [ManagedShell](https://github.com/cairoshell/ManagedShell) (Apache-2.0),
 [OpenMcdf](https://github.com/ironfede/openmcdf) (MPL-2.0),
-[Zmanim](https://www.nuget.org/packages/Zmanim) (גרסת .NET של [KosherJava](http://www.kosherjava.com/zmanim-project/)) , LGPL, כספרייה נפרדת שאפשר להחליף),
+[Zmanim](https://www.nuget.org/packages/Zmanim) (גרסת .NET של [KosherJava](http://www.kosherjava.com/zmanim-project/), LGPL, כספרייה נפרדת שאפשר להחליף),
 Microsoft.Data.Sqlite (MIT) ו־SQLitePCLRaw (Apache-2.0). NewDesk עובד גם עם [Files](https://github.com/files-community/Files) (MIT), שהיא תוכנה נפרדת.
 
 ## לבנות מהקוד
