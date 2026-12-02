@@ -134,7 +134,12 @@ public sealed class SettingsWindow : Window
         }
         else
         {
-            bar.Children.Add(Label(Strings.SetAlignment));
+            bar.Children.Add(Label(Strings.SetBarEdge));
+            bar.Children.Add(Choice(
+                [(NewDesk.Core.BarEdge.Bottom, Strings.SetBarEdgeBottom), (NewDesk.Core.BarEdge.Top, Strings.SetBarEdgeTop)],
+                s.TaskbarEdge is NewDesk.Core.BarEdge.Top ? NewDesk.Core.BarEdge.Top : NewDesk.Core.BarEdge.Bottom,
+                value => { UiSettings.Current.TaskbarEdge = value; SaveLook(); }));
+            bar.Children.Add(Label(Strings.SetAlignment, top: 16));
             bar.Children.Add(Choice(
                 [(NewDesk.Core.AppsAlignment.Center, Strings.SetAlignCenter), (NewDesk.Core.AppsAlignment.Start, Strings.SetAlignStart)],
                 s.AppsAlignment, value => { UiSettings.Current.AppsAlignment = value; UiSettings.Save(); }));

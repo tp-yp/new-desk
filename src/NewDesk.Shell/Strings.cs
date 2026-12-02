@@ -204,6 +204,9 @@ internal static class Strings
     public const string SetTransparencyLevel = "רמת השקיפות";
     public const string SetTransparencyPerLook = "נשמר לסגנון הזה בלבד: לכל סגנון שקיפות משלו.";
     public const string SetTaskbar = "שורת המשימות";
+    public const string SetBarEdge = "מיקום השורה במסך";
+    public const string SetBarEdgeBottom = "למטה";
+    public const string SetBarEdgeTop = "למעלה";
     public const string SetAlignment = "מיקום סמלי היישומים";
     public const string SetAlignCenter = "במרכז";
     public const string SetAlignStart = "בצד";

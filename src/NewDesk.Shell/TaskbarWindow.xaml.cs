@@ -88,16 +88,24 @@ public partial class TaskbarWindow : AppBarWindow
 
     /// <summary>Menus open away from the screen edge: up from a bottom bar, down from the top bar.</summary>
     private System.Windows.Controls.Primitives.PlacementMode MenuSide =>
-        Role == BarRole.TopBar ? System.Windows.Controls.Primitives.PlacementMode.Bottom : System.Windows.Controls.Primitives.PlacementMode.Top;
+        IsTopEdge ? System.Windows.Controls.Primitives.PlacementMode.Bottom : System.Windows.Controls.Primitives.PlacementMode.Top;
+
+    /// <summary>The Mac look's top bar, or a taskbar the user moved to the top of the screen.</summary>
+    public bool IsTopEdge { get; }
+
+    /// <summary>The screen edge a bar of this kind sits on.</summary>
+    private static bool AtTop(BarRole role) =>
+        role == BarRole.TopBar || (role == BarRole.Taskbar && UiSettings.Current.MainEdge == NewDesk.Core.BarEdge.Top);
 
     public TaskbarWindow(ShellManager shell, NetworkStatus network, SystemStatus status, AppBarScreen screen, string? hotkey, BarRole role = BarRole.Taskbar)
         : base(shell.AppBarManager, shell.ExplorerHelper, shell.FullScreenHelper, screen,
-               role == BarRole.TopBar ? AppBarEdge.Top : AppBarEdge.Bottom, AppBarMode.None, HeightFor(role))
+               AtTop(role) ? AppBarEdge.Top : AppBarEdge.Bottom, AppBarMode.None, HeightFor(role))
     {
         RequiresScreenEdge = true;
         // As the only shell, NewDesk sets the work area itself (ApplyWorkArea); ManagedShell must not reset it.
         DeferWorkArea = App.IsOnlyShell;
         Role = role;
+        IsTopEdge = AtTop(role);
 
         var theme = Look = Theme.Current;
         TextBrush = theme.Text;
@@ -1328,7 +1336,7 @@ public partial class TaskbarWindow : AppBarWindow
     private void KeepWorkArea()
     {
         if (!ManagesWorkArea || Handle == 0 || AllowClose) return;
-        Reserved[this] = (Screen.DeviceName, Role == BarRole.TopBar, (int)Math.Round(DesiredHeight * DpiScale));
+        Reserved[this] = (Screen.DeviceName, IsTopEdge, (int)Math.Round(DesiredHeight * DpiScale));
         ApplyWorkArea(this);
     }
 
