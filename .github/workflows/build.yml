@@ -34,6 +34,25 @@ jobs:
           Copy-Item tools/restore-explorer.cmd out/NewDesk/
           if (-not (Test-Path out/NewDesk/NewDesk.Watchdog.exe)) { throw "watchdog missing from the package" }
 
+      # Starts the packaged shell for real, as a user would on a fresh PC (no settings yet), lets it run,
+      # and fails if it crashed (the watchdog logs every crash). Then closes it the clean way.
+      - name: Start the package for real
+        shell: pwsh
+        run: |
+          $p = Start-Process out/NewDesk/NewDesk.Shell.exe -PassThru
+          Start-Sleep -Seconds 45
+          $alive = -not $p.HasExited
+          $logs = "$env:LOCALAPPDATA/NewDesk/logs"
+          "---- shell.log"; Get-Content "$logs/shell.log" -ErrorAction SilentlyContinue | Select-Object -Last 150
+          "---- watchdog.log"; Get-Content "$logs/watchdog.log" -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:LOCALAPPDATA/NewDesk" -Filter 'crash-*.txt' -ErrorAction SilentlyContinue | ForEach-Object { "---- $($_.Name)"; Get-Content $_.FullName }
+          $q = Start-Process out/NewDesk/NewDesk.Shell.exe -ArgumentList '--exit' -PassThru
+          $q.WaitForExit(30000) | Out-Null
+          Start-Sleep -Seconds 3
+          $crashed = Select-String -Path "$logs/watchdog.log" -Pattern 'crashed' -Quiet -ErrorAction SilentlyContinue
+          if (-not $alive -or $crashed) { throw "NewDesk did not stay up (alive: $alive, crashed: $crashed)" }
+          Remove-Item -Recurse -Force "$env:LOCALAPPDATA/NewDesk/logs" -ErrorAction SilentlyContinue
+
       # Starts the packaged shell in self-check mode: loads every assembly and builds the taskbar
       # without showing or hiding anything. Catches packages that would crash on the test PC.
       - name: Self-check the package
