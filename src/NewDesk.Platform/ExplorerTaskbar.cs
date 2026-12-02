@@ -99,6 +99,9 @@ public static class ExplorerTaskbar
             }
         }
         Log.Write($"Restored {count} Explorer taskbar window(s).");
+        // Windows hidden on NewDesk's other virtual desktops: all back in view.
+        try { DesktopWindows.ShowAllHidden(); }
+        catch (Exception ex) { Log.Write($"Showing hidden windows failed: {ex.Message}"); }
         // Windows' taskbar was set to hide itself by NewDesk (for a bar at another edge): back as it was.
         UseAutoHide(false);
         // A taskbar height the user picked in NewDesk may have moved the work area: put it back.

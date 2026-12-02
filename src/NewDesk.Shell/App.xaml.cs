@@ -150,6 +150,7 @@ public partial class App : Application
         StartTaskbars();
         StartStartMenu();
         StartDesktop();
+        StartClipboard();
         if (IsOnlyShell) StartShellDuties(runStartup: e.Args.Contains(LogonShell.StartupFlag));
         Log.Write("Started.");
     }
@@ -343,15 +344,36 @@ public partial class App : Application
                     new ManagedShell.Common.SupportingClasses.StartupRunner().Run();
                 }
                 catch (Exception ex) { Log.Write($"Startup programs failed: {ex.Message}"); }
+                try { StoreStartupApps.RunAll(); }
+                catch (Exception ex) { Log.Write($"Store startup apps failed: {ex.Message}"); }
             };
             later.Start();
         }
 
-        if (_winKey is not null) _winKey.Shortcut = OnWinShortcut;
+        if (_winKey is not null)
+        {
+            _winKey.Shortcut = OnWinShortcut;
+            _winKey.VolumeKey = vk =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (IsExiting) return;
+                    try { VolumeKeys.Key(vk); }
+                    catch (Exception ex) { Log.Write($"Volume key failed: {ex.Message}"); }
+                });
+                return true;
+            };
+        }
+
+        try { _virtualDesktops = new VirtualDesktops(OpenWindows); }
+        catch (Exception ex) { Log.Write($"Virtual desktops failed: {ex.Message}"); }
+
+        try { _brightnessKeys = new BrightnessKeys(Dispatcher, () => IsExiting || Panels.OpenKind == PanelKind.QuickSettings); }
+        catch (Exception ex) { Log.Write($"Brightness indicator failed: {ex.Message}"); }
 
         try
         {
-            _switcher = new WindowSwitcher(OpenWindows);
+            _switcher = new WindowSwitcher(OpenWindows) { Desktops = _virtualDesktops };
             if (_winKey is not null)
                 _winKey.Switcher = key => Dispatcher.BeginInvoke(() =>
                 {
@@ -400,10 +422,27 @@ public partial class App : Application
     /// The Windows-key shortcuts Explorer answers (called from the keyboard hook: only decides, the work
     /// is done on the UI thread). Shortcuts Windows answers itself (Win+L, Win+V, Win+period...) are left alone.
     /// </summary>
-    private bool OnWinShortcut(uint key, bool shift)
+    private bool OnWinShortcut(uint key, bool shift, bool ctrl)
     {
+        const uint VK_LEFT = 0x25, VK_RIGHT = 0x27, VK_F4 = 0x73, VK_SNAPSHOT = 0x2C;
+        if (ctrl)
+        {
+            // Virtual desktops, as in Windows; with Shift the window in front goes along.
+            Action? desktop = key switch
+            {
+                'D' when !shift => () => _virtualDesktops?.AddAndSwitch(),
+                VK_F4 when !shift => () => { if (_virtualDesktops is { } d) d.Close(d.Current); },
+                VK_LEFT => () => _virtualDesktops?.Step(-1, takeWindow: shift),
+                VK_RIGHT => () => _virtualDesktops?.Step(+1, takeWindow: shift),
+                _ => null,
+            };
+            if (desktop is null || _virtualDesktops is null) return false;
+            return RunShortcut(desktop, key, shift);
+        }
         Action? action = (key, shift) switch
         {
+            ('V', false) => ToggleClipboard,
+            (VK_SNAPSHOT, false) => ShellScreenshot.FullScreen,
             ('E', false) => FilesApp.OpenHome,
             ('R', false) => ShellActions.ShowRunDialog,
             ('D', false) => () => ShellActions.ToggleDesktop(),
@@ -425,6 +464,11 @@ public partial class App : Application
             _ => null,
         };
         if (action is null) return false;
+        return RunShortcut(action, key, shift);
+    }
+
+    private bool RunShortcut(Action action, uint key, bool shift)
+    {
         Dispatcher.BeginInvoke(() =>
         {
             if (IsExiting) return;
@@ -433,6 +477,37 @@ public partial class App : Application
             catch (Exception ex) { Log.Write($"Shortcut Win+{(shift ? "Shift+" : "")}{(char)key} failed: {ex.Message}"); }
         });
         return true;
+    }
+
+    // ---- Clipboard history, virtual desktops, brightness ----
+
+    private ClipboardService? _clipboard;
+    private ClipboardPanel? _clipPanel;
+    private VirtualDesktops? _virtualDesktops;
+    private BrightnessKeys? _brightnessKeys;
+
+    /// <summary>NewDesk's virtual desktops (only while NewDesk is the only shell).</summary>
+    internal VirtualDesktops? VirtualDesktops => _virtualDesktops;
+
+    /// <summary>
+    /// The clipboard history runs always (also next to Explorer), so nothing copied is missed. Win+V opens it
+    /// while NewDesk is the shell, and also next to Explorer when the user chose so.
+    /// </summary>
+    private void StartClipboard()
+    {
+        try { _clipboard = new ClipboardService(Dispatcher); }
+        catch (Exception ex) { Log.Write($"Clipboard history failed to start: {ex.Message}"); }
+        if (!IsOnlyShell && _winKey is not null)
+            _winKey.Shortcut = (key, shift, ctrl) =>
+                key == 'V' && !shift && !ctrl && UiSettings.Current.ClipboardWinV && _clipboard is not null && RunShortcut(ToggleClipboard, key, shift);
+    }
+
+    /// <summary>Opens (or closes) the clipboard history.</summary>
+    public void ToggleClipboard()
+    {
+        if (_clipboard is null) return;
+        _clipPanel ??= new ClipboardPanel(_clipboard);
+        _clipPanel.Toggle();
     }
 
     private HwndSource? _gestureWindow;
@@ -547,6 +622,13 @@ public partial class App : Application
         if (IsExiting || _shellManager is null || _apps is null) return;
         Log.Write($"Look changed: {Theme.Current.Style}, {(Theme.Current.IsLight ? "light" : "dark")}; rebuilding windows.");
         _status?.ApplyTheme();
+        VolumeKeys.ResetPopup();
+        _virtualDesktops?.ResetLook();
+        if (_clipPanel is not null)
+        {
+            CloseQuietly(_clipPanel, "clipboard");
+            _clipPanel = null;
+        }
 
         var oldStart = _startMenu;
         _startMenu = new StartMenuWindow(_apps);

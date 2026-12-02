@@ -65,14 +65,22 @@ internal class ShellPopup : Window
     }
 }
 
-/// <summary>The volume indicator for the volume keys, at the bottom middle of the screen.</summary>
-internal sealed class VolumePopup : ShellPopup
+/// <summary>
+/// The volume and brightness indicator (what Explorer shows for the volume and brightness keys), at the
+/// bottom middle of the screen: an icon, a bar, the number. Better than Windows' own: the bar can be dragged
+/// or turned with the mouse wheel, and a click on the icon mutes (volume).
+/// </summary>
+internal sealed class LevelPopup : ShellPopup
 {
-    private readonly TextBlock _icon = new() { FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 18, VerticalAlignment = VerticalAlignment.Center };
-    private readonly ProgressBar _bar = new() { Width = 160, Height = 4, Minimum = 0, Maximum = 100, Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _value = new() { Width = 30, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center };
+    public enum Kind { Volume, Brightness }
 
-    public VolumePopup() : base(TimeSpan.FromSeconds(2))
+    private readonly TextBlock _icon = new() { FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 18, VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
+    private readonly Slider _bar = new() { Width = 180, Minimum = 0, Maximum = 100, Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, IsMoveToPointEnabled = true, Focusable = false };
+    private readonly TextBlock _value = new() { Width = 30, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center };
+    private Kind _kind;
+    private bool _muted, _updating;
+
+    public LevelPopup() : base(TimeSpan.FromSeconds(2))
     {
         var theme = Theme.Current;
         _icon.Foreground = _value.Foreground = theme.Text;
@@ -81,15 +89,54 @@ internal sealed class VolumePopup : ShellPopup
         row.Children.Add(_icon);
         row.Children.Add(_bar);
         row.Children.Add(_value);
-        Content = Card(row);
+        var card = Card(row);
+        card.CornerRadius = new CornerRadius(theme.IsMaterial ? 26 : 22);
+        card.Padding = new Thickness(18, 10, 14, 10);
+        Content = card;
+        _bar.ValueChanged += (_, e) =>
+        {
+            if (_updating) return;
+            var percent = (int)Math.Round(e.NewValue);
+            _value.Text = percent.ToString(System.Globalization.CultureInfo.CurrentCulture);
+            if (_kind == Kind.Volume)
+            {
+                if (_muted) { Audio.SetMute(false); _muted = false; }
+                Audio.SetLevel(percent / 100f);
+            }
+            else Brightness.Set(percent);
+            _icon.Text = IconFor(percent);
+        };
+        MouseWheel += (_, e) =>
+        {
+            _bar.Value = Math.Clamp(_bar.Value + (e.Delta > 0 ? 2 : -2), 0, 100);
+            e.Handled = true;
+        };
+        _icon.MouseLeftButtonUp += (_, _) =>
+        {
+            if (_kind != Kind.Volume || Audio.Read() is not { } now) return;
+            Audio.SetMute(!now.Muted);
+            ShowLevel(now.Level, !now.Muted);
+        };
     }
 
-    public void ShowLevel(float level, bool muted)
+    private string IconFor(int percent) => _kind == Kind.Brightness
+        ? (percent < 50 ? "\uEC8A" : "\uE706")
+        : _muted || percent == 0 ? "\uE74F" : percent < 34 ? "\uE993" : percent < 67 ? "\uE994" : "\uE995";
+
+    public void ShowLevel(float level, bool muted) => ShowAs(Kind.Volume, (int)Math.Round(level * 100), muted);
+
+    public void ShowBrightness(int percent) => ShowAs(Kind.Brightness, percent, false);
+
+    private void ShowAs(Kind kind, int percent, bool muted)
     {
-        var percent = (int)Math.Round(level * 100);
+        _kind = kind;
+        _muted = muted;
+        _updating = true;
         _bar.Value = muted ? 0 : percent;
+        _updating = false;
         _value.Text = percent.ToString(System.Globalization.CultureInfo.CurrentCulture);
-        _icon.Text = muted || percent == 0 ? "" : percent < 34 ? "" : percent < 67 ? "" : "";
+        _icon.Text = IconFor(percent);
+        _icon.ToolTip = kind == Kind.Volume ? Strings.OsdMuteHint : null;
         ShowFor((area, size) => new Point(area.Left + (area.Width - size.Width) / 2, area.Bottom - size.Height - 24));
     }
 }
@@ -141,9 +188,10 @@ internal sealed class NotificationPopup : ShellPopup
 }
 
 /// <summary>
-/// What Explorer does for the volume keys: Windows hands the key to the shell (a "shell hook"
-/// message) when the program in front does not use it. NewDesk changes the volume and shows its
-/// indicator. Only while NewDesk is the only shell, so the volume never changes twice.
+/// What Explorer does for the volume keys: changes the volume and shows the indicator. The keyboard's keys
+/// come from NewDesk's keyboard hook; other devices' (a mouse's or a remote's) come as a "shell hook" message,
+/// which Windows sends the shell when the program in front does not use the key. Only while NewDesk is the
+/// only shell, so the volume never changes twice.
 /// </summary>
 internal sealed class VolumeKeys : IDisposable
 {
@@ -151,7 +199,17 @@ internal sealed class VolumeKeys : IDisposable
     private const int APPCOMMAND_VOLUME_MUTE = 8, APPCOMMAND_VOLUME_DOWN = 9, APPCOMMAND_VOLUME_UP = 10;
     private readonly HwndSource _window;
     private readonly int _shellHookMessage;
-    private VolumePopup? _popup;
+
+    /// <summary>The indicator, shared with the brightness keys.</summary>
+    public static LevelPopup Popup => _popup ??= new LevelPopup();
+    private static LevelPopup? _popup;
+
+    /// <summary>Forgets the indicator (the look changed: the next one is made in the new look).</summary>
+    public static void ResetPopup()
+    {
+        _popup?.Close();
+        _popup = null;
+    }
 
     public VolumeKeys()
     {
@@ -162,29 +220,35 @@ internal sealed class VolumeKeys : IDisposable
         else Log.Write("Volume keys: NewDesk answers them.");
     }
 
-    private nint OnMessage(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    /// <summary>A volume key from the keyboard (virtual key 0xAD mute, 0xAE down, 0xAF up), on the UI thread.</summary>
+    public static void Key(uint vk) => Step(vk switch { 0xAD => APPCOMMAND_VOLUME_MUTE, 0xAE => APPCOMMAND_VOLUME_DOWN, _ => APPCOMMAND_VOLUME_UP });
+
+    private static bool Step(int command)
     {
-        if (msg != _shellHookMessage || (int)wParam != HSHELL_APPCOMMAND) return 0;
-        var command = (int)(((long)lParam >> 16) & 0x0FFF);
-        if (command is not (APPCOMMAND_VOLUME_MUTE or APPCOMMAND_VOLUME_DOWN or APPCOMMAND_VOLUME_UP)) return 0;
-        if (Audio.Read() is not { } now) return 0;
+        if (Audio.Read() is not { } now) return false;
         switch (command)
         {
             case APPCOMMAND_VOLUME_MUTE:
                 Audio.SetMute(!now.Muted);
                 break;
             case APPCOMMAND_VOLUME_UP:
+                if (now.Muted) Audio.SetMute(false);
                 Audio.SetLevel(MathF.Min(1f, MathF.Round(now.Level * 50 + 1) / 50));
                 break;
             case APPCOMMAND_VOLUME_DOWN:
                 Audio.SetLevel(MathF.Max(0f, MathF.Round(now.Level * 50 - 1) / 50));
                 break;
         }
-        if (Audio.Read() is { } after)
-        {
-            _popup ??= new VolumePopup();
-            _popup.ShowLevel(after.Level, after.Muted);
-        }
+        if (Audio.Read() is { } after) Popup.ShowLevel(after.Level, after.Muted);
+        return true;
+    }
+
+    private nint OnMessage(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        if (msg != _shellHookMessage || (int)wParam != HSHELL_APPCOMMAND) return 0;
+        var command = (int)(((long)lParam >> 16) & 0x0FFF);
+        if (command is not (APPCOMMAND_VOLUME_MUTE or APPCOMMAND_VOLUME_DOWN or APPCOMMAND_VOLUME_UP)) return 0;
+        if (!Step(command)) return 0;
         handled = true;
         return 1;
     }
@@ -192,7 +256,6 @@ internal sealed class VolumeKeys : IDisposable
     public void Dispose()
     {
         DeregisterShellHookWindow(_window.Handle);
-        _popup?.Close();
         _window.Dispose();
     }
 
@@ -204,4 +267,50 @@ internal sealed class VolumeKeys : IDisposable
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool DeregisterShellHookWindow(nint hwnd);
+}
+
+/// <summary>
+/// The brightness indicator: a laptop's brightness keys are answered by the computer itself, and Explorer only
+/// shows the indicator, by watching for brightness changes. NewDesk does the same (Windows' WMI brightness
+/// event; no admin). Not shown while the quick settings' own brightness slider is in use, nor when the
+/// screen dims by itself after a while without use.
+/// </summary>
+internal sealed class BrightnessKeys : IDisposable
+{
+    private readonly System.Management.ManagementEventWatcher? _watcher;
+
+    public BrightnessKeys(Dispatcher dispatcher, Func<bool> quiet)
+    {
+        try
+        {
+            _watcher = new System.Management.ManagementEventWatcher(
+                new System.Management.ManagementScope(@"root\WMI"),
+                new System.Management.EventQuery("SELECT * FROM WmiMonitorBrightnessEvent"));
+            _watcher.EventArrived += (_, e) =>
+            {
+                if (e.NewEvent?["Brightness"] is not byte value) return;
+                dispatcher.BeginInvoke(() =>
+                {
+                    // Windows dims the screen by itself after a while without use: no indicator for that.
+                    if (quiet() || PasteKeys.IdleTime() > TimeSpan.FromSeconds(10)) return;
+                    try { VolumeKeys.Popup.ShowBrightness(value); }
+                    catch (Exception ex) { Log.Write($"Brightness indicator failed: {ex.Message}"); }
+                });
+            };
+            _watcher.Start();
+            Log.Write("Brightness keys: NewDesk shows the indicator.");
+        }
+        catch (Exception ex) when (ex is System.Management.ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            // No built-in screen (a desktop PC): no brightness keys either.
+            Log.Write($"Brightness keys: not available here ({ex.Message}).");
+            _watcher = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        try { _watcher?.Stop(); } catch (Exception) { }
+        _watcher?.Dispose();
+    }
 }

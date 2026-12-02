@@ -177,6 +177,29 @@ internal sealed class UiSettings
     /// <summary>Folders NewDesk opens go to Files when it is installed.</summary>
     public bool OpenFoldersInFiles { get; set; } = true;
 
+    /// <summary>While NewDesk is the shell: start the Store apps that start with the computer.</summary>
+    public bool StartStoreApps { get; set; } = true;
+
+    /// <summary>The user's own on/off for single Store apps' startup tasks (by "family/task"); missing: as Windows says.</summary>
+    public Dictionary<string, bool> StoreStartup { get; set; } = [];
+
+    /// <summary>NewDesk keeps a history of what is copied.</summary>
+    public bool ClipboardHistory { get; set; } = true;
+
+    /// <summary>Days an unpinned item stays in the clipboard history (0: no time limit).</summary>
+    public int ClipboardKeepDays { get; set; } = 30;
+
+    public static readonly int[] ClipboardKeepChoices = [1, 7, 30, 90, 365, 0];
+
+    /// <summary>Pictures (and screenshots) go into the history too.</summary>
+    public bool ClipboardImages { get; set; } = true;
+
+    /// <summary>New pictures in the Screenshots folder go into the history (also screenshots that were only saved).</summary>
+    public bool ClipboardScreenshotsFolder { get; set; } = true;
+
+    /// <summary>Win+V opens NewDesk's clipboard also while Explorer runs (while NewDesk is the shell it always does).</summary>
+    public bool ClipboardWinV { get; set; } = true;
+
     /// <summary>Desktop icons snap to the grid. Off: they stay exactly where they are dropped.</summary>
     public bool DesktopAlignToGrid { get; set; } = true;
 
@@ -252,6 +275,7 @@ internal sealed class UiSettings
                 loaded.MoreNewsFeeds ??= [];
                 loaded.GlassByLook ??= [];
                 loaded.SavedTexts ??= [];
+                loaded.StoreStartup ??= [];
                 loaded.AppIcons = new Dictionary<string, string>(loaded.AppIcons ?? [], StringComparer.OrdinalIgnoreCase);
                 // "Programs close together" was on or off; now there is a middle step.
                 if (loaded.TaskbarCompact)

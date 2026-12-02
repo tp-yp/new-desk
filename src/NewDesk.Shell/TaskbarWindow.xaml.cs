@@ -839,6 +839,8 @@ public partial class TaskbarWindow : AppBarWindow
             else if (window.CanMinimize)
                 menu.Items.Add(MenuItem(Strings.WindowMinimize, window.Minimize));
             menu.Items.Add(MenuItem(Strings.WindowMaximize, window.Maximize));
+            if (App.VirtualDesktops is { } desktops)
+                foreach (var item in desktops.MenuItemsFor(window.Handle)) menu.Items.Add(item);
             menu.Items.Add(new Separator());
             menu.Items.Add(MenuItem(Strings.WindowClose, window.Close));
         }

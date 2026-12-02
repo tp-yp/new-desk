@@ -35,10 +35,16 @@ public sealed partial class WinKeyHook : IDisposable
     /// <summary>
     /// Only while NewDesk is the only shell (Explorer, which normally answers Win+E, Win+R and the
     /// like, is not running): asked for every key pressed with the Windows key held, with whether Shift
-    /// is held. Returning true takes the key (its press and release never reach the program in front).
-    /// Must return quickly; real work goes to the UI thread.
+    /// and Ctrl are held. Returning true takes the key (its press and release never reach the program in
+    /// front). Must return quickly; real work goes to the UI thread.
     /// </summary>
-    public Func<uint, bool, bool>? Shortcut { get; set; }
+    public Func<uint, bool, bool, bool>? Shortcut { get; set; }
+
+    /// <summary>
+    /// Only while NewDesk is the only shell: the keyboard's volume keys (mute, down, up: 0xAD, 0xAE, 0xAF),
+    /// pressed without the Windows key. Returning true takes the key. Must return quickly.
+    /// </summary>
+    public Func<uint, bool>? VolumeKey { get; set; }
 
     private readonly HashSet<uint> _taken = [];
 
@@ -128,6 +134,17 @@ public sealed partial class WinKeyHook : IDisposable
 
         if (!isWin && _winDown == 0 && OnSwitchKey(key, down, up)) return 1;
         if (up && _taken.Remove(key.VkCode)) return 1;
+        if (down && _winDown == 0 && key.VkCode is >= 0xAD and <= 0xAF && VolumeKey is { } volume)
+        {
+            bool taken;
+            try { taken = volume(key.VkCode); }
+            catch (Exception ex) { Log.Write($"Volume key handler failed: {ex.Message}"); taken = false; }
+            if (taken)
+            {
+                _taken.Add(key.VkCode);
+                return 1;
+            }
+        }
 
         if (isWin && down)
         {
@@ -140,8 +157,9 @@ public sealed partial class WinKeyHook : IDisposable
             if (Shortcut is { } shortcut && !IsModifier(key.VkCode))
             {
                 var shift = (GetAsyncKeyState(0x10) & 0x8000) != 0;
+                var ctrl = (GetAsyncKeyState(0x11) & 0x8000) != 0;
                 bool taken;
-                try { taken = shortcut(key.VkCode, shift); }
+                try { taken = shortcut(key.VkCode, shift, ctrl); }
                 catch (Exception ex) { Log.Write($"Shortcut handler failed: {ex.Message}"); taken = false; }
                 if (taken)
                 {
