@@ -12,4 +12,7 @@ public static class Names
     /// the exit code alone, because the exit code of a process it did not start is not always readable.
     /// </summary>
     public const string CleanExitEvent = @"Local\NewDesk.CleanExit";
+
+    /// <summary>Set by another copy started with --exit or --uninstall (the installer): the running shell closes as if asked from its menu.</summary>
+    public const string ExitRequestEvent = @"Local\NewDesk.ExitRequest";
 }

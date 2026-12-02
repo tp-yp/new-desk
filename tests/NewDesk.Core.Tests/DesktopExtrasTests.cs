@@ -87,3 +87,16 @@ public class DesktopExtrasTests
         Assert.Equal(WidgetSize.Large, back.Widgets[0].Size);
     }
 }
+
+public class PlacesTests
+{
+    [Theory]
+    [InlineData("ירושלים", "ירושלים")]
+    [InlineData(" פתח תקווה ", "פתח תקוה")]
+    [InlineData("קריית יערים", "קרית יערים")]
+    [InlineData("מודיעין-עילית", "מודיעין עילית")]
+    public void Known_towns(string typed, string expected) => Assert.Equal(expected, Places.Find(typed)?.Name);
+
+    [Fact]
+    public void Unknown_town() => Assert.Null(Places.Find("לונדון"));
+}

@@ -26,8 +26,9 @@ jobs:
       - name: Take screenshots
         run: |
           $p = Start-Process out/shell/NewDesk.Shell.exe -ArgumentList '--screenshots', "$pwd/shots" -PassThru
-          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "screenshots timed out" }
+          $done = $p.WaitForExit(300000)
           Get-Content "$env:LOCALAPPDATA/NewDesk/logs/shell.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
+          if (-not $done) { $p.Kill(); throw "screenshots timed out" }
           if ($p.ExitCode -ne 0) { throw "screenshots failed with exit code $($p.ExitCode)" }
 
       - name: Publish to the shots branch

@@ -76,6 +76,21 @@ internal sealed class UiSettings
     /// <summary>The news feed (RSS) for the headlines.</summary>
     public string? NewsFeed { get; set; } = "https://www.emess.co.il/feed";
 
+    /// <summary>More news sites or feeds of the user's own (one address each), read together with <see cref="NewsFeed"/>.</summary>
+    public List<string> MoreNewsFeeds { get; set; } = [];
+
+    /// <summary>A reminder's sound: a file of Windows' Media folder, "*" for Windows' notification sound, "" for none.</summary>
+    public string ReminderSound { get; set; } = "Alarm01.wav";
+
+    /// <summary>The timer's sound, the same way.</summary>
+    public string TimerSound { get; set; } = "Alarm02.wav";
+
+    /// <summary>Every site whose headlines are shown: the chosen one and the user's own, without repeats.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<string> AllNewsFeeds =>
+        new[] { NewsFeed }.Concat(MoreNewsFeeds ?? []).Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => f!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
     /// <summary>How often the weather and the headlines are read again, in minutes (fractions allowed).</summary>
     public double NewsMinutes { get; set; } = 15;
 
@@ -131,6 +146,9 @@ internal sealed class UiSettings
     /// <summary>Android look: how many programs side by side in the app drawer.</summary>
     public int DrawerColumns { get; set; } = 5;
 
+    /// <summary>Windows 11 look: "All apps" as a grid of icons (the drawer's, with dragging), not a list.</summary>
+    public bool StartAllAppsGrid { get; set; }
+
     /// <summary>Android look: the size of the round icons in the app drawer, in device-independent pixels.</summary>
     public int DrawerIconSize { get; set; } = 52;
 
@@ -180,6 +198,7 @@ internal sealed class UiSettings
                     var other => other,
                 };
                 loaded.WidgetsHidden ??= [];
+                loaded.MoreNewsFeeds ??= [];
                 loaded.GlassByLook ??= [];
                 // "Programs close together" was on or off; now there is a middle step.
                 if (loaded.TaskbarCompact)

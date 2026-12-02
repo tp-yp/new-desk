@@ -49,13 +49,37 @@ public sealed class SettingsWindow : Window
     private void Build()
     {
         var s = UiSettings.Current;
-        _page.Children.Add(new TextBlock
+        // The title, and the guide's button at its end.
+        var guide = new Button
         {
-            Text = Strings.NewDeskSettings,
-            FontSize = 28,
-            FontWeight = FontWeights.SemiBold,
-            FontFamily = _theme.HeadingFont,
+            Padding = new Thickness(14, 6, 14, 6), VerticalAlignment = VerticalAlignment.Center,
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children =
+                {
+                    new TextBlock { Text = "\uE82D", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) },
+                    new TextBlock { Text = Strings.GuideButton, VerticalAlignment = VerticalAlignment.Center },
+                },
+            },
+            ToolTip = Strings.GuideButtonHint,
+        };
+        guide.Click += (_, _) => new GuideWindow { Owner = this }.Show();
+        DockPanel.SetDock(guide, Dock.Right);
+        _page.Children.Add(new DockPanel
+        {
             Margin = new Thickness(0, 0, 0, 16),
+            Children =
+            {
+                guide,
+                new TextBlock
+                {
+                    Text = Strings.NewDeskSettings,
+                    FontSize = 28,
+                    FontWeight = FontWeights.SemiBold,
+                    FontFamily = _theme.HeadingFont,
+                },
+            },
         });
 
         // ---- Style ----
@@ -150,7 +174,25 @@ public sealed class SettingsWindow : Window
         widgets.Children.Add(Toggle(Strings.SetWidgetsOnline, Strings.SetWidgetsOnlineHint, s.WidgetsOnline,
             on => { UiSettings.Current.WidgetsOnline = on; UiSettings.Save(); }, top: 12));
         widgets.Children.Add(Label(Strings.SetWeatherPlace, top: 16));
-        widgets.Children.Add(DelayedTextBox(s.WeatherPlace, text => UiSettings.Current.WeatherPlace = text));
+        // A town from the list, or any other place typed in.
+        var town = new ComboBox
+        {
+            IsEditable = true, IsTextSearchEnabled = true, MinWidth = 300, HorizontalAlignment = HorizontalAlignment.Left,
+            ItemsSource = NewDesk.Core.Places.Israel.Select(p => p.Name).ToList(), Text = s.WeatherPlace ?? "",
+        };
+        var townTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        townTimer.Tick += (_, _) =>
+        {
+            townTimer.Stop();
+            var value = town.Text.Trim();
+            if ((UiSettings.Current.WeatherPlace ?? "") == value) return;
+            UiSettings.Current.WeatherPlace = value.Length == 0 ? null : value;
+            UiSettings.Save();
+        };
+        town.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => { townTimer.Stop(); townTimer.Start(); }));
+        town.SelectionChanged += (_, _) => { townTimer.Stop(); townTimer.Start(); };
+        widgets.Children.Add(town);
+        widgets.Children.Add(new TextBlock { Text = Strings.SetWeatherPlaceHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
         widgets.Children.Add(Label(Strings.SetNewsSite, top: 16));
         // A site from the list, or the address of any other site (its news feed is found by itself).
         var feeds = OnlineFeeds.NewsSites.Select(f => (f.Url, f.Name)).ToArray();
@@ -174,6 +216,24 @@ public sealed class SettingsWindow : Window
         };
         ownSite.TextChanged += (_, _) => { ownTimer.Stop(); ownTimer.Start(); };
         widgets.Children.Add(ownSite);
+        // More sites, read together with the chosen one: one address on each line.
+        widgets.Children.Add(Label(Strings.SetNewsMore, top: 12));
+        var moreFeeds = new TextBox
+        {
+            Text = string.Join(Environment.NewLine, s.MoreNewsFeeds), AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap,
+            MinHeight = 64, MaxHeight = 140, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(6, 4, 6, 4),
+            MinWidth = 300, HorizontalAlignment = HorizontalAlignment.Left, FlowDirection = FlowDirection.LeftToRight,
+        };
+        var moreTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+        moreTimer.Tick += (_, _) =>
+        {
+            moreTimer.Stop();
+            UiSettings.Current.MoreNewsFeeds = moreFeeds.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+            UiSettings.Save();
+        };
+        moreFeeds.TextChanged += (_, _) => { moreTimer.Stop(); moreTimer.Start(); };
+        widgets.Children.Add(moreFeeds);
+        widgets.Children.Add(new TextBlock { Text = Strings.SetNewsMoreHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
         widgets.Children.Add(Label(Strings.SetNewsMinutes, top: 16));
         var minutes = new TextBox
         {
@@ -193,6 +253,31 @@ public sealed class SettingsWindow : Window
         minutes.TextChanged += (_, _) => { minutesTimer.Stop(); minutesTimer.Start(); };
         widgets.Children.Add(minutes);
         widgets.Children.Add(new TextBlock { Text = Strings.SetNewsMinutesHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
+        // The reminders' and the timer's sounds, each with a button to hear it.
+        foreach (var (label, chosenSound, save) in new (string, string, Action<string>)[]
+                 {
+                     (Strings.SetReminderSound, s.ReminderSound, v => UiSettings.Current.ReminderSound = v),
+                     (Strings.SetTimerSound, s.TimerSound, v => UiSettings.Current.TimerSound = v),
+                 })
+        {
+            widgets.Children.Add(Label(label, top: 16));
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var choices = AlarmSound.Choices();
+            var box = new ComboBox { MinWidth = 220, ItemsSource = choices.Select(c => c.Name).ToList() };
+            box.SelectedIndex = Math.Max(0, choices.FindIndex(c => string.Equals(c.File, chosenSound, StringComparison.OrdinalIgnoreCase)));
+            box.SelectionChanged += (_, _) =>
+            {
+                if (box.SelectedIndex < 0) return;
+                save(choices[box.SelectedIndex].File);
+                UiSettings.Save();
+            };
+            var listen = new Button { Content = Strings.SetSoundTry, Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(8, 0, 0, 0) };
+            listen.Click += (_, _) => AlarmSound.Play(box.SelectedIndex >= 0 ? choices[box.SelectedIndex].File : "", once: true);
+            row.Children.Add(box);
+            row.Children.Add(listen);
+            widgets.Children.Add(row);
+        }
+        widgets.Children.Add(new TextBlock { Text = Strings.SetSoundHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
         Section(Strings.SetWidgets, Card(widgets));
 
         var items = new StackPanel();
@@ -234,6 +319,8 @@ public sealed class SettingsWindow : Window
             s.DrawerIconSizeValid, value => { UiSettings.Current.DrawerIconSize = value; UiSettings.Save(); }));
         drawer.Children.Add(Toggle(Strings.SetDrawerLabels, null, s.DrawerLabels,
             on => { UiSettings.Current.DrawerLabels = on; UiSettings.Save(); }, top: 16));
+        drawer.Children.Add(Toggle(Strings.SetAllAppsGrid, Strings.SetAllAppsGridHint, s.StartAllAppsGrid,
+            on => { UiSettings.Current.StartAllAppsGrid = on; SaveLook(); }, top: 12));
         Section(Strings.SetDrawer, Card(drawer));
 
         // ---- What used to be in right-click menus ----

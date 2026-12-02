@@ -40,8 +40,8 @@ public sealed record WeatherNow(double Temperature, int Code, bool Day, string P
     };
 }
 
-/// <summary>One news headline and where it leads.</summary>
-public sealed record Headline(string Title, string? Link);
+/// <summary>One news headline: where it leads, its picture, which site, and when it was published.</summary>
+public sealed record Headline(string Title, string? Link, string? Image = null, string? Source = null, DateTimeOffset? Published = null);
 
 /// <summary>
 /// The weather and news headlines for the widgets button and board, fetched from the internet only
@@ -70,6 +70,15 @@ internal static class OnlineFeeds
     private static bool _busy;
 
     public static WeatherNow? Weather { get; private set; }
+
+    /// <summary>
+    /// Where the user is, for the times of the day: a town from the list (known without the internet),
+    /// else the place the weather lookup found; Jerusalem until then.
+    /// </summary>
+    public static NewDesk.Core.Place Location =>
+        NewDesk.Core.Places.Find(UiSettings.Current.WeatherPlace) ?? _foundPlace ?? NewDesk.Core.Places.Israel[0];
+
+    private static NewDesk.Core.Place? _foundPlace;
     public static IReadOnlyList<Headline> Headlines { get; private set; } = [];
 
     /// <summary>Raised on the UI thread when the weather or the headlines changed.</summary>
@@ -117,7 +126,8 @@ internal static class OnlineFeeds
             return;
         }
         // A settings change that touches something else (the clock, the bar) does not read again.
-        var key = $"{settings.WeatherPlace}|{settings.NewsFeed}";
+        var feeds = settings.AllNewsFeeds;
+        var key = $"{settings.WeatherPlace}|{string.Join("|", feeds)}";
         var due = key != _lastKey || DateTime.UtcNow - _lastRead >= settings.NewsInterval * 0.9;
         if (_busy || !due) return;
         _busy = true;
@@ -125,11 +135,12 @@ internal static class OnlineFeeds
         _lastRead = DateTime.UtcNow;
         var ui = Dispatcher.CurrentDispatcher;
         var place = settings.WeatherPlace;
-        var feed = settings.NewsFeed;
         Task.Run(async () =>
         {
             var weather = string.IsNullOrWhiteSpace(place) ? null : await ReadWeather(place.Trim());
-            var news = string.IsNullOrWhiteSpace(feed) ? [] : await ReadNews(feed.Trim());
+            // Every site at once; the newest headlines of all of them first.
+            var lists = await Task.WhenAll(feeds.Select(ReadNews));
+            var news = Merge(lists);
             return (weather, news);
         }).ContinueWith(t =>
         {
@@ -139,7 +150,7 @@ internal static class OnlineFeeds
                 if (!t.IsCompletedSuccessfully) return;
                 var (weather, news) = t.Result;
                 if (weather is not null || string.IsNullOrWhiteSpace(place)) Weather = weather;
-                if (news.Count > 0 || string.IsNullOrWhiteSpace(feed)) Headlines = news;
+                if (news.Count > 0 || feeds.Count == 0) Headlines = news;
                 Changed?.Invoke();
             });
         }, TaskScheduler.Default);
@@ -151,6 +162,13 @@ internal static class OnlineFeeds
     {
         try
         {
+            // A town from the list is known: only the forecast is asked for.
+            if (NewDesk.Core.Places.Find(place) is { } known)
+            {
+                var latKnown = known.Latitude.ToString(CultureInfo.InvariantCulture);
+                var lonKnown = known.Longitude.ToString(CultureInfo.InvariantCulture);
+                return await Forecast(latKnown, lonKnown, known.Name);
+            }
             var where = await Http.GetStringAsync(
                 $"https://geocoding-api.open-meteo.com/v1/search?count=1&language=he&name={Uri.EscapeDataString(place)}");
             using var found = JsonDocument.Parse(where);
@@ -163,6 +181,21 @@ internal static class OnlineFeeds
             var lat = first.GetProperty("latitude").GetDouble().ToString(CultureInfo.InvariantCulture);
             var lon = first.GetProperty("longitude").GetDouble().ToString(CultureInfo.InvariantCulture);
             var name = first.TryGetProperty("name", out var n) ? n.GetString() ?? place : place;
+            _foundPlace = new NewDesk.Core.Place(name, first.GetProperty("latitude").GetDouble(), first.GetProperty("longitude").GetDouble(),
+                first.TryGetProperty("elevation", out var height) && height.ValueKind == JsonValueKind.Number ? height.GetDouble() : 0);
+            return await Forecast(lat, lon, name);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            Log.Write($"Widgets: could not read the weather: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static async Task<WeatherNow?> Forecast(string lat, string lon, string name)
+    {
+        try
+        {
             var now = await Http.GetStringAsync(
                 $"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code,is_day");
             using var doc = JsonDocument.Parse(now);
@@ -328,14 +361,18 @@ internal static class OnlineFeeds
         try
         {
             if (await FindFeed(url) is not { } doc) return [];
+            var site = Clean(doc.Root?.Descendants().FirstOrDefault(e => e.Name.LocalName == "title")?.Value);
             return doc.Descendants().Where(e => e.Name.LocalName is "item" or "entry")
                 .Select(e => new Headline(
                     Clean(e.Elements().FirstOrDefault(c => c.Name.LocalName == "title")?.Value),
                     e.Elements().FirstOrDefault(c => c.Name.LocalName == "link") is { } link
                         ? (string.IsNullOrWhiteSpace(link.Value) ? link.Attribute("href")?.Value : link.Value.Trim())
-                        : null))
+                        : null,
+                    PictureOf(e),
+                    site.Length > 0 ? site : null,
+                    DateOf(e)))
                 .Where(h => h.Title.Length > 0)
-                .Take(10)
+                .Take(15)
                 .ToList();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Xml.XmlException or InvalidOperationException)
@@ -343,6 +380,58 @@ internal static class OnlineFeeds
             Log.Write($"Widgets: could not read the news feed: {ex.Message}");
             return [];
         }
+    }
+
+    /// <summary>Several sites' headlines in one list: newest first, sites taking turns when the dates are missing.</summary>
+    private static List<Headline> Merge(IReadOnlyList<List<Headline>> lists)
+    {
+        if (lists.Count == 1) return lists[0];
+        var turns = lists.SelectMany(l => l.Select((h, i) => (h, i))).ToList();
+        return turns.OrderByDescending(t => t.h.Published ?? DateTimeOffset.MinValue).ThenBy(t => t.i)
+            .Select(t => t.h).DistinctBy(h => h.Link ?? h.Title).Take(30).ToList();
+    }
+
+    /// <summary>
+    /// The article's picture: from the feed's picture fields (media:content, media:thumbnail, an image
+    /// enclosure), else the first picture in the article's text.
+    /// </summary>
+    private static string? PictureOf(XElement item)
+    {
+        foreach (var e in item.Elements())
+        {
+            var name = e.Name.LocalName;
+            var url = e.Attribute("url")?.Value;
+            if (url is null) continue;
+            if (name is "thumbnail") return Usable(url);
+            if (name is "content" && (e.Attribute("medium")?.Value == "image" || (e.Attribute("type")?.Value ?? "").StartsWith("image", StringComparison.OrdinalIgnoreCase) || e.Attribute("type") is null))
+                return Usable(url);
+            if (name is "enclosure" && (e.Attribute("type")?.Value ?? "").StartsWith("image", StringComparison.OrdinalIgnoreCase)) return Usable(url);
+        }
+        foreach (var e in item.Descendants())
+        {
+            // media:group > media:content
+            if (e.Name.LocalName is "content" or "thumbnail" && e.Attribute("url")?.Value is { } inner && e.Name.NamespaceName.Contains("media", StringComparison.OrdinalIgnoreCase))
+                return Usable(inner);
+        }
+        foreach (var e in item.Elements().Where(c => c.Name.LocalName is "encoded" or "description" or "content" or "summary"))
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(e.Value, "<img[^>]+src\\s*=\\s*[\"']([^\"']+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (match.Success) return Usable(System.Net.WebUtility.HtmlDecode(match.Groups[1].Value));
+        }
+        return null;
+    }
+
+    private static string? Usable(string url) =>
+        Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? uri.AbsoluteUri : null;
+
+    private static DateTimeOffset? DateOf(XElement item)
+    {
+        var text = item.Elements().FirstOrDefault(c => c.Name.LocalName is "pubDate" or "published" or "updated" or "date")?.Value;
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var date)) return date;
+        // RFC 822 with a zone name ("GMT", "IST") that .NET does not read: without the zone.
+        var cut = System.Text.RegularExpressions.Regex.Replace(text.Trim(), "\\s+[A-Z]{2,4}$", "");
+        return DateTimeOffset.TryParse(cut, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out date) ? date : null;
     }
 
     private static string Clean(string? text) =>

@@ -79,6 +79,7 @@ internal static class Screenshots
                     bar.Close();
                 }
                 DesktopExtras(Path.Combine(folder, $"{tag}-desktop-widgets.png"), picture);
+                Switcher(Path.Combine(folder, $"{tag}-alttab.png"), picture);
                 if (style != ShellStyle.Mac)
                 {
 
@@ -130,6 +131,16 @@ internal static class Screenshots
                 {
                     start.ScrollToAllAppsForScreenshot();
                     Save(start, Path.Combine(folder, $"{tag}-start-all.png"));
+                    start.AllowClose = true;
+                    start.Close();
+                    // All apps as a grid of icons, as the setting shows them.
+                    UiSettings.Current.StartAllAppsGrid = true;
+                    start = new StartMenuWindow(catalog) { ShowActivated = false, Left = 0, Top = 0, Width = 660, Height = 730 };
+                    start.PrepareForScreenshot();
+                    start.Show();
+                    start.ScrollToAllAppsForScreenshot();
+                    Save(start, Path.Combine(folder, $"{tag}-start-all-grid.png"));
+                    UiSettings.Current.StartAllAppsGrid = false;
                 }
                 if (style != ShellStyle.Windows11 && start.OpenFirstFolderForScreenshot() is { } sheet)
                 {
@@ -178,6 +189,13 @@ internal static class Screenshots
                     Save(settings, Path.Combine(folder, $"{tag}-settings{page}.png"));
                 }
                 settings.Close();
+
+                var guide = new GuideWindow { ShowActivated = false, Left = 0, Top = 0, WindowStartupLocation = WindowStartupLocation.Manual };
+                guide.Show();
+                Save(guide, Path.Combine(folder, $"{tag}-guide.png"));
+                guide.Show(8);
+                Save(guide, Path.Combine(folder, $"{tag}-guide2.png"));
+                guide.Close();
             }
             UiSettings.Current.Style = ShellStyle.Windows11;
             Log.Write($"Screenshots saved to {Path.GetFullPath(folder)}.");
@@ -339,6 +357,32 @@ internal static class Screenshots
         Save(window, file);
         window.Close();
         OnlineFeeds.UseSamplesForScreenshot(false);
+    }
+
+    /// <summary>Alt+Tab's look, with program icons in place of the live pictures (those need real windows).</summary>
+    private static void Switcher(string file, Brush picture)
+    {
+        var stock = new[] { (System.Drawing.SystemIcons.Application, "מסמך - Word"), (System.Drawing.SystemIcons.Information, "סייר הקבצים"), (System.Drawing.SystemIcons.Shield, "הגדרות") };
+        var cards = new WrapPanel { Orientation = Orientation.Horizontal };
+        var looks = new List<WindowSwitcher.CardLook>();
+        foreach (var (icon, title) in stock)
+        {
+            var image = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            var look = WindowSwitcher.BuildCard(title, image, 230, 140, false, () => { });
+            looks.Add(look);
+            cards.Children.Add(look.Card);
+        }
+        for (var i = 0; i < looks.Count; i++) WindowSwitcher.Mark(looks[i], i == 1);
+        var window = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false,
+            Left = 0, Top = 0, SizeToContent = SizeToContent.WidthAndHeight, Background = picture, FlowDirection = FlowDirection.RightToLeft,
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
+            Content = new Border { Padding = new Thickness(40), Child = WindowSwitcher.BuildPanel(cards) },
+        };
+        window.Show();
+        Save(window, file);
+        window.Close();
     }
 
     private static void Save(Window window, string file)

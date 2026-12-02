@@ -200,7 +200,11 @@ public partial class StartMenuWindow : Window
             Root.Background = theme.MenuBackground;
             WindowLook.ClipToRadius(RootGrid, theme.PanelRadius.TopLeft - 1);
         }
-        if (!theme.UsesDrawer) return;
+        if (!theme.UsesDrawer)
+        {
+            if (UiSettings.Current.StartAllAppsGrid) AllAppsAsGrid();
+            return;
+        }
         // Android: a tall search pill. Mac: a search field like the Mac's search, a rounded box.
         SearchRow.Margin = theme.IsMac ? new Thickness(20, 20, 20, 8) : new Thickness(24, 24, 24, 8);
         SearchPill.Height = theme.IsMac ? 44 : 52;
@@ -215,6 +219,20 @@ public partial class StartMenuWindow : Window
         DrawerActions.Visibility = Visibility.Visible;
         Footer.Visibility = Visibility.Collapsed;
         ((Grid)Root.Child).RowDefinitions[2].Height = new GridLength(0);
+    }
+
+    /// <summary>
+    /// Windows 11 look with "All apps as a grid": the drawer's grid (its order, folders and dragging)
+    /// takes the list's place under the recent files.
+    /// </summary>
+    private void AllAppsAsGrid()
+    {
+        if (DrawerList.Parent is not Grid host || AllAppsList.Parent is not Panel page) return;
+        DrawerScroll.Content = null;
+        host.HorizontalAlignment = HorizontalAlignment.Left;
+        host.Margin = new Thickness(0, 8, 0, 0);
+        page.Children.Insert(page.Children.IndexOf(AllAppsList), host);
+        AllAppsList.Visibility = Visibility.Collapsed;
     }
 
     /// <summary>The page the menu opens on: pinned apps (Windows 11) or the app drawer (Material).</summary>

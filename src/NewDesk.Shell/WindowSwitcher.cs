@@ -22,6 +22,7 @@ internal sealed class WindowSwitcher : Window
     private readonly WrapPanel _cards = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly List<(nint Thumbnail, Border Area)> _thumbnails = [];
     private readonly List<(ApplicationWindow Window, Border Card)> _items = [];
+    private readonly List<CardLook> _looks = [];
     private nint _handle;
     private int _selected;
 
@@ -36,16 +37,6 @@ internal sealed class WindowSwitcher : Window
         ShowActivated = false;
         Topmost = true;
         FlowDirection = FlowDirection.RightToLeft;
-        var theme = Theme.Current;
-        Content = new Border
-        {
-            Background = theme.SolidMenu,
-            BorderBrush = theme.MenuBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(theme.IsMaterial ? 24 : 12),
-            Padding = new Thickness(12),
-            Child = _cards,
-        };
         SourceInitialized += (_, _) => NoActivate.Apply(new WindowInteropHelper(this).Handle);
         Deactivated += (_, _) => { if (Sticky) Cancel(); };
         KeyDown += (_, e) =>
@@ -118,12 +109,15 @@ internal sealed class WindowSwitcher : Window
         ClearThumbnails();
         _cards.Children.Clear();
         _items.Clear();
+        _looks.Clear();
+        if (Content is Border oldPanel) oldPanel.Child = null;
+        Content = BuildPanel(_cards);
 
         // The screen of the window in front.
         var work = Popups.WorkAreaOf(Flyouts.Foreground() is var f and not 0 ? f : _handle);
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        var perRow = Math.Max(1, Math.Min(windows.Count, (int)((work.Width / scale - 80) / (ThumbWidth + 16))));
-        _cards.MaxWidth = perRow * (ThumbWidth + 16);
+        var perRow = Math.Max(1, Math.Min(windows.Count, (int)((work.Width / scale - 80) / (ThumbWidth + 32))));
+        _cards.MaxWidth = perRow * (ThumbWidth + 32);
         foreach (var window in windows) _cards.Children.Add(Card(window, scale));
 
         _cards.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -142,7 +136,6 @@ internal sealed class WindowSwitcher : Window
 
     private Border Card(ApplicationWindow window, double scale)
     {
-        var theme = Theme.Current;
         var thumbnail = Thumbnails.Register(_handle, window.Handle);
         var (pw, ph) = Thumbnails.SourceSize(thumbnail);
         double w = ThumbWidth, h = ThumbHeight;
@@ -157,28 +150,10 @@ internal sealed class WindowSwitcher : Window
             Thumbnails.Unregister(thumbnail);
             thumbnail = 0;
         }
-        var area = new Border
-        {
-            Width = w, Height = h, CornerRadius = new CornerRadius(4), Background = theme.Hover,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Child = new Image { Source = window.Icon, Width = 40, Height = 40 },
-        };
-        if (thumbnail != 0) _thumbnails.Add((thumbnail, area));
-        var header = new DockPanel { Height = 24, Margin = new Thickness(0, 0, 0, 6) };
-        var icon = new Image { Source = window.Icon, Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0) };
-        DockPanel.SetDock(icon, Dock.Left);
-        header.Children.Add(icon);
-        header.Children.Add(new TextBlock { Text = window.Title, Foreground = theme.Text, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
-        var content = new StackPanel { Width = ThumbWidth };
-        content.Children.Add(header);
-        content.Children.Add(new Grid { Height = ThumbHeight, Children = { area } });
-        var card = new Border
-        {
-            Padding = new Thickness(6), Margin = new Thickness(2), CornerRadius = new CornerRadius(8),
-            BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent, Background = Brushes.Transparent,
-            Child = content, Cursor = Cursors.Hand,
-        };
         var index = _items.Count;
+        var look = BuildCard(window.Title, window.Icon, w, h, thumbnail != 0, () => { window.Close(); Finish(null); });
+        if (thumbnail != 0) _thumbnails.Add((thumbnail, look.Area));
+        var card = look.Card;
         card.MouseEnter += (_, _) => Select(index);
         card.MouseLeftButtonUp += (_, e) => { e.Handled = true; Switch(index); };
         card.MouseUp += (_, e) =>
@@ -189,19 +164,147 @@ internal sealed class WindowSwitcher : Window
             Finish(null);
         };
         _items.Add((window, card));
+        _looks.Add(look);
         return card;
+    }
+
+    /// <summary>One window's card, drawn the way the current look draws its own switcher.</summary>
+    internal sealed record CardLook(Border Card, Border Area, TextBlock Title, UIElement? Close);
+
+    /// <summary>
+    /// Windows 11: the window's icon and name above its picture, a thick rounded frame round the chosen one.
+    /// Android: a round icon over a rounded picture, the chosen one on a soft accent card.
+    /// Mac: the picture with the program's big icon over its foot and the name below it, the chosen one on a grey card.
+    /// </summary>
+    internal static CardLook BuildCard(string title, ImageSource? icon, double w, double h, bool hasPreview, Action? close)
+    {
+        var theme = Theme.Current;
+        var area = new Border
+        {
+            Width = w, Height = h, Background = theme.Hover,
+            CornerRadius = new CornerRadius(theme.IsMaterial ? 16 : theme.IsMac ? 8 : 6),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            // The Mac look shows the program's icon over the picture's foot already.
+            Child = hasPreview || theme.IsMac ? null : new Image { Source = icon, Width = 48, Height = 48 },
+        };
+        var name = new TextBlock
+        {
+            Text = title, Foreground = theme.Text, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var content = new StackPanel { Width = ThumbWidth };
+        UIElement? closeButton = null;
+        Border card;
+        if (theme.IsMac)
+        {
+            var picture = new Grid { Height = ThumbHeight + 18 };
+            area.VerticalAlignment = VerticalAlignment.Top;
+            area.Margin = new Thickness(0, 0, 0, 18);
+            picture.Children.Add(area);
+            picture.Children.Add(new Image
+            {
+                Source = icon, Width = 40, Height = 40, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center,
+            });
+            content.Children.Add(picture);
+            name.TextAlignment = TextAlignment.Center;
+            name.HorizontalAlignment = HorizontalAlignment.Center;
+            name.Margin = new Thickness(4, 6, 4, 0);
+            name.Foreground = theme.SubtleText;
+            content.Children.Add(name);
+            card = new Border { Padding = new Thickness(10), Margin = new Thickness(4), CornerRadius = new CornerRadius(14) };
+        }
+        else if (theme.IsMaterial)
+        {
+            var header = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Height = 32, Margin = new Thickness(0, 0, 0, 8) };
+            header.Children.Add(new Border
+            {
+                Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Background = theme.Card, Margin = new Thickness(0, 0, 8, 0),
+                Child = new Image { Source = icon, Width = 20, Height = 20 },
+            });
+            name.MaxWidth = ThumbWidth - 48;
+            name.FontSize = 13;
+            header.Children.Add(name);
+            content.Children.Add(header);
+            content.Children.Add(new Grid { Height = ThumbHeight, Children = { area } });
+            card = new Border { Padding = new Thickness(10), Margin = new Thickness(4), CornerRadius = new CornerRadius(24) };
+        }
+        else
+        {
+            var header = new DockPanel { Height = 28, Margin = new Thickness(2, 0, 2, 6), LastChildFill = true };
+            var image = new Image { Source = icon, Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0) };
+            DockPanel.SetDock(image, Dock.Left);
+            header.Children.Add(image);
+            if (close is not null)
+            {
+                var x = new Button
+                {
+                    Width = 26, Height = 26, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                    Foreground = theme.Text, Cursor = Cursors.Hand, Visibility = Visibility.Hidden, Focusable = false,
+                    ToolTip = Strings.SwitcherClose,
+                    Content = new TextBlock { Text = "\uE8BB", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 10 },
+                };
+                x.Click += (_, e) => { e.Handled = true; close(); };
+                DockPanel.SetDock(x, Dock.Right);
+                header.Children.Add(x);
+                closeButton = x;
+            }
+            header.Children.Add(name);
+            content.Children.Add(header);
+            content.Children.Add(new Grid { Height = ThumbHeight, Children = { area } });
+            card = new Border { Padding = new Thickness(7), Margin = new Thickness(3), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(3) };
+        }
+        card.Child = content;
+        card.Cursor = Cursors.Hand;
+        card.Background = Brushes.Transparent;
+        card.BorderBrush = Brushes.Transparent;
+        return new CardLook(card, area, name, closeButton);
+    }
+
+    /// <summary>The panel the cards sit on, in the current look.</summary>
+    internal static Border BuildPanel(UIElement cards)
+    {
+        var theme = Theme.Current;
+        var tint = theme.SolidMenu is SolidColorBrush solid ? solid.Color : Colors.Black;
+        var background = new SolidColorBrush(Color.FromArgb(theme.IsMac ? (byte)0xE6 : (byte)0xF2, tint.R, tint.G, tint.B));
+        background.Freeze();
+        return new Border
+        {
+            Background = background,
+            BorderBrush = theme.MenuBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(theme.IsMaterial ? 32 : theme.IsMac ? 20 : 10),
+            Padding = new Thickness(theme.IsMac ? 14 : 12),
+            Child = cards,
+        };
+    }
+
+    /// <summary>Marks the chosen card the way the current look does.</summary>
+    internal static void Mark(CardLook look, bool chosen)
+    {
+        var theme = Theme.Current;
+        if (theme.IsMac)
+        {
+            look.Card.Background = chosen ? theme.Hover : Brushes.Transparent;
+            look.Title.Foreground = chosen ? theme.Text : theme.SubtleText;
+            look.Title.FontWeight = chosen ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+        else if (theme.IsMaterial)
+        {
+            look.Card.Background = chosen ? theme.AccentSoft : Brushes.Transparent;
+        }
+        else
+        {
+            look.Card.BorderBrush = chosen ? (theme.IsLight ? new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A)) : Brushes.White) : Brushes.Transparent;
+            look.Card.Background = chosen ? theme.Hover : Brushes.Transparent;
+        }
+        if (look.Close is not null) look.Close.Visibility = chosen ? Visibility.Visible : Visibility.Hidden;
     }
 
     private void Select(int index)
     {
         if (_items.Count == 0) return;
         _selected = Math.Clamp(index, 0, _items.Count - 1);
-        var theme = Theme.Current;
-        for (var i = 0; i < _items.Count; i++)
-        {
-            _items[i].Card.BorderBrush = i == _selected ? theme.Accent : Brushes.Transparent;
-            _items[i].Card.Background = i == _selected ? theme.Hover : Brushes.Transparent;
-        }
+        for (var i = 0; i < _looks.Count; i++) Mark(_looks[i], i == _selected);
     }
 
     private void Switch(int index)
@@ -215,6 +318,7 @@ internal sealed class WindowSwitcher : Window
         Sticky = false;
         ClearThumbnails();
         _items.Clear();
+        _looks.Clear();
         _cards.Children.Clear();
         if (IsVisible) Hide();
         if (target is null) return;

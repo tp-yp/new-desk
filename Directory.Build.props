@@ -8,5 +8,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Company>NewDesk</Company>
     <Product>NewDesk</Product>
+    <!-- The release version: shown in settings and in the release files' names (NewDesk-1.0-Setup.exe). -->
+    <VersionPrefix>1.0.0</VersionPrefix>
   </PropertyGroup>
 </Project>

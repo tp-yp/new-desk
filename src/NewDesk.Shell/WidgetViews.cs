@@ -27,7 +27,7 @@ internal static class WidgetViews
     /// <summary>The kinds offered in the desktop's "Add widget" menu, in that order.</summary>
     public static readonly WidgetKind[] Offered =
     [
-        WidgetKind.Clock, WidgetKind.Today, WidgetKind.Reminders, WidgetKind.Timer, WidgetKind.Weather,
+        WidgetKind.Clock, WidgetKind.Today, WidgetKind.Zmanim, WidgetKind.Reminders, WidgetKind.Timer, WidgetKind.Weather,
         WidgetKind.Headlines, WidgetKind.Computer, WidgetKind.Notifications, WidgetKind.Notes,
     ];
 
@@ -42,6 +42,7 @@ internal static class WidgetViews
         WidgetKind.Notes => Strings.WidgetsNotes,
         WidgetKind.Reminders => Strings.WidgetReminders,
         WidgetKind.Timer => Strings.WidgetTimer,
+        WidgetKind.Zmanim => Strings.WidgetZmanim,
         _ => kind.ToString(),
     };
 
@@ -56,6 +57,7 @@ internal static class WidgetViews
         WidgetKind.Notes => "",
         WidgetKind.Reminders => "",
         WidgetKind.Timer => "",
+        WidgetKind.Zmanim => "\uE706",
         _ => "",
     };
 
@@ -74,6 +76,7 @@ internal static class WidgetViews
             WidgetKind.Notes => Note(widget, small, changed),
             WidgetKind.Reminders => RemindersView(small),
             WidgetKind.Timer => new TimerView(small),
+            WidgetKind.Zmanim => ZmanimView(small),
             _ => new TextBlock { Text = widget.Kind.ToString() },
         };
     }
@@ -304,23 +307,114 @@ internal static class WidgetViews
                 return;
             }
             foreach (var headline in OnlineFeeds.Headlines.Take(small ? 3 : 6))
-            {
-                var text = Text(headline.Title, 12);
-                text.TextWrapping = TextWrapping.Wrap;
-                text.MaxHeight = small ? 48 : 34;
-                var link = headline.Link;
-                var button = FlatButton(text, () =>
-                {
-                    if (link is null || !Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return;
-                    Popups.AllowAnyForeground();
-                    Shell.Open(uri.AbsoluteUri);
-                }, link);
-                button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                button.Padding = new Thickness(4, 3, 4, 3);
-                list.Children.Add(button);
-            }
+                list.Children.Add(HeadlineButton(headline, picture: !small, null));
         });
         return panel;
+    }
+
+    /// <summary>
+    /// One headline: its picture (when the site gives one and <paramref name="picture"/>), the title, and the
+    /// site's name. A click opens the article in the browser.
+    /// </summary>
+    public static Button HeadlineButton(Headline headline, bool picture, Action? opened)
+    {
+        var row = new DockPanel();
+        if (picture && headline.Image is { } address && Uri.TryCreate(address, UriKind.Absolute, out var source))
+        {
+            try
+            {
+                // Downloaded by WPF in the background; only a small copy is kept.
+                var bitmap = new System.Windows.Media.Imaging.BitmapImage();
+                bitmap.BeginInit();
+                bitmap.UriSource = source;
+                bitmap.DecodePixelWidth = 144;
+                bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                bitmap.CreateOptions = System.Windows.Media.Imaging.BitmapCreateOptions.IgnoreColorProfile;
+                bitmap.EndInit();
+                var image = new Border
+                {
+                    Width = 72, Height = 48, CornerRadius = new CornerRadius(Look.IsMaterial ? 12 : 6), Margin = new Thickness(0, 0, 10, 0),
+                    Background = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill }, VerticalAlignment = VerticalAlignment.Top,
+                };
+                bitmap.DownloadFailed += (_, _) => image.Visibility = Visibility.Collapsed;
+                DockPanel.SetDock(image, Dock.Left);
+                row.Children.Add(image);
+            }
+            catch (Exception ex) when (ex is NotSupportedException or ArgumentException or InvalidOperationException) { }
+        }
+        var words = new StackPanel();
+        var title = Text(headline.Title, 12);
+        title.TextWrapping = TextWrapping.Wrap;
+        title.MaxHeight = 34;
+        words.Children.Add(title);
+        if (headline.Source is { } site) words.Children.Add(Text(site, 10, subtle: true));
+        row.Children.Add(words);
+        var link = headline.Link;
+        var button = FlatButton(row, () =>
+        {
+            if (link is null || !Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return;
+            opened?.Invoke();
+            Popups.AllowAnyForeground();
+            Shell.Open(uri.AbsoluteUri);
+        }, link);
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.Padding = new Thickness(4, 4, 4, 4);
+        return button;
+    }
+
+    // ---- The times of the day (zmanim), for the user's town ----
+
+    private static FrameworkElement ZmanimView(bool small)
+    {
+        var place = Text("", 11, subtle: true);
+        place.Margin = new Thickness(0, -4, 0, 4);
+        var list = new Grid();
+        list.ColumnDefinitions.Add(new ColumnDefinition());
+        list.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var note = Text(Strings.ZmanimNote, 10, subtle: true);
+        note.TextWrapping = TextWrapping.Wrap;
+        note.Margin = new Thickness(0, 6, 0, 0);
+        var panel = new StackPanel();
+        panel.Children.Add(Heading(WidgetKind.Zmanim));
+        panel.Children.Add(place);
+        panel.Children.Add(list);
+        if (!small) panel.Children.Add(note);
+        var shownFor = "";
+        return Ticking(panel, TimeSpan.FromSeconds(30), () =>
+        {
+            var where = OnlineFeeds.Location;
+            var now = DateTime.Now;
+            var times = Zmanim.Of(where, now.Date);
+            // After the day's last time: tomorrow's.
+            if (times.Count > 0 && times[^1].When < now) times = Zmanim.Of(where, now.Date.AddDays(1));
+            if (times.Count == 0) return;
+            var next = times.FindIndex(t => t.When >= now);
+            // Small: the next five times. Large: the whole day.
+            var from = small ? Math.Max(0, Math.Min(next < 0 ? 0 : next, times.Count - 5)) : 0;
+            var shown = small ? times.Skip(from).Take(5).ToList() : times;
+            place.Text = $"{where.Name} · {times[0].When.ToString("ddd d/M", CultureInfo.CurrentCulture)}";
+            var key = $"{where.Name}|{times[0].When.Date:d}|{next}|{small}";
+            if (key == shownFor) return;
+            shownFor = key;
+            list.Children.Clear();
+            list.RowDefinitions.Clear();
+            for (var i = 0; i < shown.Count; i++)
+            {
+                var (name, when) = shown[i];
+                var isNext = from + i == next;
+                list.RowDefinitions.Add(new RowDefinition());
+                var label = Text(name, 12, weight: isNext ? FontWeights.SemiBold : null);
+                var time = Text(when.ToString("HH:mm", CultureInfo.CurrentCulture), 12, weight: isNext ? FontWeights.SemiBold : null);
+                if (isNext) label.Foreground = time.Foreground = Look.Accent;
+                time.Margin = new Thickness(12, 2, 0, 2);
+                label.Margin = new Thickness(0, 2, 0, 2);
+                Grid.SetRow(label, i);
+                Grid.SetRow(time, i);
+                Grid.SetColumn(time, 1);
+                list.Children.Add(label);
+                list.Children.Add(time);
+            }
+        });
     }
 
     // ---- The computer ----
@@ -627,7 +721,7 @@ internal static class WidgetViews
                 _left = TimeSpan.Zero;
                 _endsAt = null;
                 _tick.Stop();
-                ReminderService.Ring(Strings.WidgetTimerDone);
+                ReminderService.Ring(Strings.WidgetTimerDone, timer: true);
             }
             Show();
         }
@@ -694,10 +788,9 @@ internal static class ReminderService
     }
 
     /// <summary>Shows the pop-up with a sound. A reminder can be put off for five minutes from it.</summary>
-    public static void Ring(string text, Reminder? reminder = null)
+    public static void Ring(string text, Reminder? reminder = null, bool timer = false)
     {
-        try { SystemSounds.Exclamation.Play(); }
-        catch (Exception ex) { Log.Write($"Reminders: no sound: {ex.Message}"); }
+        AlarmSound.Play(timer ? UiSettings.Current.TimerSound : UiSettings.Current.ReminderSound);
         _popup ??= new ReminderPopup();
         _popup.ShowReminder(text, reminder is null ? null : () => Add(reminder.Text, DateTime.Now.AddMinutes(5)));
         Log.Write("Reminders: one came due.");
@@ -748,6 +841,8 @@ internal sealed class ReminderPopup : ShellPopup
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         _later = WidgetViews.FlatButton(new TextBlock { Text = Strings.WidgetReminderLater, Foreground = theme.Text }, () => { _snooze?.Invoke(); Hide(); });
         var close = WidgetViews.FlatButton(new TextBlock { Text = Strings.WidgetReminderClose, Foreground = theme.Text }, Hide);
+        // The alarm keeps ringing until the pop-up is answered or goes away by itself.
+        IsVisibleChanged += (_, _) => { if (!IsVisible) AlarmSound.Stop(); };
         close.Margin = new Thickness(6, 0, 0, 0);
         buttons.Children.Add(_later);
         buttons.Children.Add(close);
@@ -764,5 +859,113 @@ internal sealed class ReminderPopup : ShellPopup
         _snooze = snooze;
         _later.Visibility = snooze is null ? Visibility.Collapsed : Visibility.Visible;
         ShowFor((area, size) => new Point(area.Right - size.Width - 4, area.Bottom - size.Height - 4));
+    }
+}
+
+/// <summary>
+/// The day's halachic times for a place, from the Zmanim library (a port of KosherJava's). Sea-level
+/// sunrise and sunset are not used: the town's height is taken into account, as in most Israeli calendars.
+/// </summary>
+internal static class Zmanim
+{
+    public static List<(string Name, DateTime When)> Of(NewDesk.Core.Place place, DateTime day)
+    {
+        try
+        {
+            var location = new global::Zmanim.Utilities.GeoLocation(place.Name, place.Latitude, place.Longitude, Math.Max(0, place.Elevation),
+                new global::Zmanim.TimeZone.WindowsTimeZone(TimeZoneInfo.Local));
+            var calendar = new global::Zmanim.ComplexZmanimCalendar(day, location);
+            var list = new List<(string, DateTime?)>
+            {
+                (Strings.ZmanAlos, calendar.GetAlosHashachar()),
+                (Strings.ZmanMisheyakir, calendar.GetMisheyakir11Point5Degrees()),
+                (Strings.ZmanSunrise, calendar.GetSunrise()),
+                (Strings.ZmanShmaMga, calendar.GetSofZmanShmaMGA()),
+                (Strings.ZmanShmaGra, calendar.GetSofZmanShmaGRA()),
+                (Strings.ZmanTfilaGra, calendar.GetSofZmanTfilaGRA()),
+                (Strings.ZmanChatzos, calendar.GetChatzos()),
+                (Strings.ZmanMinchaGedola, calendar.GetMinchaGedola()),
+                (Strings.ZmanPlag, calendar.GetPlagHamincha()),
+                (Strings.ZmanSunset, calendar.GetSunset()),
+                (Strings.ZmanTzais, calendar.GetTzais()),
+                (Strings.ZmanTzaisRt, calendar.GetTzais72()),
+            };
+            return list.Where(z => z.Item2 is not null).Select(z => (z.Item1, z.Item2!.Value)).ToList();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Zmanim: could not work out the times: {ex.Message}");
+            return [];
+        }
+    }
+}
+
+/// <summary>
+/// The sounds a reminder or the timer can ring with: Windows' own alarm and ring sounds (in its Media
+/// folder), repeated for up to half a minute, or none.
+/// </summary>
+internal static class AlarmSound
+{
+    private static System.Media.SoundPlayer? _player;
+    private static DispatcherTimer? _stop;
+
+    /// <summary>The choices for settings: (file name, shown name). An empty name is "no sound".</summary>
+    public static List<(string File, string Name)> Choices()
+    {
+        var list = new List<(string, string)> { ("", Strings.AlarmNone), ("*", Strings.SoundSystem) };
+        try
+        {
+            var media = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media");
+            foreach (var (prefix, name) in new[] { ("Alarm", Strings.SoundAlarm), ("Ring", Strings.SoundRing) })
+                foreach (var file in Directory.EnumerateFiles(media, prefix + "*.wav").Order(StringComparer.OrdinalIgnoreCase))
+                {
+                    var number = System.IO.Path.GetFileNameWithoutExtension(file)[prefix.Length..].TrimStart('0');
+                    list.Add((System.IO.Path.GetFileName(file), $"{name} {number}"));
+                }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return list;
+    }
+
+    /// <summary>Plays the sound ("" none, "*" Windows' notification sound, else a file of Windows' Media folder).</summary>
+    public static void Play(string? sound, bool once = false)
+    {
+        Stop();
+        try
+        {
+            if (string.IsNullOrEmpty(sound)) return;
+            var file = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", sound);
+            if (sound == "*" || !File.Exists(file))
+            {
+                SystemSounds.Exclamation.Play();
+                return;
+            }
+            _player = new System.Media.SoundPlayer(file);
+            if (once)
+            {
+                _player.Play();
+                return;
+            }
+            _player.PlayLooping();
+            _stop ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            _stop.Tick -= OnStop;
+            _stop.Tick += OnStop;
+            _stop.Start();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or TimeoutException)
+        {
+            Log.Write($"Alarm: could not play {sound}: {ex.Message}");
+        }
+    }
+
+    private static void OnStop(object? sender, EventArgs e) => Stop();
+
+    public static void Stop()
+    {
+        _stop?.Stop();
+        if (_player is null) return;
+        try { _player.Stop(); _player.Dispose(); }
+        catch (InvalidOperationException) { }
+        _player = null;
     }
 }

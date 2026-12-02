@@ -1117,15 +1117,17 @@ public partial class TaskbarWindow : AppBarWindow
         // The start part and the corner at the two ends; the middle part centred on the whole bar (equal
         // room on both of its sides), or right after the start part when the programs go at the side.
         var centred = Role == BarRole.TopBar || settings.AppsAlignment == NewDesk.Core.AppsAlignment.Center;
-        if (Role == BarRole.Dock && centred)
+        if (Role == BarRole.Dock)
         {
+            // The dock: the programs sit inside its plate, with the same room at both ends of it.
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Grid.SetColumn(StartZone, 0);
             Grid.SetColumn(MainZone, 1);
             Grid.SetColumn(CornerZone, 2);
-            MainZone.Margin = new Thickness(0);
+            var pad = Math.Round(Metrics.ButtonHeight * 0.12);
+            MainZone.Margin = new Thickness(pad, 0, pad, 0);
             MainZone.HorizontalAlignment = HorizontalAlignment.Stretch;
             _centreMain = false;
         }

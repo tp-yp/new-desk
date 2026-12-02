@@ -760,6 +760,7 @@ public partial class DesktopWindow
         Icons.Tag = s.DesktopCheckBoxes ? "checks" : null;
         var snapChanged = _snap != s.DesktopAlignToGrid;
         _snap = s.DesktopAlignToGrid;
+        if (snapChanged && _snap) Dispatcher.BeginInvoke(SnapAllWidgets, DispatcherPriority.Loaded);
         if (_panel is null) return;
         // The page bar is 20 high and 8 above the bottom; a little room is kept above it.
         var reserve = 8 + 20 * scale + 6;
