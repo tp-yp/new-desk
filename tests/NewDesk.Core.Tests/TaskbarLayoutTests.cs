@@ -186,4 +186,14 @@ public class TaskbarLayoutTests
         Assert.Equal(day.ToString("d", culture), BarDate.Format(day, BarDateMode.FollowCalendar, false, culture, false));
         Assert.Contains("כסלו", BarDate.Format(day, BarDateMode.FollowCalendar, true, culture, false));
     }
+
+    [Fact]
+    public void Both_shows_the_hebrew_date_once_when_windows_uses_the_hebrew_calendar()
+    {
+        var culture = (CultureInfo)CultureInfo.GetCultureInfo("he-IL").Clone();
+        culture.DateTimeFormat.Calendar = new HebrewCalendar();
+        var text = BarDate.Format(new DateTime(2026, 11, 29), BarDateMode.Both, true, culture, longStyle: false);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, "כסלו"));
+        Assert.Matches(@"29[./]11$", text);
+    }
 }

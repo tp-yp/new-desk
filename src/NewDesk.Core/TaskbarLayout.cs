@@ -282,6 +282,9 @@ public static partial class BarDate
     public static string Format(DateTime date, BarDateMode mode, bool hebrewCalendar, CultureInfo culture, bool longStyle)
     {
         if (mode == BarDateMode.FollowCalendar) mode = hebrewCalendar ? BarDateMode.Hebrew : BarDateMode.Gregorian;
+        // Windows can be set to show dates in the Hebrew calendar; the "Gregorian" parts must stay Gregorian,
+        // or "both" shows the Hebrew date twice.
+        culture = GregorianOf(culture);
         var gregorian = longStyle ? date.ToString("ddd, d MMM", culture) : date.ToString("d", culture);
         switch (mode)
         {
@@ -295,6 +298,23 @@ public static partial class BarDate
             default:
                 return gregorian;
         }
+    }
+
+    /// <summary>The culture as is when it uses the Gregorian calendar, else a copy that does.</summary>
+    public static CultureInfo GregorianOf(CultureInfo culture)
+    {
+        if (culture.DateTimeFormat.Calendar is GregorianCalendar) return culture;
+        var copy = (CultureInfo)culture.Clone();
+        try
+        {
+            var gregorian = copy.OptionalCalendars.OfType<GregorianCalendar>().FirstOrDefault() ?? new GregorianCalendar();
+            copy.DateTimeFormat.Calendar = gregorian;
+        }
+        catch (ArgumentException)
+        {
+            return CultureInfo.InvariantCulture;
+        }
+        return copy;
     }
 
     [GeneratedRegex(@"[\s/.\-,]*y+[\s/.\-,]*(?=$)|^y+[\s/.\-,]*|(?<=[/.\-])y+[/.\-]")]
