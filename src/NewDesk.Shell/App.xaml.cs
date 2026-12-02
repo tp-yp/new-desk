@@ -72,6 +72,7 @@ public partial class App : Application
             return;
         }
 
+        WaitForOldCopy(e.Args);
         _singleInstance = new Mutex(initiallyOwned: true, Names.ShellMutex, out var createdNew);
         if (!createdNew)
         {
@@ -923,6 +924,48 @@ public partial class App : Application
         RestoreWindows("back to Explorer for good");
         ExplorerShell.Start("back to Explorer for good", forGood: true);
         Shutdown(ShellExitCodes.CleanExit);
+    }
+
+    public const string AfterFlag = "--after";
+
+    /// <summary>
+    /// Closes NewDesk the clean way and starts it again (after a backup was brought back). The new copy
+    /// waits for this one and its watchdog to be gone first. As the only shell, the change waits for the next sign-in.
+    /// </summary>
+    public void StartAgain()
+    {
+        if (IsOnlyShell)
+        {
+            UiSettings.Reload();
+            MessageBox.Show(Strings.BackupOnlyShellRestart, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (Environment.ProcessPath is { } exe)
+        {
+            var again = new ProcessStartInfo(exe) { UseShellExecute = false };
+            again.ArgumentList.Add(AfterFlag);
+            again.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Process.Start(again)?.Dispose();
+        }
+        RestoreAndExit();
+    }
+
+    /// <summary>Started again by <see cref="StartAgain"/>: waits for the old copy and its watchdog to close.</summary>
+    private static void WaitForOldCopy(string[] args)
+    {
+        var at = Array.IndexOf(args, AfterFlag);
+        if (at < 0 || at + 1 >= args.Length || !int.TryParse(args[at + 1], out var pid)) return;
+        try
+        {
+            using var old = Process.GetProcessById(pid);
+            old.WaitForExit(20000);
+        }
+        catch (ArgumentException) { }
+        for (var i = 0; i < 100 && Mutex.TryOpenExisting(Names.WatchdogMutex, out var m); i++)
+        {
+            m.Dispose();
+            Thread.Sleep(100);
+        }
     }
 
     /// <summary>For testing the watchdog: die instantly, with no cleanup code running at all.</summary>

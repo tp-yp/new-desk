@@ -116,7 +116,9 @@ internal static class CustomIcons
     private static ImageSource? Load(string file)
     {
         if (Cache.TryGetValue(file, out var known)) return known;
-        return Cache[file] = Read(file);
+        // Brought back from a backup made on another computer or user: the copy in NewDesk's own folder.
+        var path = File.Exists(file) ? file : Path.Combine(Folder, Path.GetFileName(file));
+        return Cache[file] = Read(path);
     }
 
     private static ImageSource? Read(string file)
