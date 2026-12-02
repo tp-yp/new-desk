@@ -464,7 +464,7 @@ public partial class TaskbarWindow : AppBarWindow
     private bool KeepsShowing()
     {
         if (_dragging || Application.Current is not App app) return _dragging;
-        if (app.IsStartMenuOpen || app.Panels.OpenKind != PanelKind.None || app.Previews.IsVisible) return true;
+        if (app.IsStartMenuOpen || app.PopupShowing) return true;
         foreach (var menu in OpenMenus)
             if (menu.PlacementTarget is Visual target && (ReferenceEquals(target, this) || IsAncestorOf(target))) return true;
         return false;

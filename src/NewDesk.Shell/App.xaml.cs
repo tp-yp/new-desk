@@ -651,6 +651,9 @@ public partial class App : Application
     /// <summary>The pop-up panels (hidden icons, quick settings, calendar).</summary>
     internal Panels Panels => _panels!;
 
+    /// <summary>Whether one of NewDesk's panels or window previews is open (a bar that hides itself stays in view).</summary>
+    internal bool PopupShowing => _panels?.OpenKind is { } kind && kind != PanelKind.None || _previews?.IsVisible == true;
+
     private ThumbnailPreview? _previews;
 
     /// <summary>The window previews above taskbar buttons (one pop-up for every bar).</summary>
