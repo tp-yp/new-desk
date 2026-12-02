@@ -490,7 +490,7 @@ public partial class DesktopWindow
         var theme = Theme.Current;
         return new Border
         {
-            Width = (widget.Size == WidgetSize.Small ? WidgetViews.SmallWidth : WidgetViews.LargeWidth) + 28,
+            Width = WidgetViews.WidthOf(widget.Size) + 28,
             Padding = new Thickness(14),
             Background = WidgetBrush(theme),
             BorderBrush = theme.MenuBorder,
@@ -612,7 +612,7 @@ public partial class DesktopWindow
         title.FontWeight = FontWeights.SemiBold;
         menu.Items.Add(title);
         menu.Items.Add(new Separator());
-        foreach (var (size, text) in new[] { (WidgetSize.Small, Strings.WidgetSmall), (WidgetSize.Large, Strings.WidgetLarge) })
+        foreach (var (size, text) in new[] { (WidgetSize.Small, Strings.WidgetSmall), (WidgetSize.Medium, Strings.WidgetMedium), (WidgetSize.Large, Strings.WidgetLarge) })
         {
             var item = Item(text, "", () =>
             {

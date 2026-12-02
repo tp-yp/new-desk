@@ -135,6 +135,7 @@ public enum WidgetSize
 {
     Small,
     Large,
+    Medium,
 }
 
 /// <summary>A widget the user put on a desktop page: what it is, how big, where (from the reading-start side and the top).</summary>

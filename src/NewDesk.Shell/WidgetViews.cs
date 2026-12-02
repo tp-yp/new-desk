@@ -22,7 +22,14 @@ internal static partial class WidgetViews
     /// <summary>The drag-and-drop format of a widget dragged from the board to the desktop (its kind's name).</summary>
     public const string DragFormat = "NewDesk.Widget";
 
-    public const double SmallWidth = 172, LargeWidth = 344;
+    public const double SmallWidth = 172, MediumWidth = 258, LargeWidth = 344;
+
+    public static double WidthOf(WidgetSize size) => size switch
+    {
+        WidgetSize.Small => SmallWidth,
+        WidgetSize.Medium => MediumWidth,
+        _ => LargeWidth,
+    };
 
     /// <summary>The kinds offered in the desktop's "Add widget" menu, in that order.</summary>
     public static readonly WidgetKind[] Offered =
@@ -72,7 +79,7 @@ internal static partial class WidgetViews
             WidgetKind.Clock => Clock(small),
             WidgetKind.Today => Today(small),
             WidgetKind.Weather => Weather(small),
-            WidgetKind.Headlines => Headlines(small),
+            WidgetKind.Headlines => Headlines(small, widget.Size == WidgetSize.Medium),
             WidgetKind.Computer => Computer(small),
             WidgetKind.Notifications => Notifications(small),
             WidgetKind.Notes => Note(widget, small, changed),
@@ -297,7 +304,7 @@ internal static partial class WidgetViews
     public static string UpdatedText() =>
         OnlineFeeds.LastNews is { } at ? string.Format(CultureInfo.CurrentCulture, Strings.WidgetUpdatedAt, at.ToString("t", CultureInfo.CurrentCulture)) : "";
 
-    private static FrameworkElement Headlines(bool small)
+    private static FrameworkElement Headlines(bool small, bool medium = false)
     {
         var list = new StackPanel();
         var panel = new StackPanel();
@@ -308,7 +315,7 @@ internal static partial class WidgetViews
         // All the kept headlines, in a list of fixed height that scrolls (the widget does not grow).
         var scroll = new ScrollViewer
         {
-            Content = list, Height = small ? 260 : 420,
+            Content = list, Height = small ? 260 : medium ? 340 : 420,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         Wheel.ScrollGently(scroll);

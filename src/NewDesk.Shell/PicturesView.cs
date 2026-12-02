@@ -60,10 +60,11 @@ internal static partial class WidgetViews
             _widget = widget;
             _changed = changed;
             _small = small;
+            var medium = widget.Size == WidgetSize.Medium;
             Children.Add(Heading(WidgetKind.Pictures));
             _picture = new Border
             {
-                Height = small ? 132 : 250,
+                Height = small ? 132 : medium ? 192 : 250,
                 CornerRadius = new CornerRadius(Look.IsMaterial ? 18 : Look.IsMac ? 12 : 6),
                 Background = Look.Hover,
                 // The card is laid out right to left in Hebrew, which would show the picture mirrored.

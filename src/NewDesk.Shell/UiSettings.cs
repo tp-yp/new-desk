@@ -64,6 +64,44 @@ internal sealed class UiSettings
     /// <summary>The user's own line of text on the bar (shown where the "own text" item is placed).</summary>
     public string? TaskbarText { get; set; }
 
+    /// <summary>Lines of own text the user kept, to show again later (the one shown is <see cref="TaskbarText"/>).</summary>
+    public List<string> SavedTexts { get; set; } = [];
+
+    /// <summary>A picture of the user's own for the Start button (a file), or null for the look's own.</summary>
+    public string? StartIcon { get; set; }
+
+    /// <summary>Pictures of the user's own for programs, by the program's key (its app ID or path): a picture file.</summary>
+    public Dictionary<string, string> AppIcons { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Desktop icons' size in device-independent pixels (one of <see cref="DesktopIconSizes"/>).</summary>
+    public int DesktopIconSize { get; set; } = 48;
+
+    public static readonly int[] DesktopIconSizes = [32, 40, 48, 64, 80, 96];
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int DesktopIconSizeValid => DesktopIconSizes.Contains(DesktopIconSize) ? DesktopIconSize : 48;
+
+    /// <summary>Which screen edge the taskbar sits on (Windows 11 and Android looks).</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<NewDesk.Core.BarEdge>))]
+    public NewDesk.Core.BarEdge TaskbarEdge { get; set; } = NewDesk.Core.BarEdge.Bottom;
+
+    /// <summary>Mac look: which edge the dock sits on (bottom, left or right; the top bar stays at the top).</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<NewDesk.Core.BarEdge>))]
+    public NewDesk.Core.BarEdge DockEdge { get; set; } = NewDesk.Core.BarEdge.Bottom;
+
+    /// <summary>The edge of the main bar (the taskbar, or the Mac look's dock) in the look in use.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public NewDesk.Core.BarEdge MainEdge => Style == ShellStyle.Mac
+        ? (DockEdge is NewDesk.Core.BarEdge.Left or NewDesk.Core.BarEdge.Right ? DockEdge : NewDesk.Core.BarEdge.Bottom)
+        : TaskbarEdge;
+
+    /// <summary>The news sites read, all of them (replaces the one site and the extra ones of earlier versions).</summary>
+    public void SetNewsFeeds(IEnumerable<string> feeds)
+    {
+        NewsFeed = null;
+        MoreNewsFeeds = feeds.Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => f.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     /// <summary>The widgets button opens Windows' own widgets board (when Explorer runs), else NewDesk's.</summary>
     public bool WidgetsWindowsBoard { get; set; } = true;
 
@@ -206,6 +244,8 @@ internal sealed class UiSettings
                 loaded.WidgetsHidden ??= [];
                 loaded.MoreNewsFeeds ??= [];
                 loaded.GlassByLook ??= [];
+                loaded.SavedTexts ??= [];
+                loaded.AppIcons = new Dictionary<string, string>(loaded.AppIcons ?? [], StringComparer.OrdinalIgnoreCase);
                 // "Programs close together" was on or off; now there is a middle step.
                 if (loaded.TaskbarCompact)
                 {
@@ -220,6 +260,13 @@ internal sealed class UiSettings
             Log.Write($"Settings: could not read ({ex.Message}); using defaults.");
         }
         return new UiSettings();
+    }
+
+    /// <summary>Reads the file again (after a backup was brought back) and lets everything update.</summary>
+    public static void Reload()
+    {
+        _current = Load();
+        Changed?.Invoke();
     }
 
     public static void Save()

@@ -93,6 +93,7 @@ internal static class Strings
     public const string WidgetDragHint = "אפשר לגרור כל חלק לשולחן העבודה.";
     public const string WidgetSmall = "קטן";
     public const string WidgetLarge = "גדול";
+    public const string WidgetMedium = "בינוני";
     public const string WidgetRemove = "הסר מהשולחן";
     public const string MenuAddWidget = "הוסף ווידג'ט";
     public const string MenuGroup = "קבץ לתיקייה";

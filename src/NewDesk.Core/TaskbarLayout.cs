@@ -62,6 +62,15 @@ public enum AppsAlignment
 }
 
 /// <summary>Which date the taskbar shows.</summary>
+/// <summary>The screen edge a bar sits on.</summary>
+public enum BarEdge
+{
+    Bottom,
+    Top,
+    Left,
+    Right,
+}
+
 public enum BarDateMode
 {
     /// <summary>The Hebrew date when the calendar panel is set to the Hebrew calendar, else the usual date.</summary>
