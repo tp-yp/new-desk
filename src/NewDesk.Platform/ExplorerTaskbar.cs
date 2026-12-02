@@ -99,9 +99,48 @@ public static class ExplorerTaskbar
             }
         }
         Log.Write($"Restored {count} Explorer taskbar window(s).");
+        // Windows' taskbar was set to hide itself by NewDesk (for a bar at another edge): back as it was.
+        UseAutoHide(false);
         // A taskbar height the user picked in NewDesk may have moved the work area: put it back.
         WorkArea.RestoreSaved();
         return count;
+    }
+
+    /// <summary>The note that NewDesk (not the user) turned on Windows' "automatically hide the taskbar".</summary>
+    private static string AutoHideNote => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NewDesk", "explorer-autohide-by-newdesk");
+
+    /// <summary>
+    /// Explorer keeps a strip for its (hidden) taskbar at the bottom of the screen, so windows end above it
+    /// even when NewDesk's bar is at another edge or hides itself. Windows' own setting "automatically hide
+    /// the taskbar" frees that strip; NewDesk turns it on for the user (no administrator rights needed),
+    /// notes that it did, and turns it off again when it is no longer needed or NewDesk exits. A setting
+    /// the user turned on themselves is left alone.
+    /// </summary>
+    public static void UseAutoHide(bool on)
+    {
+        try
+        {
+            nint taskbar = 0;
+            while ((taskbar = Native.FindWindowEx(0, taskbar, MainClass, null)) != 0 && !IsExplorerWindow(taskbar)) { }
+            if (taskbar == 0) return;
+            var state = AppBars.TaskbarState(taskbar);
+            var hidden = (state & AppBars.AutoHideState) != 0;
+            if (on && !hidden)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(AutoHideNote)!);
+                File.WriteAllText(AutoHideNote, DateTime.Now.ToString("O"));
+                AppBars.SetTaskbarState(taskbar, state | AppBars.AutoHideState);
+                Log.Write("Windows' taskbar set to hide itself (its strip is free for NewDesk's bar).");
+            }
+            else if (!on && File.Exists(AutoHideNote))
+            {
+                if (hidden) AppBars.SetTaskbarState(taskbar, state & ~AppBars.AutoHideState);
+                File.Delete(AutoHideNote);
+                Log.Write("Windows' taskbar no longer hides itself (as before NewDesk).");
+            }
+        }
+        catch (Exception ex) { Log.Write($"Windows' taskbar auto-hide: {ex.Message}"); }
     }
 
     /// <summary>

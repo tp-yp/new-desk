@@ -4,7 +4,7 @@ using NewDesk.Platform;
 namespace NewDesk.Shell;
 
 /// <summary>
-/// Keeps a strip at the top or bottom of one monitor out of the work area, through Windows' app bar
+/// Keeps a strip at one edge of one monitor out of the work area, through Windows' app bar
 /// list, so Windows itself keeps maximized windows clear of NewDesk's bars (and fits windows that are
 /// already maximized). An invisible window holds the place; NewDesk's own bar is drawn over the strip.
 /// </summary>
@@ -21,9 +21,10 @@ internal sealed class AppBarReservation : IDisposable
     private bool _placing;
     private (int Left, int Top, int Right, int Bottom) _kept;
 
-    public AppBarReservation(bool top)
+    /// <param name="edge">One of <see cref="AppBars"/>' edges.</param>
+    public AppBarReservation(int edge)
     {
-        _edge = top ? AppBars.EdgeTop : AppBars.EdgeBottom;
+        _edge = edge;
         const int WS_POPUP = unchecked((int)0x80000000), WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
         _window = new HwndSource(new HwndSourceParameters("NewDesk reserved strip")
         {
@@ -71,7 +72,7 @@ internal sealed class AppBarReservation : IDisposable
             if (strip == _kept) return;
             _kept = strip;
             AppBars.Keep(_window.Handle, _edge, strip);
-            Log.Write($"Work area: {(_edge == AppBars.EdgeTop ? "top" : "bottom")} strip of {_thickness} px kept at {strip.Left},{strip.Top}-{strip.Right},{strip.Bottom}.");
+            Log.Write($"Work area: {EdgeName} strip of {_thickness} px kept at {strip.Left},{strip.Top}-{strip.Right},{strip.Bottom}.");
             FitWindowsSoon(before);
         }
         finally { _placing = false; }
@@ -94,6 +95,8 @@ internal sealed class AppBarReservation : IDisposable
         timer.Start();
     }
 
+    private string EdgeName => _edge switch { AppBars.EdgeTop => "top", AppBars.EdgeLeft => "left", AppBars.EdgeRight => "right", _ => "bottom" };
+
     private void Unregister()
     {
         if (!_registered) return;
@@ -103,7 +106,7 @@ internal sealed class AppBarReservation : IDisposable
         var before = WorkArea.Of(centre.Item1, centre.Item2);
         AppBars.Unregister(_window.Handle);
         FitWindowsSoon(before);
-        Log.Write($"Work area: {(_edge == AppBars.EdgeTop ? "top" : "bottom")} strip given back.");
+        Log.Write($"Work area: {EdgeName} strip given back.");
     }
 
     private nint OnMessage(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)

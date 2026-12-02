@@ -309,6 +309,24 @@ public static partial class BarDate
         }
     }
 
+    /// <summary>
+    /// The date for a bar at a side of the screen, which is narrow: no year and no weekday, and with
+    /// both calendars the Hebrew date above the Gregorian one ("כ״ב כסלו" / "2/12").
+    /// </summary>
+    public static string FormatNarrow(DateTime date, BarDateMode mode, bool hebrewCalendar, CultureInfo culture)
+    {
+        if (mode == BarDateMode.FollowCalendar) mode = hebrewCalendar ? BarDateMode.Hebrew : BarDateMode.Gregorian;
+        culture = GregorianOf(culture);
+        var gregorian = date.ToString(WithoutYear(culture.DateTimeFormat.ShortDatePattern), culture);
+        var hebrew = mode is BarDateMode.Hebrew or BarDateMode.Both ? Hebrew(date, withYear: false) : null;
+        return mode switch
+        {
+            BarDateMode.Hebrew => hebrew ?? gregorian,
+            BarDateMode.Both => hebrew is null ? gregorian : hebrew + "\n" + gregorian,
+            _ => gregorian,
+        };
+    }
+
     /// <summary>The culture as is when it uses the Gregorian calendar, else a copy that does.</summary>
     public static CultureInfo GregorianOf(CultureInfo culture)
     {

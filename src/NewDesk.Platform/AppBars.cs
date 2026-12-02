@@ -10,7 +10,7 @@ namespace NewDesk.Platform;
 /// </summary>
 public static partial class AppBars
 {
-    public const int EdgeTop = 1, EdgeBottom = 3;
+    public const int EdgeLeft = 0, EdgeTop = 1, EdgeRight = 2, EdgeBottom = 3;
 
     /// <summary>The notification Windows sends to the registered window (wParam 1: positions changed).</summary>
     public const int PositionChanged = 1;
@@ -38,12 +38,22 @@ public static partial class AppBars
         var data = Data(hwnd);
         data.Edge = edge;
         data.Rect = new Native.RECT { Left = left, Top = top, Right = right, Bottom = bottom };
-        if (edge == EdgeTop) data.Rect.Bottom = top + thickness;
-        else data.Rect.Top = bottom - thickness;
+        switch (edge)
+        {
+            case EdgeTop: data.Rect.Bottom = top + thickness; break;
+            case EdgeLeft: data.Rect.Right = left + thickness; break;
+            case EdgeRight: data.Rect.Left = right - thickness; break;
+            default: data.Rect.Top = bottom - thickness; break;
+        }
         SHAppBarMessage(2 /* ABM_QUERYPOS */, ref data);
         // Windows moves the strip past other bars; keep its depth.
-        if (edge == EdgeTop) data.Rect.Bottom = data.Rect.Top + thickness;
-        else data.Rect.Top = data.Rect.Bottom - thickness;
+        switch (edge)
+        {
+            case EdgeTop: data.Rect.Bottom = data.Rect.Top + thickness; break;
+            case EdgeLeft: data.Rect.Right = data.Rect.Left + thickness; break;
+            case EdgeRight: data.Rect.Left = data.Rect.Right - thickness; break;
+            default: data.Rect.Top = data.Rect.Bottom - thickness; break;
+        }
         return (data.Rect.Left, data.Rect.Top, data.Rect.Right, data.Rect.Bottom);
     }
 
@@ -54,6 +64,27 @@ public static partial class AppBars
         data.Edge = edge;
         data.Rect = new Native.RECT { Left = strip.Left, Top = strip.Top, Right = strip.Right, Bottom = strip.Bottom };
         SHAppBarMessage(3 /* ABM_SETPOS */, ref data);
+    }
+
+    /// <summary>ABS_AUTOHIDE: the taskbar hides itself and shows when the pointer reaches its edge.</summary>
+    public const int AutoHideState = 1;
+
+    /// <summary>The state of Windows' taskbar (auto-hide and always-on-top bits).</summary>
+    public static int TaskbarState(nint taskbar)
+    {
+        var data = Data(taskbar);
+        return (int)SHAppBarMessage(4 /* ABM_GETSTATE */, ref data);
+    }
+
+    /// <summary>
+    /// Sets the state of Windows' taskbar, as its own setting "Automatically hide the taskbar" does
+    /// (a setting of the user, no administrator rights needed).
+    /// </summary>
+    public static void SetTaskbarState(nint taskbar, int state)
+    {
+        var data = Data(taskbar);
+        data.LParam = state;
+        SHAppBarMessage(10 /* ABM_SETSTATE */, ref data);
     }
 
     private static AppBarData Data(nint hwnd) => new() { Size = Marshal.SizeOf<AppBarData>(), Window = hwnd };

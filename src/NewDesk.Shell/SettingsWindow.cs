@@ -120,6 +120,24 @@ public sealed class SettingsWindow : Window
 
         // ---- Taskbar (the Mac look: the dock and the top bar) ----
         var bar = new StackPanel();
+        // Where the bar sits, and whether it hides itself (the bars are made again for either).
+        bar.Children.Add(Label(s.Style == ShellStyle.Mac ? Strings.SetDockEdge : Strings.SetBarEdge));
+        if (s.Style == ShellStyle.Mac)
+            bar.Children.Add(Choice(
+                [(NewDesk.Core.BarEdge.Bottom, Strings.SetBarEdgeBottom), (NewDesk.Core.BarEdge.Left, Strings.SetBarEdgeLeft), (NewDesk.Core.BarEdge.Right, Strings.SetBarEdgeRight)],
+                s.MainEdge, value => { UiSettings.Current.DockEdge = value; SaveLook(); }));
+        else
+            bar.Children.Add(Choice(
+                [(NewDesk.Core.BarEdge.Bottom, Strings.SetBarEdgeBottom), (NewDesk.Core.BarEdge.Top, Strings.SetBarEdgeTop),
+                 (NewDesk.Core.BarEdge.Left, Strings.SetBarEdgeLeft), (NewDesk.Core.BarEdge.Right, Strings.SetBarEdgeRight)],
+                s.TaskbarEdge, value => { UiSettings.Current.TaskbarEdge = value; SaveLook(); }));
+        bar.Children.Add(Toggle(Strings.SetAutoHide, Strings.SetAutoHideHint, s.BarAutoHide,
+            on => { UiSettings.Current.BarAutoHide = on; SaveLook(); }, top: 12));
+        bar.Children.Add(new TextBlock
+        {
+            Text = App.IsOnlyShell ? Strings.SetBarEdgeHintShell : Strings.SetBarEdgeHint,
+            FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 16),
+        });
         string Size(int h, int usual) => h == usual ? $"{h} ({Strings.SetHeightNormal})" : h.ToString(CultureInfo.CurrentCulture);
         if (s.Style == ShellStyle.Mac)
         {
@@ -134,12 +152,7 @@ public sealed class SettingsWindow : Window
         }
         else
         {
-            bar.Children.Add(Label(Strings.SetBarEdge));
-            bar.Children.Add(Choice(
-                [(NewDesk.Core.BarEdge.Bottom, Strings.SetBarEdgeBottom), (NewDesk.Core.BarEdge.Top, Strings.SetBarEdgeTop)],
-                s.TaskbarEdge is NewDesk.Core.BarEdge.Top ? NewDesk.Core.BarEdge.Top : NewDesk.Core.BarEdge.Bottom,
-                value => { UiSettings.Current.TaskbarEdge = value; SaveLook(); }));
-            bar.Children.Add(Label(Strings.SetAlignment, top: 16));
+            bar.Children.Add(Label(Strings.SetAlignment));
             bar.Children.Add(Choice(
                 [(NewDesk.Core.AppsAlignment.Center, Strings.SetAlignCenter), (NewDesk.Core.AppsAlignment.Start, Strings.SetAlignStart)],
                 s.AppsAlignment, value => { UiSettings.Current.AppsAlignment = value; UiSettings.Save(); }));

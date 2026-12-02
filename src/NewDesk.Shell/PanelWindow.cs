@@ -30,6 +30,9 @@ public class PanelWindow : Window
     private DateTime _hiddenAt;
     private int _bottomPx, _topPx, _anchorXPx;
     private bool _alignRight, _centered, _below;
+    private Popups.BarSide _side;
+    private Popups.PixelRect _bar;
+    private int _anchorYPx, _gapPx;
 
     public Brush TextBrush { get; }
     public Brush SubtleBrush { get; }
@@ -159,6 +162,10 @@ public class PanelWindow : Window
             var a1 = anchor.PointToScreen(new Point(0, 0));
             var a2 = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
             var anchorCenter = (int)((a1.X + a2.X) / 2);
+            _side = Popups.SideOf(bar, work);
+            _bar = bar;
+            _gapPx = gap;
+            _anchorYPx = (int)((a1.Y + a2.Y) / 2);
             // Above a bar at the bottom of the screen; below the Mac look's bar at the top.
             _below = (bar.Top + bar.Bottom) / 2 < (work.Top + work.Bottom) / 2;
             _bottomPx = Math.Min(bar.Top, work.Bottom) - gap;
@@ -168,7 +175,8 @@ public class PanelWindow : Window
             _anchorXPx = centered ? anchorCenter : _alignRight ? work.Right - gap : work.Left + gap;
 
             // The room between the bar and the far edge of the work area: the panel never goes past it.
-            var room = ((_below ? work.Bottom - 4 - _topPx : _bottomPx - work.Top - 4) / scale) - 2;
+            var room = ((_side is Popups.BarSide.Left or Popups.BarSide.Right ? work.Height - 2 * gap
+                : _below ? work.Bottom - 4 - _topPx : _bottomPx - work.Top - 4) / scale) - 2;
             if (room > 100) FitHeight(room);
             if (Content is FrameworkElement content)
             {
@@ -217,9 +225,18 @@ public class PanelWindow : Window
 
     private void Place(int width, int height, Popups.PixelRect work)
     {
-        var x = _centered ? _anchorXPx - width / 2 : _alignRight ? _anchorXPx - width : _anchorXPx;
-        if (work.Width > 0) x = Math.Clamp(x, work.Left + 4, Math.Max(work.Left + 4, work.Right - 4 - width));
-        var top = _below ? Math.Max(work.Top + 4, Math.Min(_topPx, work.Bottom - 4 - height)) : Math.Max(work.Top + 4, _bottomPx - height);
+        int x, top;
+        if (_side is Popups.BarSide.Left or Popups.BarSide.Right)
+        {
+            // A bar at a side of the screen: the panel opens beside it, level with its button.
+            (x, top) = Popups.BesideSideBar(_bar, work, _side, width, height, _anchorYPx, centred: true, _gapPx);
+        }
+        else
+        {
+            x = _centered ? _anchorXPx - width / 2 : _alignRight ? _anchorXPx - width : _anchorXPx;
+            if (work.Width > 0) x = Math.Clamp(x, work.Left + 4, Math.Max(work.Left + 4, work.Right - 4 - width));
+            top = _below ? Math.Max(work.Top + 4, Math.Min(_topPx, work.Bottom - 4 - height)) : Math.Max(work.Top + 4, _bottomPx - height);
+        }
         var now = Popups.WindowRect(_handle);
         if (now.Left == x && now.Top == top && now.Width == width && now.Height == height) return;
         Popups.Place(_handle, x, top, width, height);

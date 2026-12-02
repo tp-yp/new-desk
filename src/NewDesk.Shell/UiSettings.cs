@@ -89,6 +89,9 @@ internal sealed class UiSettings
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<NewDesk.Core.BarEdge>))]
     public NewDesk.Core.BarEdge DockEdge { get; set; } = NewDesk.Core.BarEdge.Bottom;
 
+    /// <summary>The main bar (the taskbar, or the Mac look's dock) hides itself and shows when the pointer reaches its edge.</summary>
+    public bool BarAutoHide { get; set; }
+
     /// <summary>The edge of the main bar (the taskbar, or the Mac look's dock) in the look in use.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public NewDesk.Core.BarEdge MainEdge => Style == ShellStyle.Mac

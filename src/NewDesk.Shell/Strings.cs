@@ -207,6 +207,13 @@ internal static class Strings
     public const string SetBarEdge = "מיקום השורה במסך";
     public const string SetBarEdgeBottom = "למטה";
     public const string SetBarEdgeTop = "למעלה";
+    public const string SetBarEdgeLeft = "בצד שמאל";
+    public const string SetBarEdgeRight = "בצד ימין";
+    public const string SetDockEdge = "מיקום המעגן במסך";
+    public const string SetAutoHide = "הסתר את השורה אוטומטית";
+    public const string SetAutoHideHint = "השורה יורדת מהמסך ועולה כשמביאים את העכבר לקצה המסך. החלונות תופסים את כל המסך, והשורה מכסה חלק מהם כשהיא עולה, כמו ב-Windows.";
+    public const string SetBarEdgeHint = "כשהשורה לא נמצאת למטה, או כשהיא מוסתרת אוטומטית, NewDesk מפעיל לבד את ההגדרה של Windows \"הסתר אוטומטית את שורת המשימות\", כדי שהחלונות לא ישאירו מקום ריק בתחתית המסך. ההגדרה חוזרת כמו שהייתה כשמחזירים את השורה למטה או כשיוצאים מ-NewDesk. לא צריך הרשאות מנהל. אם הפעלת את ההגדרה הזו בעצמך, NewDesk לא נוגע בה.";
+    public const string SetBarEdgeHintShell = "NewDesk הוא המעטפת היחידה במחשב, ולכן הוא קובע לבד את שטח המסך של החלונות. אין צורך לשנות שום הגדרה של Windows.";
     public const string SetAlignment = "מיקום סמלי היישומים";
     public const string SetAlignCenter = "במרכז";
     public const string SetAlignStart = "בצד";

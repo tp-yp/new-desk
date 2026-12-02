@@ -115,6 +115,28 @@ internal static class Screenshots
                     Save(parts, Path.Combine(folder, $"{tag}-taskbar-parts.png"));
                     parts.AllowClose = true;
                     parts.Close();
+
+                    // The same bar at the left and right edges of the screen (top to bottom), both dates.
+                    UiSettings.Current.TaskbarDate = NewDesk.Core.BarDateMode.Both;
+                    foreach (var edge in new[] { NewDesk.Core.BarEdge.Left, NewDesk.Core.BarEdge.Right })
+                    {
+                        UiSettings.Current.TaskbarEdge = edge;
+                        var side = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "Ctrl+Alt+Shift+F12");
+                        side.Show();
+                        Save(side, Path.Combine(folder, $"{tag}-taskbar-{edge.ToString().ToLowerInvariant()}.png"));
+                        side.AllowClose = true;
+                        side.Close();
+                    }
+                    UiSettings.Current.TaskbarEdge = NewDesk.Core.BarEdge.Bottom;
+
+                    // A bar that hides itself (it slides out of view half a second after it opens, unless the pointer is on it).
+                    UiSettings.Current.BarAutoHide = true;
+                    var hiding = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "Ctrl+Alt+Shift+F12");
+                    hiding.Show();
+                    Save(hiding, Path.Combine(folder, $"{tag}-taskbar-autohide.png"));
+                    hiding.AllowClose = true;
+                    hiding.Close();
+                    UiSettings.Current.BarAutoHide = false;
                     NotificationCenter.MarkRead();
                     OnlineFeeds.UseSamplesForScreenshot(false);
                     (UiSettings.Current.AppsAlignment, UiSettings.Current.TaskbarHeight, UiSettings.Current.TaskbarDate, UiSettings.Current.TaskbarItems,
@@ -218,6 +240,14 @@ internal static class Screenshots
         status.ApplyTheme();
         var tag = $"mac-{(light ? "light" : "dark")}";
         var saved = (UiSettings.Current.MacTaskbarItems, UiSettings.Current.DockHeight, UiSettings.Current.TopBarHeight);
+        // The dock at the left side of the screen.
+        UiSettings.Current.DockEdge = NewDesk.Core.BarEdge.Left;
+        var sideDock = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "Ctrl+Alt+Shift+F12", BarRole.Dock);
+        sideDock.Show();
+        SaveOver(sideDock, picture, Path.Combine(folder, $"{tag}-dock-left.png"));
+        sideDock.AllowClose = true;
+        sideDock.Close();
+        UiSettings.Current.DockEdge = NewDesk.Core.BarEdge.Bottom;
         foreach (var custom in new[] { false, true })
         {
             if (custom)
