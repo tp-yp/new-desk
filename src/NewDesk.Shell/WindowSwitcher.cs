@@ -115,6 +115,8 @@ internal sealed class WindowSwitcher : Window
         _items.Clear();
         _looks.Clear();
         if (Content is Border oldPanel) oldPanel.Child = null;
+        // The cards may still sit in last time's panel with the virtual desktops' row (Win+Tab): take them out.
+        if (_cards.Parent is Panel holder) holder.Children.Remove(_cards);
         if (withDesktops)
         {
             var both = new StackPanel();

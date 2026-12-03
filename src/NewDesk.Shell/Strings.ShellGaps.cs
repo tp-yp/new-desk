@@ -15,6 +15,8 @@ internal static partial class Strings
     public const string VdMoveToNew = "שולחן עבודה חדש";
     public const string VdEverywhere = "הצג בכל שולחנות העבודה";
 
+    public const string DesktopNeededMessage = "כש-NewDesk הוא המעטפת אין שולחן עבודה אחר (של אקספלורר), ולכן שולחן העבודה של NewDesk נשאר פועל. אחרת המסך יהיה שחור.";
+
     // ---- Volume and brightness indicator ----
     public const string OsdMuteHint = "השתקה / ביטול השתקה";
 

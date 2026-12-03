@@ -358,7 +358,9 @@ public sealed class SettingsWindow : Window
         // ---- What used to be in right-click menus ----
         var app = (App)Application.Current;
         var more = new StackPanel();
-        more.Children.Add(Toggle(Strings.SetDesktop, Strings.SetDesktopHint, app.IsDesktopEnabled, app.SetDesktopEnabled));
+        var desktopToggle = Toggle(Strings.SetDesktop, App.IsOnlyShell ? Strings.DesktopNeededMessage : Strings.SetDesktopHint, app.IsDesktopEnabled, app.SetDesktopEnabled);
+        desktopToggle.IsEnabled = !App.IsOnlyShell;
+        more.Children.Add(desktopToggle);
         more.Children.Add(Toggle(Strings.SetBatteryPercent, null, s.BatteryPercent,
             on => { UiSettings.Current.BatteryPercent = on; UiSettings.Save(); }, top: 12));
         more.Children.Add(Toggle(Strings.SetHebrewCalendar, null, s.HebrewCalendar,

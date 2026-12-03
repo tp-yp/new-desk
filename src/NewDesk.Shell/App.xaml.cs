@@ -30,6 +30,7 @@ public partial class App : Application
     private DesktopSet? _desktops;
     private DesktopWindow? _desktop;
     private bool _restored;
+    private bool _ownsInstance;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -74,6 +75,7 @@ public partial class App : Application
 
         WaitForOldCopy(e.Args);
         _singleInstance = new Mutex(initiallyOwned: true, Names.ShellMutex, out var createdNew);
+        _ownsInstance = createdNew;
         if (!createdNew)
         {
             Log.Write("Already running; exiting.");
@@ -234,7 +236,8 @@ public partial class App : Application
         _desktops = DesktopWindow.LoadSet();
         // The taskbar shows the current page's pins, also while NewDesk's desktop is turned off.
         PinService.UsePage(_desktops.CurrentPage.Id!, _desktops.Current);
-        if (_desktops.Enabled) OpenDesktop();
+        // Without Explorer there is no other desktop: NewDesk's is always on (or the screen stays black).
+        if (_desktops.Enabled || IsOnlyShell) OpenDesktop();
     }
 
     private void OpenDesktop()
@@ -298,6 +301,13 @@ public partial class App : Application
     public void SetDesktopEnabled(bool enabled)
     {
         if (_desktops is null) return;
+        if (!enabled && IsOnlyShell)
+        {
+            Log.Write("Desktop: stays on while NewDesk is the only shell (there is no other desktop).");
+            MessageBox.Show(Strings.DesktopNeededMessage, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information,
+                MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            return;
+        }
         DesktopWindow.SaveEnabled(_desktops, enabled);
         if (enabled) OpenDesktop();
         else CloseDesktop();
@@ -529,7 +539,10 @@ public partial class App : Application
         var tracker = new GestureTracker();
         touchpad.Frame += fingers =>
         {
-            if (tracker.Frame(fingers, DateTimeOffset.Now) is { } gesture) OnGesture(gesture);
+            if (tracker.Frame(fingers, DateTimeOffset.Now) is not { } gesture) return;
+            // A gesture that goes wrong must never take NewDesk down.
+            try { OnGesture(gesture); }
+            catch (Exception ex) { Log.Write($"Touchpad: the {gesture.Fingers}-finger gesture failed: {ex}"); }
         };
         _gestureWindow.AddHook((nint hwnd, int msg, nint wParam, nint lParam, ref bool handled) =>
         {
@@ -840,7 +853,10 @@ public partial class App : Application
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnWindowsPreferenceChanged;
         ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage;
         _hotkey?.Dispose();
-        RestoreWindows($"exit code {e.ApplicationExitCode}");
+        // A second copy that found NewDesk running (a startup entry, a double click) changed nothing, and must not
+        // give back what the running copy holds (the work area, windows on other virtual desktops).
+        if (_ownsInstance) RestoreWindows($"exit code {e.ApplicationExitCode}");
+        else Log.Write($"Closing (exit code {e.ApplicationExitCode}); nothing to give back.");
         CloseTaskbars();
         base.OnExit(e);
     }

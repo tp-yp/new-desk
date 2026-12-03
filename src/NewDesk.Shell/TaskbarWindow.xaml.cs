@@ -571,7 +571,7 @@ public partial class TaskbarWindow : AppBarWindow
             menu.Items.Add(MenuItem(Strings.MenuWindowsStart, Input.TapWindowsKey));
             menu.Items.Add(new Separator());
         }
-        var desktop = new MenuItem { Header = Strings.MenuNewDeskDesktop, IsCheckable = true };
+        var desktop = new MenuItem { Header = Strings.MenuNewDeskDesktop, IsCheckable = true, IsEnabled = !App.IsOnlyShell };
         desktop.Click += (_, _) => App.SetDesktopEnabled(desktop.IsChecked);
         menu.Opened += (_, _) => desktop.IsChecked = App.IsDesktopEnabled;
         menu.Items.Add(desktop);
