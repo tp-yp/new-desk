@@ -105,8 +105,27 @@ internal sealed class ClipboardService : IDisposable
         {
             if (IsPrivate(data)) return;
             var item = Read(data);
-            if (item is null) return;
-            Add(item);
+            if (item is not null)
+            {
+                Add(item);
+                return;
+            }
+            if (!UiSettings.Current.ClipboardImages || ReadImage(data) is not { } image) return;
+            // Pictures: only the copy of the pixels happens here; the fingerprint and the PNG file are made in
+            // the background, so a big screenshot never holds up the screen.
+            var pixels = Detach(image);
+            var when = DateTimeOffset.Now;
+            Task.Run(() =>
+            {
+                try
+                {
+                    if (SaveImage(pixels, when, "copy") is { } saved) _dispatcher.BeginInvoke(() => Add(saved));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or OutOfMemoryException)
+                {
+                    Log.Write($"Clipboard: could not keep a picture ({ex.Message}).");
+                }
+            });
         }
         catch (Exception ex) when (ex is COMException or ExternalException or IOException or InvalidOperationException or NotSupportedException or OutOfMemoryException or ArgumentException)
         {
@@ -148,8 +167,6 @@ internal sealed class ClipboardService : IDisposable
             catch (Exception ex) when (ex is COMException or OutOfMemoryException) { }
             return new ClipItem { Kind = ClipKind.Text, Text = plain, Html = html, Rtf = rtf, Hash = ClipHistory.HashOf(plain), Copied = now, Source = "copy" };
         }
-        if (UiSettings.Current.ClipboardImages && ReadImage(data) is { } image)
-            return SaveImage(image, now, "copy");
         return null;
     }
 
@@ -171,11 +188,21 @@ internal sealed class ClipboardService : IDisposable
         {
             // Windows' bitmaps (a PrintScreen, for one) often say "see-through" with nothing visible: drop that.
             if (Clipboard.GetImage() is not { } bitmap) return null;
-            var solid = new FormatConvertedBitmap(bitmap, PixelFormats.Bgr32, null, 0);
-            solid.Freeze();
-            return solid;
+            return new FormatConvertedBitmap(bitmap, PixelFormats.Bgr32, null, 0);
         }
         catch (Exception ex) when (ex is COMException or ExternalException or NotSupportedException or ArgumentException) { return null; }
+    }
+
+    /// <summary>A frozen copy of a picture's pixels that any thread can use (the clipboard's own bitmap can't leave this thread).</summary>
+    private static BitmapSource Detach(BitmapSource image)
+    {
+        var pixels = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        var stride = pixels.PixelWidth * 4;
+        var buffer = new byte[stride * pixels.PixelHeight];
+        pixels.CopyPixels(buffer, stride, 0);
+        var copy = BitmapSource.Create(pixels.PixelWidth, pixels.PixelHeight, 96, 96, PixelFormats.Bgra32, null, buffer, stride);
+        copy.Freeze();
+        return copy;
     }
 
     /// <summary>Keeps a picture as a PNG file of the history's own (named by its content, so the same picture is one file).</summary>

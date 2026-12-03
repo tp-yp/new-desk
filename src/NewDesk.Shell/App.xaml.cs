@@ -216,7 +216,7 @@ public partial class App : Application
         _apps = new AppCatalog(Dispatcher);
         _startMenu = new StartMenuWindow(_apps);
         _apps.Refresh(); // read the program list now, so the first open is instant
-        _winKey = new WinKeyHook();
+        _winKey = WinKeyHook.OnOwnThread();
         _winKey.Pressed += () => Dispatcher.BeginInvoke(() =>
         {
             if (IsExiting || _taskbars.Count == 0) return;
@@ -368,8 +368,12 @@ public partial class App : Application
         try { _virtualDesktops = new VirtualDesktops(OpenWindows); }
         catch (Exception ex) { Log.Write($"Virtual desktops failed: {ex.Message}"); }
 
-        try { _brightnessKeys = new BrightnessKeys(Dispatcher, () => IsExiting || Panels.OpenKind == PanelKind.QuickSettings); }
-        catch (Exception ex) { Log.Write($"Brightness indicator failed: {ex.Message}"); }
+        // Windows' WMI service can be slow just after signing in: started in the background.
+        Task.Run(() =>
+        {
+            try { _brightnessKeys = new BrightnessKeys(Dispatcher, () => IsExiting || _panels?.OpenKind == PanelKind.QuickSettings); }
+            catch (Exception ex) { Log.Write($"Brightness indicator failed: {ex.Message}"); }
+        });
 
         try
         {

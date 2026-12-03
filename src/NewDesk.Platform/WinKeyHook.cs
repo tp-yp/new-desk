@@ -111,7 +111,36 @@ public sealed partial class WinKeyHook : IDisposable
 
     public bool IsActive => _hook != 0;
 
-    /// <summary>Installs the hook. Must be called on a thread with a message loop (the UI thread).</summary>
+    /// <summary>
+    /// Installs the hook on a thread of its own, with nothing else to do: Windows waits for a keyboard hook
+    /// before every key press, and quietly removes one that is slow too often. On the UI thread, a busy moment
+    /// (a big picture copied, a window being built) made shortcuts and Alt+Tab work only "sometimes".
+    /// The hook's events and handlers are called on that thread and must hand real work to the UI thread.
+    /// </summary>
+    public static WinKeyHook OnOwnThread()
+    {
+        WinKeyHook? hook = null;
+        using var ready = new ManualResetEventSlim();
+        var thread = new Thread(() =>
+        {
+            hook = new WinKeyHook();
+            hook._threadId = GetCurrentThreadId();
+            ready.Set();
+            while (GetMessage(out var msg, 0, 0, 0) > 0)
+            {
+                TranslateMessage(ref msg);
+                DispatchMessage(ref msg);
+            }
+        })
+        { IsBackground = true, Name = "NewDesk keyboard hook", Priority = ThreadPriority.AboveNormal };
+        thread.Start();
+        ready.Wait();
+        return hook!;
+    }
+
+    private uint _threadId;
+
+    /// <summary>Installs the hook. Must be called on a thread with a message loop.</summary>
     public WinKeyHook()
     {
         _proc = OnKey;
@@ -164,6 +193,9 @@ public sealed partial class WinKeyHook : IDisposable
                 if (taken)
                 {
                     _taken.Add(key.VkCode);
+                    // Windows saw the Windows key go down and (since the key was taken) nothing else:
+                    // its release would open Windows' Start. A harmless key in between stops that.
+                    MaskAlt();
                     return 1;
                 }
             }
@@ -197,7 +229,36 @@ public sealed partial class WinKeyHook : IDisposable
     {
         if (_hook != 0 && UnhookWindowsHookEx(_hook)) Log.Write("Windows key hook removed.");
         _hook = 0;
+        if (_threadId != 0) PostThreadMessage(_threadId, 0x0012 /* WM_QUIT */, 0, 0);
+        _threadId = 0;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Msg
+    {
+        public nint Hwnd;
+        public uint Message;
+        public nint WParam, LParam;
+        public uint Time;
+        public int X, Y;
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "GetMessageW")]
+    private static partial int GetMessage(out Msg msg, nint hwnd, uint min, uint max);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool TranslateMessage(ref Msg msg);
+
+    [LibraryImport("user32.dll", EntryPoint = "DispatchMessageW")]
+    private static partial nint DispatchMessage(ref Msg msg);
+
+    [LibraryImport("user32.dll", EntryPoint = "PostThreadMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostThreadMessage(uint thread, uint msg, nint wParam, nint lParam);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetCurrentThreadId();
 
     [StructLayout(LayoutKind.Sequential)]
     private struct KeyInfo
