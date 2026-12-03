@@ -493,6 +493,27 @@ public partial class App : Application
         return true;
     }
 
+    /// <summary>The taskbar's "close all windows" button: asks once, then asks every program window to close.</summary>
+    public void CloseAllWindows()
+    {
+        var windows = OpenWindows();
+        if (windows.Count == 0)
+        {
+            MessageBox.Show(Strings.CloseAllNone, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information,
+                MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            return;
+        }
+        var question = string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.CloseAllConfirm, windows.Count);
+        if (MessageBox.Show(question, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No,
+                MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) != MessageBoxResult.Yes) return;
+        Log.Write($"Closing all {windows.Count} window(s) (taskbar button).");
+        foreach (var window in windows)
+        {
+            try { window.Close(); }
+            catch (Exception ex) { Log.Write($"Closing \"{window.Title}\" failed: {ex.Message}"); }
+        }
+    }
+
     // ---- Clipboard history, virtual desktops, brightness ----
 
     private ClipboardService? _clipboard;

@@ -17,6 +17,12 @@ internal static partial class Strings
 
     public const string DesktopNeededMessage = "כש-NewDesk הוא המעטפת אין שולחן עבודה אחר (של אקספלורר), ולכן שולחן העבודה של NewDesk נשאר פועל. אחרת המסך יהיה שחור.";
 
+    // ---- Taskbar buttons ----
+    public const string ItemShowDesktop = "הצג את שולחן העבודה (פס דק בקצה השורה)";
+    public const string ItemCloseAll = "סגור את כל החלונות";
+    public const string CloseAllConfirm = "לסגור את כל {0} החלונות הפתוחים? תוכנות עם עבודה שלא נשמרה ישאלו אם לשמור.";
+    public const string CloseAllNone = "אין חלונות פתוחים.";
+
     // ---- Volume and brightness indicator ----
     public const string OsdMuteHint = "השתקה / ביטול השתקה";
 

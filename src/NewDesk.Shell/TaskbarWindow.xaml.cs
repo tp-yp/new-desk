@@ -215,6 +215,8 @@ public partial class TaskbarWindow : AppBarWindow
         BuildStartMenu(StartMenu, hotkey);
         BuildStartMenu(SettingsMenu, hotkey);
         ControlCenterButton.ToolTip = Strings.ItemControlCenter;
+        CloseAllButton.ToolTip = Strings.ItemCloseAll;
+        ShowDesktopButton.ToolTip = Strings.ItemShowDesktop;
         SettingsButton.ToolTip = Strings.NewDeskMenu;
 
         PreviewMouseDown += OnBarPreviewMouseDown;
@@ -595,6 +597,14 @@ public partial class TaskbarWindow : AppBarWindow
     // ---- The control centre and NewDesk's menu buttons ----
 
     private void OnControlCenterClick(object sender, RoutedEventArgs e) => TogglePanel(PanelKind.QuickSettings, ControlCenterButton);
+
+    private void OnShowDesktopClick(object sender, RoutedEventArgs e)
+    {
+        App.Panels.CloseAll();
+        ShellActions.ToggleDesktop();
+    }
+
+    private void OnCloseAllClick(object sender, RoutedEventArgs e) => App.CloseAllWindows();
 
     private void OnSettingsButtonClick(object sender, RoutedEventArgs e)
     {
@@ -1232,6 +1242,8 @@ public partial class TaskbarWindow : AppBarWindow
         NewDesk.Core.BarItem.Widgets => WidgetsButton,
         NewDesk.Core.BarItem.CustomText => CustomText,
         NewDesk.Core.BarItem.Notifications => NotificationTicker,
+        NewDesk.Core.BarItem.ShowDesktop => ShowDesktopButton,
+        NewDesk.Core.BarItem.CloseAll => CloseAllButton,
         _ => ClockDate,
     };
 
@@ -1427,8 +1439,12 @@ public partial class TaskbarWindow : AppBarWindow
             list.MaxWidth = across;
             list.HorizontalAlignment = HorizontalAlignment.Center;
         }
-        foreach (var button in new[] { StartButton, ControlCenterButton, SettingsButton, WidgetsButton })
+        foreach (var button in new[] { StartButton, ControlCenterButton, SettingsButton, WidgetsButton, CloseAllButton })
             button.Margin = new Thickness(0, 2, 0, 2);
+        // The sliver lies across a bar at the side of the screen.
+        ShowDesktopButton.Width = double.NaN;
+        ShowDesktopButton.Height = 12;
+        ShowDesktopButton.Margin = new Thickness(0, 4, 0, 0);
         CustomText.TextWrapping = TextWrapping.Wrap;
         CustomText.TextAlignment = TextAlignment.Center;
         CustomText.FontSize = 11;

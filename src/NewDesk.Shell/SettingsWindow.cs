@@ -464,6 +464,8 @@ public sealed class SettingsWindow : Window
         NewDesk.Core.BarItem.Widgets => Strings.ItemWidgets,
         NewDesk.Core.BarItem.CustomText => Strings.ItemCustomText,
         NewDesk.Core.BarItem.Notifications => Strings.ItemNotifications,
+        NewDesk.Core.BarItem.ShowDesktop => Strings.ItemShowDesktop,
+        NewDesk.Core.BarItem.CloseAll => Strings.ItemCloseAll,
         _ => Strings.ItemDate,
     };
 
