@@ -1,10 +1,9 @@
 name: screenshots
 
 # Pictures of every NewDesk window in every look, for checking the design without a Windows PC.
-# Runs on Claude's work branches only; the pictures go to a separate branch "shots/<branch>".
+# Started by hand only (Actions > screenshots > Run workflow), when pictures are needed; they go to a
+# separate branch "shots/<branch>".
 on:
-  push:
-    branches: ['claude/**']
   workflow_dispatch:
 
 permissions:
