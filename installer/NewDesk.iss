@@ -33,6 +33,7 @@ OutputBaseFilename={#OutputName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\assets\NewDesk.ico
 UninstallDisplayName=NewDesk
 UninstallDisplayIcon={app}\NewDesk.Shell.exe
 ; NewDesk is closed the clean way in [Code] below, not by Windows' Restart Manager (which would kill it).

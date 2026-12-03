@@ -1,5 +1,7 @@
 <div dir="rtl">
 
+<img src="docs/images/icon.png" width="96" alt="NewDesk" align="left">
+
 # NewDesk
 
 **שולחן עבודה חדש ל־Windows 11, בדיוק כמו שאתם רוצים.**
