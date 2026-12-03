@@ -363,6 +363,17 @@ public partial class App : Application
         if (_winKey is not null)
         {
             _winKey.Shortcut = OnWinShortcut;
+            _winKey.PrintScreenKey = () =>
+            {
+                if (!ShellScreenshot.PrintScreenOpensSnip()) return false; // Windows copies the screen itself
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (IsExiting) return;
+                    Popups.AllowAnyForeground();
+                    ShellScreenshot.Snip();
+                });
+                return true;
+            };
             _winKey.VolumeKey = vk =>
             {
                 Dispatcher.BeginInvoke(() =>
@@ -467,7 +478,7 @@ public partial class App : Application
             ('W', false) => () => OpenPanelByKey(PanelKind.Widgets),
             ('S', false) or ('Q', false) => () => ToggleStartMenu(MainBar()?.Handle ?? 0),
             ('X', false) => () => MainBar()?.ShowStartButtonMenu(),
-            ('S', true) => () => Launcher.Open("ms-screenclip:"),
+            ('S', true) => ShellScreenshot.Snip,
             ('P', false) => () => Launcher.Open("DisplaySwitch.exe"),
             ('K', false) => () => Launcher.Open("ms-settings-connectabledevices:devicediscovery"),
             (0x25, false) => () => WindowSnap.SnapForeground(SnapSide.Left),
@@ -647,6 +658,7 @@ public partial class App : Application
             _settings.Closed += (_, _) => _settings = null;
             _settings.Show();
         }
+        if (_settings.WindowState == WindowState.Minimized) _settings.WindowState = WindowState.Normal;
         Popups.AllowAnyForeground();
         _settings.Activate();
     }

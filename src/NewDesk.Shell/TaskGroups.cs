@@ -40,7 +40,7 @@ public sealed class TaskGroup : INotifyPropertyChanged
         [.. (Pin is not null ? CustomIcons.KeysOf(Pin) : []), .. (Windows.Count > 0 ? new[] { First.AppUserModelID, First.WinFileName } : [])];
 
     /// <summary>
-    /// Android and Mac: the program's icon at 96 pixels, so it stays sharp drawn large on its circle or
+    /// Android and Mac: the program's icon at 160 pixels, so it stays sharp drawn large on its circle or
     /// rounded square (the usual 32-pixel icon looks blurred there).
     /// </summary>
     private ImageSource? LargeIcon =>

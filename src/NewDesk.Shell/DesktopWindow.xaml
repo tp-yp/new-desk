@@ -6,6 +6,7 @@
         ShowActivated="False" WindowStartupLocation="Manual" AllowDrop="True" Background="Black"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12">
     <Window.Resources>
+        <local:DesktopIconConverter x:Key="DesktopIcon" />
         <DropShadowEffect x:Key="TextShadow" ShadowDepth="1" BlurRadius="3" Opacity="0.9" Color="Black" />
 
         <Style x:Key="IconItem" TargetType="ListBoxItem">
@@ -67,7 +68,14 @@
         <!-- One icon: picture above, name below (two lines, all of it when selected). The editor replaces the name while renaming. -->
         <DataTemplate x:Key="IconTemplate">
             <StackPanel Width="{x:Static local:DesktopIconSize.ItemWidth}">
-                <Image Source="{Binding ExtraLargeIcon}" Width="{x:Static local:DesktopIconSize.Picture}" Height="{x:Static local:DesktopIconSize.Picture}" RenderOptions.BitmapScalingMode="HighQuality" />
+                <Image Width="{x:Static local:DesktopIconSize.Picture}" Height="{x:Static local:DesktopIconSize.Picture}" RenderOptions.BitmapScalingMode="HighQuality" >
+                    <Image.Source>
+                        <MultiBinding Converter="{StaticResource DesktopIcon}">
+                            <Binding Path="ExtraLargeIcon" />
+                            <Binding Path="Path" />
+                        </MultiBinding>
+                    </Image.Source>
+                </Image>
                 <Grid Margin="0,4,0,0">
                     <TextBlock x:Name="Label" Text="{Binding DisplayName}" Foreground="White" TextAlignment="Center" TextWrapping="Wrap"
                                TextTrimming="CharacterEllipsis" MaxHeight="34" Effect="{StaticResource TextShadow}" />
@@ -86,7 +94,14 @@
         <!-- The same for big icons: drawn from the large (256 px) picture, so they stay sharp. -->
         <DataTemplate x:Key="IconTemplateBig">
             <StackPanel Width="{x:Static local:DesktopIconSize.ItemWidth}">
-                <Image Source="{Binding JumboIcon}" Width="{x:Static local:DesktopIconSize.Picture}" Height="{x:Static local:DesktopIconSize.Picture}" RenderOptions.BitmapScalingMode="HighQuality" />
+                <Image Width="{x:Static local:DesktopIconSize.Picture}" Height="{x:Static local:DesktopIconSize.Picture}" RenderOptions.BitmapScalingMode="HighQuality" >
+                    <Image.Source>
+                        <MultiBinding Converter="{StaticResource DesktopIcon}">
+                            <Binding Path="JumboIcon" />
+                            <Binding Path="Path" />
+                        </MultiBinding>
+                    </Image.Source>
+                </Image>
                 <Grid Margin="0,4,0,0">
                     <TextBlock x:Name="Label" Text="{Binding DisplayName}" Foreground="White" TextAlignment="Center" TextWrapping="Wrap"
                                TextTrimming="CharacterEllipsis" MaxHeight="34" Effect="{StaticResource TextShadow}" />

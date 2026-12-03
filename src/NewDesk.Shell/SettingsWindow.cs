@@ -28,8 +28,10 @@ public sealed class SettingsWindow : Window
     public SettingsWindow()
     {
         Title = Strings.NewDeskSettings;
-        Width = 940;
-        Height = 780;
+        // Never bigger than the screen's free area (a small or scaled screen had the bottom cut off).
+        var area = SystemParameters.WorkArea;
+        Width = Math.Min(940, Math.Max(560, area.Width - 40));
+        Height = Math.Min(780, Math.Max(420, area.Height - 40));
         MinWidth = 560;
         MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;

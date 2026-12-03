@@ -3,17 +3,17 @@ namespace NewDesk.Shell;
 /// <summary>Text for virtual desktops, the volume and brightness indicator, Store startup apps and the clipboard history.</summary>
 internal static partial class Strings
 {
-    // ---- Virtual desktops ----
-    public const string VdDefaultName = "שולחן עבודה {0}";
-    public const string VdNew = "שולחן עבודה חדש";
-    public const string VdNewHint = "מוסיף שולחן עבודה ועובר אליו (גם Win+Ctrl+D)";
-    public const string VdClose = "סגור את שולחן העבודה (החלונות שלו עוברים לשכן)";
-    public const string VdChipHint = "לחיצה: מעבר לשולחן העבודה. לחיצה ימנית: שינוי שם.";
-    public const string VdRenameTitle = "שינוי שם לשולחן העבודה";
+    // ---- Virtual desktops (called "workspaces" in the text, not to mix them up with the desktop's pages) ----
+    public const string VdDefaultName = "מרחב עבודה {0}";
+    public const string VdNew = "מרחב עבודה חדש";
+    public const string VdNewHint = "מוסיף מרחב עבודה ועובר אליו (גם Win+Ctrl+D)";
+    public const string VdClose = "סגור את מרחב העבודה (החלונות שלו עוברים לשכן)";
+    public const string VdChipHint = "לחיצה: מעבר למרחב העבודה. לחיצה ימנית: שינוי שם.";
+    public const string VdRenameTitle = "שינוי שם למרחב העבודה";
     public const string VdRenamePrompt = "שם חדש:";
-    public const string VdMoveTo = "העבר לשולחן עבודה";
-    public const string VdMoveToNew = "שולחן עבודה חדש";
-    public const string VdEverywhere = "הצג בכל שולחנות העבודה";
+    public const string VdMoveTo = "העבר למרחב עבודה";
+    public const string VdMoveToNew = "מרחב עבודה חדש";
+    public const string VdEverywhere = "הצג בכל מרחבי העבודה";
 
     public const string DesktopNeededMessage = "כש-NewDesk הוא המעטפת אין שולחן עבודה אחר (של אקספלורר), ולכן שולחן העבודה של NewDesk נשאר פועל. אחרת המסך יהיה שחור.";
 

@@ -13,6 +13,55 @@ namespace NewDesk.Shell;
 /// </summary>
 internal static class ShellScreenshot
 {
+    /// <summary>
+    /// The Snipping Tool's screen snip (Win+Shift+S, and PrintScreen when Windows is set so), while NewDesk
+    /// is the shell. Opening "ms-screenclip:" through the shell needs Explorer, so it is asked from Windows'
+    /// app launcher first; the plain way and then the Snipping Tool itself come after.
+    /// </summary>
+    public static void Snip()
+    {
+        var uri = new Uri("ms-screenclip:");
+        _ = TrySnip(uri);
+    }
+
+    private static async Task TrySnip(Uri uri)
+    {
+        try
+        {
+            if (await global::Windows.System.Launcher.LaunchUriAsync(uri)) return;
+            Log.Write("Snip: Windows' app launcher declined ms-screenclip.");
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Snip: Windows' app launcher failed: {ex.Message}");
+        }
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.OriginalString) { UseShellExecute = true })?.Dispose();
+            return;
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Snip: opening ms-screenclip failed: {ex.Message}");
+        }
+        // Last: the Snipping Tool's window, where "New" starts a snip.
+        AppActivation.Start("Microsoft.ScreenSketch_8wekyb3d8bbwe!App");
+    }
+
+    /// <summary>Whether Windows is set to open the screen snip on PrintScreen (on unless turned off).</summary>
+    public static bool PrintScreenOpensSnip()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\Keyboard");
+            return key?.GetValue("PrintScreenKeyForSnippingEnabled") is not int value || value != 0;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return true;
+        }
+    }
+
     public static void FullScreen()
     {
         var left = (int)SystemParameters.VirtualScreenLeft;

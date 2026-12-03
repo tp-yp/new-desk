@@ -648,6 +648,19 @@ public partial class TaskbarWindow : AppBarWindow
     /// <summary>Like Windows: the window in front gets minimized, any other comes to the front.</summary>
     private void Toggle(ApplicationWindow window)
     {
+        // NewDesk's own windows (settings, guide...): WPF's own minimize, which works for them even when
+        // pressing the bar moved the focus inside NewDesk first.
+        if (System.Windows.Interop.HwndSource.FromHwnd(window.Handle)?.RootVisual is Window own)
+        {
+            if ((_foregroundAtPress == window.Handle || own.IsActive) && own.WindowState != WindowState.Minimized && own.ResizeMode != ResizeMode.NoResize)
+                own.WindowState = WindowState.Minimized;
+            else
+            {
+                if (own.WindowState == WindowState.Minimized) own.WindowState = WindowState.Normal;
+                own.Activate();
+            }
+            return;
+        }
         if (_foregroundAtPress == window.Handle && window.CanMinimize)
             window.Minimize();
         else

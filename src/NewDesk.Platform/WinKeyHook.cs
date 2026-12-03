@@ -46,6 +46,12 @@ public sealed partial class WinKeyHook : IDisposable
     /// </summary>
     public Func<uint, bool>? VolumeKey { get; set; }
 
+    /// <summary>
+    /// Only while NewDesk is the only shell: the PrintScreen key on its own (Explorer answers it otherwise,
+    /// by opening the Snipping Tool). Alt+PrintScreen is left to Windows. Returning true takes the key.
+    /// </summary>
+    public Func<bool>? PrintScreenKey { get; set; }
+
     private readonly HashSet<uint> _taken = [];
 
     /// <summary>What the keyboard does to NewDesk's window switcher.</summary>
@@ -163,6 +169,18 @@ public sealed partial class WinKeyHook : IDisposable
 
         if (!isWin && _winDown == 0 && OnSwitchKey(key, down, up)) return 1;
         if (up && _taken.Remove(key.VkCode)) return 1;
+        if (down && _winDown == 0 && key.VkCode == 0x2C && (key.Flags & LLKHF_ALTDOWN) == 0 && PrintScreenKey is { } print
+            && (GetAsyncKeyState(0x10) & 0x8000) == 0 && (GetAsyncKeyState(0x11) & 0x8000) == 0)
+        {
+            bool taken;
+            try { taken = print(); }
+            catch (Exception ex) { Log.Write($"PrintScreen handler failed: {ex.Message}"); taken = false; }
+            if (taken)
+            {
+                _taken.Add(key.VkCode);
+                return 1;
+            }
+        }
         if (down && _winDown == 0 && key.VkCode is >= 0xAD and <= 0xAF && VolumeKey is { } volume)
         {
             bool taken;
