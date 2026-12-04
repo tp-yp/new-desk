@@ -413,6 +413,14 @@ public sealed class SettingsWindow : Window
         clip.Children.Add(clipButtons);
         Section(Strings.SetClipboard, Card(clip), "\uE77F");
 
+        var snip = new StackPanel();
+        snip.Children.Add(Toggle(Strings.SetSnipOn, Strings.SetSnipOnHint, s.OwnSnip,
+            on => { UiSettings.Current.OwnSnip = on; UiSettings.Save(); }));
+        var snipButtons = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+        snipButtons.Children.Add(PlainButton(Strings.SnipTitle, () => SnipWindow.Start()));
+        snip.Children.Add(snipButtons);
+        Section(Strings.SetSnip, Card(snip), "\uE7C5");
+
         // ---- Store apps that start with the computer ----
         var startup = new StackPanel();
         startup.Children.Add(Toggle(Strings.SetStartupStore, Strings.SetStartupStoreHint, s.StartStoreApps,

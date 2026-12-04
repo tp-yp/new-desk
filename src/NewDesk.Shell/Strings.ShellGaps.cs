@@ -23,8 +23,32 @@ internal static partial class Strings
     public const string CloseAllConfirm = "לסגור את כל {0} החלונות הפתוחים? תוכנות עם עבודה שלא נשמרה ישאלו אם לשמור.";
     public const string CloseAllNone = "אין חלונות פתוחים.";
 
+    public const string NotifClosePopup = "סגור (ההתראה נשארת בלוח ההתראות)";
+
     // ---- Volume and brightness indicator ----
     public const string OsdMuteHint = "השתקה / ביטול השתקה";
+
+    // ---- Snipping tool ----
+    public const string SnipTitle = "כלי החיתוך של NewDesk";
+    public const string SnipModeImage = "תמונה";
+    public const string SnipModeText = "טקסט";
+    public const string SnipWholeScreen = "כל המסך";
+    public const string SnipClose = "סגור";
+    public const string SnipHint = "גררו כדי לבחור אזור. Esc לביטול, T למעבר בין תמונה לטקסט.";
+    public const string SnipCopy = "העתק";
+    public const string SnipSave = "שמור בשם...";
+    public const string SnipReadText = "חלץ טקסט";
+    public const string SnipDone = "סיום";
+    public const string SnipCopied = "התמונה הועתקה";
+    public const string SnipReading = "קורא את הטקסט...";
+    public const string SnipTextTitle = "הטקסט מהחיתוך";
+    public const string SnipTextCopied = "הטקסט הועתק. אפשר לתקן אותו כאן ולהעתיק שוב.";
+    public const string SnipNoText = "לא נמצא טקסט באזור שנבחר.";
+    public const string SnipLanguages = "השפות ש-Windows יודע לקרוא במחשב הזה: {0}.";
+    public const string SnipNoOcr = "ב-Windows של המחשב הזה אין זיהוי טקסט מותקן. אפשר להוסיף אותו בהגדרות Windows > זמן ושפה > שפה ואזור: בוחרים שפה > אפשרויות שפה > זיהוי תווים אופטי (OCR).";
+    public const string SetSnip = "כלי החיתוך של NewDesk";
+    public const string SetSnipOn = "Win+Shift+S ו-PrintScreen פותחים את כלי החיתוך של NewDesk גם כשאקספלורר פועל";
+    public const string SetSnipOnHint = "כש-NewDesk הוא המעטפת הם תמיד פותחים אותו. בכלי אפשר לבחור אזור, להעתיק, לשמור ולחלץ טקסט (Win+Shift+T פותח ישר במצב טקסט).";
 
     // ---- Startup ----
     public const string SetStartup = "הפעלה עם המחשב";

@@ -13,41 +13,6 @@ namespace NewDesk.Shell;
 /// </summary>
 internal static class ShellScreenshot
 {
-    /// <summary>
-    /// The Snipping Tool's screen snip (Win+Shift+S, and PrintScreen when Windows is set so), while NewDesk
-    /// is the shell. Opening "ms-screenclip:" through the shell needs Explorer, so it is asked from Windows'
-    /// app launcher first; the plain way and then the Snipping Tool itself come after.
-    /// </summary>
-    public static void Snip()
-    {
-        var uri = new Uri("ms-screenclip:");
-        _ = TrySnip(uri);
-    }
-
-    private static async Task TrySnip(Uri uri)
-    {
-        try
-        {
-            if (await global::Windows.System.Launcher.LaunchUriAsync(uri)) return;
-            Log.Write("Snip: Windows' app launcher declined ms-screenclip.");
-        }
-        catch (Exception ex)
-        {
-            Log.Write($"Snip: Windows' app launcher failed: {ex.Message}");
-        }
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.OriginalString) { UseShellExecute = true })?.Dispose();
-            return;
-        }
-        catch (Exception ex)
-        {
-            Log.Write($"Snip: opening ms-screenclip failed: {ex.Message}");
-        }
-        // Last: the Snipping Tool's window, where "New" starts a snip.
-        AppActivation.Start("Microsoft.ScreenSketch_8wekyb3d8bbwe!App");
-    }
-
     /// <summary>Whether Windows is set to open the screen snip on PrintScreen (on unless turned off).</summary>
     public static bool PrintScreenOpensSnip()
     {
@@ -64,42 +29,76 @@ internal static class ShellScreenshot
 
     public static void FullScreen()
     {
-        var left = (int)SystemParameters.VirtualScreenLeft;
-        var top = (int)SystemParameters.VirtualScreenTop;
+        if (CaptureScreens(out _) is not { } image) return;
+        if (Save(image) is { } path)
+        {
+            try { Clipboard.SetImage(image); }
+            catch (System.Runtime.InteropServices.COMException) { }
+            Log.Write($"Screenshot saved: {path}");
+        }
+    }
+
+    /// <summary>The DPI scale of the main screen (device pixels per WPF unit).</summary>
+    public static double Scale()
+    {
+        var window = Application.Current.MainWindow ?? Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsLoaded);
+        var source = window is null ? null : PresentationSource.FromVisual(window);
+        return source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+    }
+
+    /// <summary>A picture of all the screens, and where they are in WPF units. Null when it could not be taken.</summary>
+    public static BitmapSource? CaptureScreens(out Rect area)
+    {
+        area = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
         // SystemParameters are in device-independent units; the capture needs pixels.
-        var source = PresentationSource.FromVisual(Application.Current.MainWindow ?? Application.Current.Windows.OfType<Window>().FirstOrDefault()!);
-        var scale = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
-        var x = (int)Math.Round(left * scale);
-        var y = (int)Math.Round(top * scale);
-        var width = (int)Math.Round(SystemParameters.VirtualScreenWidth * scale);
-        var height = (int)Math.Round(SystemParameters.VirtualScreenHeight * scale);
-        var handle = ScreenCapture.Capture(x, y, width, height);
+        var scale = Scale();
+        var handle = ScreenCapture.Capture((int)Math.Round(area.Left * scale), (int)Math.Round(area.Top * scale),
+            (int)Math.Round(area.Width * scale), (int)Math.Round(area.Height * scale));
         if (handle == 0)
         {
             Log.Write("Screenshot: the screen could not be captured.");
-            return;
+            return null;
         }
         try
         {
             var image = Imaging.CreateBitmapSourceFromHBitmap(handle, 0, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
             image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException or ArgumentException)
+        {
+            Log.Write($"Screenshot failed: {ex.Message}");
+            return null;
+        }
+        finally { ScreenCapture.Free(handle); }
+    }
+
+    /// <summary>Saves a picture to Pictures\Screenshots as "Screenshot (N).png", as Windows does. The path, or null.</summary>
+    public static string? Save(BitmapSource image)
+    {
+        try
+        {
             var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots");
             Directory.CreateDirectory(folder);
             var number = 1;
             string path;
             do path = Path.Combine(folder, string.Format(CultureInfo.InvariantCulture, "Screenshot ({0}).png", number++));
             while (File.Exists(path));
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(image));
-            using (var stream = File.Create(path)) encoder.Save(stream);
-            try { Clipboard.SetImage(image); }
-            catch (System.Runtime.InteropServices.COMException) { }
-            Log.Write($"Screenshot saved: {path}");
+            SavePng(image, path);
+            return path;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException)
         {
-            Log.Write($"Screenshot failed: {ex.Message}");
+            Log.Write($"Screenshot could not be saved: {ex.Message}");
+            return null;
         }
-        finally { ScreenCapture.Free(handle); }
+    }
+
+    public static void SavePng(BitmapSource image, string path)
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var stream = File.Create(path);
+        encoder.Save(stream);
     }
 }

@@ -200,6 +200,9 @@ internal sealed class UiSettings
     /// <summary>Win+V opens NewDesk's clipboard also while Explorer runs (while NewDesk is the shell it always does).</summary>
     public bool ClipboardWinV { get; set; } = true;
 
+    /// <summary>Win+Shift+S and PrintScreen open NewDesk's snipping tool also while Explorer runs (while NewDesk is the shell they always do).</summary>
+    public bool OwnSnip { get; set; } = true;
+
     /// <summary>Desktop icons snap to the grid. Off: they stay exactly where they are dropped.</summary>
     public bool DesktopAlignToGrid { get; set; } = true;
 

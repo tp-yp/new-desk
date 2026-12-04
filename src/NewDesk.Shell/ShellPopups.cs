@@ -155,9 +155,26 @@ internal sealed class NotificationPopup : ShellPopup
         var theme = Theme.Current;
         _app.Foreground = theme.SubtleText;
         _title.Foreground = _text.Foreground = theme.Text;
-        var header = new StackPanel { Orientation = Orientation.Horizontal };
-        header.Children.Add(_appIcon);
-        header.Children.Add(_app);
+        var header = new DockPanel { LastChildFill = true };
+        // An X to close the pop-up, like Windows' own (the notification stays in the clock's panel).
+        var close = new Button
+        {
+            Content = new TextBlock { Text = "\uE711", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11, Foreground = theme.SubtleText },
+            Width = 26, Height = 26, Padding = new Thickness(0), Margin = new Thickness(8, -4, -6, 0), Cursor = Cursors.Arrow,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Focusable = false, ToolTip = Strings.NotifClosePopup,
+            Template = CloseTemplate(theme),
+        };
+        close.Click += (_, e) =>
+        {
+            e.Handled = true;
+            Hide();
+        };
+        DockPanel.SetDock(close, Dock.Right);
+        header.Children.Add(close);
+        var who = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        who.Children.Add(_appIcon);
+        who.Children.Add(_app);
+        header.Children.Add(who);
         var body = new StackPanel { Width = 330 };
         body.Children.Add(header);
         body.Children.Add(_title);
@@ -171,6 +188,24 @@ internal sealed class NotificationPopup : ShellPopup
         };
         card.MouseRightButtonUp += (_, _) => Hide();
         Content = card;
+    }
+
+    /// <summary>A round button that lights up under the mouse.</summary>
+    private static ControlTemplate CloseTemplate(ShellTheme theme)
+    {
+        var template = new ControlTemplate(typeof(Button));
+        var border = new FrameworkElementFactory(typeof(Border), "Back");
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(13));
+        border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        content.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(content);
+        template.VisualTree = border;
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, theme.Hover, "Back"));
+        template.Triggers.Add(hover);
+        return template;
     }
 
     public void ShowEntry(NotificationEntry entry)

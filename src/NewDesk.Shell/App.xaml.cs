@@ -366,13 +366,7 @@ public partial class App : Application
             _winKey.PrintScreenKey = () =>
             {
                 if (!ShellScreenshot.PrintScreenOpensSnip()) return false; // Windows copies the screen itself
-                Dispatcher.BeginInvoke(() =>
-                {
-                    if (IsExiting) return;
-                    Popups.AllowAnyForeground();
-                    ShellScreenshot.Snip();
-                });
-                return true;
+                return RunShortcut(() => SnipWindow.Start(), 0x2C, false);
             };
             _winKey.VolumeKey = vk =>
             {
@@ -478,7 +472,8 @@ public partial class App : Application
             ('W', false) => () => OpenPanelByKey(PanelKind.Widgets),
             ('S', false) or ('Q', false) => () => ToggleStartMenu(MainBar()?.Handle ?? 0),
             ('X', false) => () => MainBar()?.ShowStartButtonMenu(),
-            ('S', true) => ShellScreenshot.Snip,
+            ('S', true) => () => SnipWindow.Start(),
+            ('T', true) => () => SnipWindow.Start(textMode: true),
             ('P', false) => () => Launcher.Open("DisplaySwitch.exe"),
             ('K', false) => () => Launcher.Open("ms-settings-connectabledevices:devicediscovery"),
             (0x25, false) => () => WindowSnap.SnapForeground(SnapSide.Left),
@@ -544,8 +539,18 @@ public partial class App : Application
         try { _clipboard = new ClipboardService(Dispatcher); }
         catch (Exception ex) { Log.Write($"Clipboard history failed to start: {ex.Message}"); }
         if (!IsOnlyShell && _winKey is not null)
-            _winKey.Shortcut = (key, shift, ctrl) =>
-                key == 'V' && !shift && !ctrl && UiSettings.Current.ClipboardWinV && _clipboard is not null && RunShortcut(ToggleClipboard, key, shift);
+        {
+            // Next to Explorer: only what the user chose to take over from Windows.
+            _winKey.Shortcut = (key, shift, ctrl) => (key, shift, ctrl) switch
+            {
+                ('V', false, false) => UiSettings.Current.ClipboardWinV && _clipboard is not null && RunShortcut(ToggleClipboard, key, shift),
+                ('S', true, false) => UiSettings.Current.OwnSnip && RunShortcut(() => SnipWindow.Start(), key, shift),
+                ('T', true, false) => UiSettings.Current.OwnSnip && RunShortcut(() => SnipWindow.Start(textMode: true), key, shift),
+                _ => false,
+            };
+            _winKey.PrintScreenKey = () => UiSettings.Current.OwnSnip && ShellScreenshot.PrintScreenOpensSnip()
+                && RunShortcut(() => SnipWindow.Start(), 0x2C, false);
+        }
     }
 
     /// <summary>Opens (or closes) the clipboard history.</summary>
