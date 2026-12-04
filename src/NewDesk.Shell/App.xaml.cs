@@ -137,6 +137,11 @@ public partial class App : Application
         // watchdog stopped): back to Explorer's before NewDesk reads where Explorer's taskbar is.
         WorkArea.RestoreSaved();
 
+        // NewDesk is the sign-in shell. Apps from the Store (Settings, Calculator, the Store...) are drawn by a
+        // part of Explorer, and without it they stay on a white screen; so by default Explorer runs behind
+        // NewDesk, with its taskbar and desktop hidden as when NewDesk runs next to it.
+        if (e.Args.Contains(LogonShell.ShellFlag) && UiSettings.Current.ShellExplorerBehind && !ExplorerShell.IsRunning())
+            ExplorerShell.Start("Store apps need Explorer's app host; it runs hidden behind NewDesk", forGood: false);
         // NewDesk is the sign-in shell and Explorer is not running: NewDesk does what Explorer would.
         IsOnlyShell = e.Args.Contains(LogonShell.ShellFlag) && !ExplorerShell.IsRunning();
         ManagedShell.Common.Helpers.EnvironmentHelper.IsAppRunningAsShell = IsOnlyShell;

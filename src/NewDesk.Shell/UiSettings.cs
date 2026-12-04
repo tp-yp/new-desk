@@ -203,6 +203,12 @@ internal sealed class UiSettings
     /// <summary>Win+Shift+S and PrintScreen open NewDesk's snipping tool also while Explorer runs (while NewDesk is the shell they always do).</summary>
     public bool OwnSnip { get; set; } = true;
 
+    /// <summary>
+    /// While NewDesk is the sign-in shell, Explorer runs hidden behind it, so apps from the Store work
+    /// (they need a part of Explorer). Off: NewDesk alone, and those apps stay on a white screen.
+    /// </summary>
+    public bool ShellExplorerBehind { get; set; } = true;
+
     /// <summary>Desktop icons snap to the grid. Off: they stay exactly where they are dropped.</summary>
     public bool DesktopAlignToGrid { get; set; } = true;
 

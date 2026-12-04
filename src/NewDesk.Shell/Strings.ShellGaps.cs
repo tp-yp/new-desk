@@ -28,6 +28,10 @@ internal static partial class Strings
     // ---- Volume and brightness indicator ----
     public const string OsdMuteHint = "השתקה / ביטול השתקה";
 
+    // ---- Explorer behind NewDesk ----
+    public const string SetShellExplorerBehind = "הפעל את אקספלורר מוסתר ברקע (מומלץ)";
+    public const string SetShellExplorerBehindHint = "אפליקציות כמו הגדרות, מחשבון, החנות ואבטחת Windows צריכות חלק של אקספלורר, ובלעדיו הן נתקעות על מסך לבן. כשזה פועל, אקספלורר עולה ברקע והשורה ושולחן העבודה שלו מוסתרים. השינוי חל מהכניסה הבאה.";
+
     // ---- Snipping tool ----
     public const string SnipTitle = "כלי החיתוך של NewDesk";
     public const string SnipModeImage = "תמונה";
