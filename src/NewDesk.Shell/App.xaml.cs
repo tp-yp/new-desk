@@ -146,6 +146,8 @@ public partial class App : Application
         IsOnlyShell = e.Args.Contains(LogonShell.ShellFlag) && !ExplorerShell.IsRunning();
         ManagedShell.Common.Helpers.EnvironmentHelper.IsAppRunningAsShell = IsOnlyShell;
         if (IsOnlyShell) Log.Write("Running as the only shell (Explorer is not running).");
+        // Apps from the Store need Windows' app host (normally inside Explorer); Windows has it on its own too.
+        if (IsOnlyShell && UiSettings.Current.ShellUwpHost) UwpHost.Start();
         FilesApp.Enabled = UiSettings.Current.OpenFoldersInFiles;
 
         _hotkey = new EmergencyHotkey();

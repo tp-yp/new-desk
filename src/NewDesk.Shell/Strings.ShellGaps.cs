@@ -29,8 +29,10 @@ internal static partial class Strings
     public const string OsdMuteHint = "השתקה / ביטול השתקה";
 
     // ---- Explorer behind NewDesk ----
-    public const string SetShellExplorerBehind = "הפעל את אקספלורר מוסתר ברקע (מומלץ)";
-    public const string SetShellExplorerBehindHint = "אפליקציות כמו הגדרות, מחשבון, החנות ואבטחת Windows צריכות חלק של אקספלורר, ובלעדיו הן נתקעות על מסך לבן. כשזה פועל, אקספלורר עולה ברקע והשורה ושולחן העבודה שלו מוסתרים. השינוי חל מהכניסה הבאה.";
+    public const string SetShellUwpHost = "הפעל את רכיב האפליקציות של Windows (בלי אקספלורר)";
+    public const string SetShellUwpHostHint = "אפליקציות כמו הגדרות, מחשבון, החנות ואבטחת Windows צריכות רכיב שבדרך כלל נמצא בתוך אקספלורר, ובלעדיו הן נתקעות על מסך לבן. ל-Windows יש את הרכיב הזה גם בנפרד, ו-NewDesk מפעיל רק אותו. השינוי חל מהכניסה הבאה.";
+    public const string SetShellExplorerBehind = "הפעל את אקספלורר מוסתר ברקע";
+    public const string SetShellExplorerBehindHint = "דרך גיבוי, אם האפליקציות עדיין נתקעות: אקספלורר עולה ברקע, והשורה ושולחן העבודה שלו מוסתרים. השינוי חל מהכניסה הבאה.";
 
     // ---- Snipping tool ----
     public const string SnipTitle = "כלי החיתוך של NewDesk";

@@ -204,10 +204,16 @@ internal sealed class UiSettings
     public bool OwnSnip { get; set; } = true;
 
     /// <summary>
-    /// While NewDesk is the sign-in shell, Explorer runs hidden behind it, so apps from the Store work
-    /// (they need a part of Explorer). Off: NewDesk alone, and those apps stay on a white screen.
+    /// While NewDesk is the sign-in shell, Explorer runs hidden behind it (a fallback for when Windows' app
+    /// host does not help). Off by default: the user wants NewDesk without Explorer.
     /// </summary>
-    public bool ShellExplorerBehind { get; set; } = true;
+    public bool ShellExplorerBehind { get; set; }
+
+    /// <summary>
+    /// While NewDesk is the only shell, it starts Windows' own app host (ShellAppRuntime.exe), so apps from the
+    /// Store show without Explorer.
+    /// </summary>
+    public bool ShellUwpHost { get; set; } = true;
 
     /// <summary>Desktop icons snap to the grid. Off: they stay exactly where they are dropped.</summary>
     public bool DesktopAlignToGrid { get; set; } = true;

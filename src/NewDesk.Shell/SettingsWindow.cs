@@ -379,6 +379,8 @@ public sealed class SettingsWindow : Window
             : NewDesk.Core.LogonShell.IsExplorer(current) ? Strings.SetShellNowExplorer
             : Strings.SetShellOther + current;
         shell.Children.Add(new TextBlock { Text = status, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        shell.Children.Add(Toggle(Strings.SetShellUwpHost, Strings.SetShellUwpHostHint, s.ShellUwpHost,
+            on => { UiSettings.Current.ShellUwpHost = on; UiSettings.Save(); }, top: 8));
         shell.Children.Add(Toggle(Strings.SetShellExplorerBehind, Strings.SetShellExplorerBehindHint, s.ShellExplorerBehind,
             on => { UiSettings.Current.ShellExplorerBehind = on; UiSettings.Save(); }, top: 8));
         shell.Children.Add(new TextBlock { Text = Strings.SetShellHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10) });
