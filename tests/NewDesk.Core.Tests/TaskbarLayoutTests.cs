@@ -44,7 +44,7 @@ public class TaskbarLayoutTests
         var layout = TaskbarLayout.Normalize(null, mac: true);
         Assert.Equal(TaskbarLayout.MacDefault, layout);
         Assert.Equal([BarItem.Start, BarItem.Apps], TaskbarLayout.InZone(layout, BarZone.Main).Select(s => s.Item));
-        Assert.Equal([BarItem.Date, BarItem.Time], TaskbarLayout.InZone(layout, BarZone.TopRight).Select(s => s.Item));
+        Assert.Equal([BarItem.Date, BarItem.Time, BarItem.ShowDesktop], TaskbarLayout.InZone(layout, BarZone.TopRight).Select(s => s.Item));
         Assert.Equal(BarItem.Settings, TaskbarLayout.InZone(layout, BarZone.TopLeft)[0].Item);
         Assert.Empty(TaskbarLayout.InZone(layout, BarZone.Corner));
         Assert.Equal(Enum.GetValues<BarItem>().Length, layout.Count);
@@ -73,7 +73,7 @@ public class TaskbarLayoutTests
     {
         var moved = TaskbarLayout.MoveToZone(TaskbarLayout.MacDefault, BarItem.Time, BarZone.TopLeft);
         Assert.Equal(BarItem.Time, TaskbarLayout.InZone(moved, BarZone.TopLeft).Last().Item);
-        Assert.Equal([BarItem.Date], TaskbarLayout.InZone(moved, BarZone.TopRight).Select(s => s.Item));
+        Assert.Equal([BarItem.Date, BarItem.ShowDesktop], TaskbarLayout.InZone(moved, BarZone.TopRight).Select(s => s.Item));
         moved = TaskbarLayout.MoveToZone(moved, BarItem.Language, BarZone.Main);
         Assert.Equal(BarItem.Language, TaskbarLayout.InZone(moved, BarZone.Main).Last().Item);
         Assert.Equal(TaskbarLayout.MacDefault, TaskbarLayout.MoveToZone(TaskbarLayout.MacDefault, BarItem.Apps, BarZone.TopLeft));

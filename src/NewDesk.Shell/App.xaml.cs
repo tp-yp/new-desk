@@ -30,6 +30,7 @@ public partial class App : Application
     private DesktopSet? _desktops;
     private DesktopWindow? _desktop;
     private bool _restored;
+    private bool _ownsInstance;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -74,6 +75,7 @@ public partial class App : Application
 
         WaitForOldCopy(e.Args);
         _singleInstance = new Mutex(initiallyOwned: true, Names.ShellMutex, out var createdNew);
+        _ownsInstance = createdNew;
         if (!createdNew)
         {
             Log.Write("Already running; exiting.");
@@ -135,10 +137,17 @@ public partial class App : Application
         // watchdog stopped): back to Explorer's before NewDesk reads where Explorer's taskbar is.
         WorkArea.RestoreSaved();
 
+        // NewDesk is the sign-in shell. Apps from the Store (Settings, Calculator, the Store...) are drawn by a
+        // part of Explorer, and without it they stay on a white screen; so by default Explorer runs behind
+        // NewDesk, with its taskbar and desktop hidden as when NewDesk runs next to it.
+        if (e.Args.Contains(LogonShell.ShellFlag) && UiSettings.Current.ShellExplorerBehind && !ExplorerShell.IsRunning())
+            ExplorerShell.Start("Store apps need Explorer's app host; it runs hidden behind NewDesk", forGood: false);
         // NewDesk is the sign-in shell and Explorer is not running: NewDesk does what Explorer would.
         IsOnlyShell = e.Args.Contains(LogonShell.ShellFlag) && !ExplorerShell.IsRunning();
         ManagedShell.Common.Helpers.EnvironmentHelper.IsAppRunningAsShell = IsOnlyShell;
         if (IsOnlyShell) Log.Write("Running as the only shell (Explorer is not running).");
+        // Apps from the Store need Windows' app host (normally inside Explorer); Windows has it on its own too.
+        if (IsOnlyShell && UiSettings.Current.ShellUwpHost) UwpHost.Start();
         FilesApp.Enabled = UiSettings.Current.OpenFoldersInFiles;
 
         _hotkey = new EmergencyHotkey();
@@ -150,6 +159,7 @@ public partial class App : Application
         StartTaskbars();
         StartStartMenu();
         StartDesktop();
+        StartClipboard();
         if (IsOnlyShell) StartShellDuties(runStartup: e.Args.Contains(LogonShell.StartupFlag));
         Log.Write("Started.");
     }
@@ -215,7 +225,7 @@ public partial class App : Application
         _apps = new AppCatalog(Dispatcher);
         _startMenu = new StartMenuWindow(_apps);
         _apps.Refresh(); // read the program list now, so the first open is instant
-        _winKey = new WinKeyHook();
+        _winKey = WinKeyHook.OnOwnThread();
         _winKey.Pressed += () => Dispatcher.BeginInvoke(() =>
         {
             if (IsExiting || _taskbars.Count == 0) return;
@@ -233,7 +243,8 @@ public partial class App : Application
         _desktops = DesktopWindow.LoadSet();
         // The taskbar shows the current page's pins, also while NewDesk's desktop is turned off.
         PinService.UsePage(_desktops.CurrentPage.Id!, _desktops.Current);
-        if (_desktops.Enabled) OpenDesktop();
+        // Without Explorer there is no other desktop: NewDesk's is always on (or the screen stays black).
+        if (_desktops.Enabled || IsOnlyShell) OpenDesktop();
     }
 
     private void OpenDesktop()
@@ -297,6 +308,13 @@ public partial class App : Application
     public void SetDesktopEnabled(bool enabled)
     {
         if (_desktops is null) return;
+        if (!enabled && IsOnlyShell)
+        {
+            Log.Write("Desktop: stays on while NewDesk is the only shell (there is no other desktop).");
+            MessageBox.Show(Strings.DesktopNeededMessage, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information,
+                MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            return;
+        }
         DesktopWindow.SaveEnabled(_desktops, enabled);
         if (enabled) OpenDesktop();
         else CloseDesktop();
@@ -343,15 +361,45 @@ public partial class App : Application
                     new ManagedShell.Common.SupportingClasses.StartupRunner().Run();
                 }
                 catch (Exception ex) { Log.Write($"Startup programs failed: {ex.Message}"); }
+                try { StoreStartupApps.RunAll(); }
+                catch (Exception ex) { Log.Write($"Store startup apps failed: {ex.Message}"); }
             };
             later.Start();
         }
 
-        if (_winKey is not null) _winKey.Shortcut = OnWinShortcut;
+        if (_winKey is not null)
+        {
+            _winKey.Shortcut = OnWinShortcut;
+            _winKey.PrintScreenKey = () =>
+            {
+                if (!ShellScreenshot.PrintScreenOpensSnip()) return false; // Windows copies the screen itself
+                return RunShortcut(() => SnipWindow.Start(), 0x2C, false);
+            };
+            _winKey.VolumeKey = vk =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (IsExiting) return;
+                    try { VolumeKeys.Key(vk); }
+                    catch (Exception ex) { Log.Write($"Volume key failed: {ex.Message}"); }
+                });
+                return true;
+            };
+        }
+
+        try { _virtualDesktops = new VirtualDesktops(OpenWindows); }
+        catch (Exception ex) { Log.Write($"Virtual desktops failed: {ex.Message}"); }
+
+        // Windows' WMI service can be slow just after signing in: started in the background.
+        Task.Run(() =>
+        {
+            try { _brightnessKeys = new BrightnessKeys(Dispatcher, () => IsExiting || _panels?.OpenKind == PanelKind.QuickSettings); }
+            catch (Exception ex) { Log.Write($"Brightness indicator failed: {ex.Message}"); }
+        });
 
         try
         {
-            _switcher = new WindowSwitcher(OpenWindows);
+            _switcher = new WindowSwitcher(OpenWindows) { Desktops = _virtualDesktops };
             if (_winKey is not null)
                 _winKey.Switcher = key => Dispatcher.BeginInvoke(() =>
                 {
@@ -400,10 +448,27 @@ public partial class App : Application
     /// The Windows-key shortcuts Explorer answers (called from the keyboard hook: only decides, the work
     /// is done on the UI thread). Shortcuts Windows answers itself (Win+L, Win+V, Win+period...) are left alone.
     /// </summary>
-    private bool OnWinShortcut(uint key, bool shift)
+    private bool OnWinShortcut(uint key, bool shift, bool ctrl)
     {
+        const uint VK_LEFT = 0x25, VK_RIGHT = 0x27, VK_F4 = 0x73, VK_SNAPSHOT = 0x2C;
+        if (ctrl)
+        {
+            // Virtual desktops, as in Windows; with Shift the window in front goes along.
+            Action? desktop = key switch
+            {
+                'D' when !shift => () => _virtualDesktops?.AddAndSwitch(),
+                VK_F4 when !shift => () => { if (_virtualDesktops is { } d) d.Close(d.Current); },
+                VK_LEFT => () => _virtualDesktops?.Step(-1, takeWindow: shift),
+                VK_RIGHT => () => _virtualDesktops?.Step(+1, takeWindow: shift),
+                _ => null,
+            };
+            if (desktop is null || _virtualDesktops is null) return false;
+            return RunShortcut(desktop, key, shift);
+        }
         Action? action = (key, shift) switch
         {
+            ('V', false) => ToggleClipboard,
+            (VK_SNAPSHOT, false) => ShellScreenshot.FullScreen,
             ('E', false) => FilesApp.OpenHome,
             ('R', false) => ShellActions.ShowRunDialog,
             ('D', false) => () => ShellActions.ToggleDesktop(),
@@ -414,7 +479,8 @@ public partial class App : Application
             ('W', false) => () => OpenPanelByKey(PanelKind.Widgets),
             ('S', false) or ('Q', false) => () => ToggleStartMenu(MainBar()?.Handle ?? 0),
             ('X', false) => () => MainBar()?.ShowStartButtonMenu(),
-            ('S', true) => () => Launcher.Open("ms-screenclip:"),
+            ('S', true) => () => SnipWindow.Start(),
+            ('T', true) => () => SnipWindow.Start(textMode: true),
             ('P', false) => () => Launcher.Open("DisplaySwitch.exe"),
             ('K', false) => () => Launcher.Open("ms-settings-connectabledevices:devicediscovery"),
             (0x25, false) => () => WindowSnap.SnapForeground(SnapSide.Left),
@@ -425,6 +491,11 @@ public partial class App : Application
             _ => null,
         };
         if (action is null) return false;
+        return RunShortcut(action, key, shift);
+    }
+
+    private bool RunShortcut(Action action, uint key, bool shift)
+    {
         Dispatcher.BeginInvoke(() =>
         {
             if (IsExiting) return;
@@ -433,6 +504,68 @@ public partial class App : Application
             catch (Exception ex) { Log.Write($"Shortcut Win+{(shift ? "Shift+" : "")}{(char)key} failed: {ex.Message}"); }
         });
         return true;
+    }
+
+    /// <summary>The taskbar's "close all windows" button: asks once, then asks every program window to close.</summary>
+    public void CloseAllWindows()
+    {
+        var windows = OpenWindows();
+        if (windows.Count == 0)
+        {
+            MessageBox.Show(Strings.CloseAllNone, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information,
+                MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            return;
+        }
+        var question = string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.CloseAllConfirm, windows.Count);
+        if (MessageBox.Show(question, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No,
+                MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) != MessageBoxResult.Yes) return;
+        Log.Write($"Closing all {windows.Count} window(s) (taskbar button).");
+        foreach (var window in windows)
+        {
+            try { window.Close(); }
+            catch (Exception ex) { Log.Write($"Closing \"{window.Title}\" failed: {ex.Message}"); }
+        }
+    }
+
+    // ---- Clipboard history, virtual desktops, brightness ----
+
+    private ClipboardService? _clipboard;
+    private ClipboardPanel? _clipPanel;
+    private VirtualDesktops? _virtualDesktops;
+    private BrightnessKeys? _brightnessKeys;
+
+    /// <summary>NewDesk's virtual desktops (only while NewDesk is the only shell).</summary>
+    internal VirtualDesktops? VirtualDesktops => _virtualDesktops;
+
+    /// <summary>
+    /// The clipboard history runs always (also next to Explorer), so nothing copied is missed. Win+V opens it
+    /// while NewDesk is the shell, and also next to Explorer when the user chose so.
+    /// </summary>
+    private void StartClipboard()
+    {
+        try { _clipboard = new ClipboardService(Dispatcher); }
+        catch (Exception ex) { Log.Write($"Clipboard history failed to start: {ex.Message}"); }
+        if (!IsOnlyShell && _winKey is not null)
+        {
+            // Next to Explorer: only what the user chose to take over from Windows.
+            _winKey.Shortcut = (key, shift, ctrl) => (key, shift, ctrl) switch
+            {
+                ('V', false, false) => UiSettings.Current.ClipboardWinV && _clipboard is not null && RunShortcut(ToggleClipboard, key, shift),
+                ('S', true, false) => UiSettings.Current.OwnSnip && RunShortcut(() => SnipWindow.Start(), key, shift),
+                ('T', true, false) => UiSettings.Current.OwnSnip && RunShortcut(() => SnipWindow.Start(textMode: true), key, shift),
+                _ => false,
+            };
+            _winKey.PrintScreenKey = () => UiSettings.Current.OwnSnip && ShellScreenshot.PrintScreenOpensSnip()
+                && RunShortcut(() => SnipWindow.Start(), 0x2C, false);
+        }
+    }
+
+    /// <summary>Opens (or closes) the clipboard history.</summary>
+    public void ToggleClipboard()
+    {
+        if (_clipboard is null) return;
+        _clipPanel ??= new ClipboardPanel(_clipboard);
+        _clipPanel.Toggle();
     }
 
     private HwndSource? _gestureWindow;
@@ -450,7 +583,10 @@ public partial class App : Application
         var tracker = new GestureTracker();
         touchpad.Frame += fingers =>
         {
-            if (tracker.Frame(fingers, DateTimeOffset.Now) is { } gesture) OnGesture(gesture);
+            if (tracker.Frame(fingers, DateTimeOffset.Now) is not { } gesture) return;
+            // A gesture that goes wrong must never take NewDesk down.
+            try { OnGesture(gesture); }
+            catch (Exception ex) { Log.Write($"Touchpad: the {gesture.Fingers}-finger gesture failed: {ex}"); }
         };
         _gestureWindow.AddHook((nint hwnd, int msg, nint wParam, nint lParam, ref bool handled) =>
         {
@@ -534,6 +670,7 @@ public partial class App : Application
             _settings.Closed += (_, _) => _settings = null;
             _settings.Show();
         }
+        if (_settings.WindowState == WindowState.Minimized) _settings.WindowState = WindowState.Normal;
         Popups.AllowAnyForeground();
         _settings.Activate();
     }
@@ -547,6 +684,13 @@ public partial class App : Application
         if (IsExiting || _shellManager is null || _apps is null) return;
         Log.Write($"Look changed: {Theme.Current.Style}, {(Theme.Current.IsLight ? "light" : "dark")}; rebuilding windows.");
         _status?.ApplyTheme();
+        VolumeKeys.ResetPopup();
+        _virtualDesktops?.ResetLook();
+        if (_clipPanel is not null)
+        {
+            CloseQuietly(_clipPanel, "clipboard");
+            _clipPanel = null;
+        }
 
         var oldStart = _startMenu;
         _startMenu = new StartMenuWindow(_apps);
@@ -754,7 +898,10 @@ public partial class App : Application
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnWindowsPreferenceChanged;
         ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage;
         _hotkey?.Dispose();
-        RestoreWindows($"exit code {e.ApplicationExitCode}");
+        // A second copy that found NewDesk running (a startup entry, a double click) changed nothing, and must not
+        // give back what the running copy holds (the work area, windows on other virtual desktops).
+        if (_ownsInstance) RestoreWindows($"exit code {e.ApplicationExitCode}");
+        else Log.Write($"Closing (exit code {e.ApplicationExitCode}); nothing to give back.");
         CloseTaskbars();
         base.OnExit(e);
     }

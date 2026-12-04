@@ -17,8 +17,11 @@ namespace NewDesk.Shell;
 /// </summary>
 internal static class AdaptiveIcons
 {
-    /// <summary>Pixel size of the made pictures: sharp up to about 64 points at 150% scaling.</summary>
-    private const int Size = 128;
+    /// <summary>Pixel size of the made pictures: sharp up to about 80 points at 150% scaling.</summary>
+    private const int Size = 160;
+
+    /// <summary>The size to ask Windows for the source icon in, so it is never stretched up onto the circle.</summary>
+    public const int SourceSize = 160;
 
     private static readonly ConditionalWeakTable<ImageSource, ImageSource> Cache = [];
     private static readonly ConditionalWeakTable<ImageSource, ImageSource> SquareLight = [];
@@ -80,8 +83,11 @@ internal static class AdaptiveIcons
             var content = look.Bounds;
             // Android: the picture fills more of its circle (a small picture in a big circle looked
             // lost and blurred); a plain picture still stays whole inside the circle.
-            var share = square ? look.Share : look.Plate ? 0.88 : 0.68;
-            var scale = Size * share / Math.Max(content.Width, content.Height);
+            var scale = square || look.Plate
+                ? Size * (square ? look.Share : 0.88) / Math.Max(content.Width, content.Height)
+                // A plain picture as big as the circle allows: its farthest visible pixel just inside the
+                // edge (a round picture fills the circle, a square one fits with its corners inside).
+                : Math.Min(Size * 0.45 / Math.Max(1, look.Reach), Size * 0.84 / Math.Max(content.Width, content.Height));
             var w = width * scale;
             var h = height * scale;
             var x = centre.X - (content.X + content.Width / 2) * scale;
@@ -132,7 +138,8 @@ internal static class AdaptiveIcons
         return bitmap;
     }
 
-    private readonly record struct Look(Color Fill, Rect Bounds, double Share, bool Plate = false);
+    /// <param name="Reach">The farthest visible pixel's distance from the middle of the visible part.</param>
+    private readonly record struct Look(Color Fill, Rect Bounds, double Share, bool Plate = false, double Reach = 0);
 
     /// <summary>Finds the icon's visible part, whether it stands on a plate, and the colour around it.</summary>
     private static Look Analyse(byte[] p, int width, int height)
@@ -198,7 +205,17 @@ internal static class AdaptiveIcons
             if (hue < 0) hue += 1;
             fill = FromHsl(hue, 0.55, 0.90);
         }
-        return new Look(fill, bounds, 0.60);
+        // How far the visible part reaches from its middle, measured on its solid pixels.
+        double cx = bounds.X + bounds.Width / 2, cy = bounds.Y + bounds.Height / 2, reach = 0;
+        for (var y = top; y <= bottom; y++)
+            for (var x = left; x <= right; x++)
+                if (p[(y * width + x) * 4 + 3] > 96)
+                {
+                    var dx = x + 0.5 - cx;
+                    var dy = y + 0.5 - cy;
+                    reach = Math.Max(reach, dx * dx + dy * dy);
+                }
+        return new Look(fill, bounds, 0.60, Reach: Math.Sqrt(reach));
     }
 
     private static byte Unpremultiply(byte value, byte alpha) => alpha == 0 ? (byte)0 : (byte)Math.Min(255, value * 255 / alpha);

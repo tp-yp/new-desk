@@ -28,8 +28,10 @@ public sealed class SettingsWindow : Window
     public SettingsWindow()
     {
         Title = Strings.NewDeskSettings;
-        Width = 940;
-        Height = 780;
+        // Never bigger than the screen's free area (a small or scaled screen had the bottom cut off).
+        var area = SystemParameters.WorkArea;
+        Width = Math.Min(940, Math.Max(560, area.Width - 40));
+        Height = Math.Min(780, Math.Max(420, area.Height - 40));
         MinWidth = 560;
         MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -358,7 +360,9 @@ public sealed class SettingsWindow : Window
         // ---- What used to be in right-click menus ----
         var app = (App)Application.Current;
         var more = new StackPanel();
-        more.Children.Add(Toggle(Strings.SetDesktop, Strings.SetDesktopHint, app.IsDesktopEnabled, app.SetDesktopEnabled));
+        var desktopToggle = Toggle(Strings.SetDesktop, App.IsOnlyShell ? Strings.DesktopNeededMessage : Strings.SetDesktopHint, app.IsDesktopEnabled, app.SetDesktopEnabled);
+        desktopToggle.IsEnabled = !App.IsOnlyShell;
+        more.Children.Add(desktopToggle);
         more.Children.Add(Toggle(Strings.SetBatteryPercent, null, s.BatteryPercent,
             on => { UiSettings.Current.BatteryPercent = on; UiSettings.Save(); }, top: 12));
         more.Children.Add(Toggle(Strings.SetHebrewCalendar, null, s.HebrewCalendar,
@@ -375,6 +379,10 @@ public sealed class SettingsWindow : Window
             : NewDesk.Core.LogonShell.IsExplorer(current) ? Strings.SetShellNowExplorer
             : Strings.SetShellOther + current;
         shell.Children.Add(new TextBlock { Text = status, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        shell.Children.Add(Toggle(Strings.SetShellUwpHost, Strings.SetShellUwpHostHint, s.ShellUwpHost,
+            on => { UiSettings.Current.ShellUwpHost = on; UiSettings.Save(); }, top: 8));
+        shell.Children.Add(Toggle(Strings.SetShellExplorerBehind, Strings.SetShellExplorerBehindHint, s.ShellExplorerBehind,
+            on => { UiSettings.Current.ShellExplorerBehind = on; UiSettings.Save(); }, top: 8));
         shell.Children.Add(new TextBlock { Text = Strings.SetShellHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10) });
         var shellButtons = new WrapPanel();
         if (!set) shellButtons.Children.Add(PlainButton(Strings.SetShellMake, MakeShell));
@@ -386,6 +394,48 @@ public sealed class SettingsWindow : Window
         filesToggle.IsEnabled = files;
         shell.Children.Add(filesToggle);
         Section(Strings.SetShell, Card(shell), "\uE756");
+
+        // ---- Clipboard history ----
+        var clip = new StackPanel();
+        clip.Children.Add(Toggle(Strings.SetClipboardOn, Strings.SetClipboardOnHint, s.ClipboardHistory,
+            on => { UiSettings.Current.ClipboardHistory = on; UiSettings.Save(); }));
+        clip.Children.Add(Label(Strings.SetClipboardDays, top: 14));
+        clip.Children.Add(Choice(
+            [(1, Strings.SetClipboardDay), (7, Strings.SetClipboardWeek), (30, Strings.SetClipboardMonth), (90, Strings.SetClipboard3Months),
+             (365, Strings.SetClipboardYear), (0, Strings.SetClipboardForever)],
+            UiSettings.ClipboardKeepChoices.Contains(s.ClipboardKeepDays) ? s.ClipboardKeepDays : 30,
+            value => { UiSettings.Current.ClipboardKeepDays = value; UiSettings.Save(); ClipboardService.Current?.CleanUp(); }));
+        clip.Children.Add(Toggle(Strings.SetClipboardImages, null, s.ClipboardImages,
+            on => { UiSettings.Current.ClipboardImages = on; UiSettings.Save(); }, top: 10));
+        clip.Children.Add(Toggle(Strings.SetClipboardScreenshots, Strings.SetClipboardScreenshotsHint, s.ClipboardScreenshotsFolder,
+            on => { UiSettings.Current.ClipboardScreenshotsFolder = on; UiSettings.Save(); }, top: 12));
+        clip.Children.Add(Toggle(Strings.SetClipboardWinV, Strings.SetClipboardWinVHint, s.ClipboardWinV,
+            on => { UiSettings.Current.ClipboardWinV = on; UiSettings.Save(); }, top: 12));
+        var clipButtons = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+        clipButtons.Children.Add(PlainButton(Strings.SetClipboardOpen, () => app.ToggleClipboard()));
+        clipButtons.Children.Add(PlainButton(Strings.SetClipboardClear, () => ClipboardService.Current?.ClearUnpinned()));
+        clip.Children.Add(clipButtons);
+        Section(Strings.SetClipboard, Card(clip), "\uE77F");
+
+        var snip = new StackPanel();
+        snip.Children.Add(Toggle(Strings.SetSnipOn, Strings.SetSnipOnHint, s.OwnSnip,
+            on => { UiSettings.Current.OwnSnip = on; UiSettings.Save(); }));
+        var snipButtons = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+        snipButtons.Children.Add(PlainButton(Strings.SnipTitle, () => SnipWindow.Start()));
+        snip.Children.Add(snipButtons);
+        Section(Strings.SetSnip, Card(snip), "\uE7C5");
+
+        // ---- Store apps that start with the computer ----
+        var startup = new StackPanel();
+        startup.Children.Add(Toggle(Strings.SetStartupStore, Strings.SetStartupStoreHint, s.StartStoreApps,
+            on => { UiSettings.Current.StartStoreApps = on; UiSettings.Save(); }));
+        if (!App.IsOnlyShell)
+            startup.Children.Add(new TextBlock { Text = Strings.SetStartupOnlyShell, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
+        var startupList = new StackPanel { Margin = new Thickness(24, 12, 0, 0) };
+        startupList.Children.Add(new TextBlock { Text = Strings.SetStartupLoading, Foreground = _theme.SubtleText });
+        startup.Children.Add(startupList);
+        Section(Strings.SetStartup, Card(startup), "\uE7E8");
+        _ = FillStartupList(startupList);
 
         // ---- Backup ----
         var backup = new StackPanel();
@@ -428,6 +478,8 @@ public sealed class SettingsWindow : Window
         NewDesk.Core.BarItem.Widgets => Strings.ItemWidgets,
         NewDesk.Core.BarItem.CustomText => Strings.ItemCustomText,
         NewDesk.Core.BarItem.Notifications => Strings.ItemNotifications,
+        NewDesk.Core.BarItem.ShowDesktop => Strings.ItemShowDesktop,
+        NewDesk.Core.BarItem.CloseAll => Strings.ItemCloseAll,
         _ => Strings.ItemDate,
     };
 
@@ -943,6 +995,40 @@ public sealed class SettingsWindow : Window
         try { return SystemColors.AccentColor; }
         catch { return Color.FromRgb(0x00, 0x67, 0xC0); }
     }
+
+    /// <summary>The Store apps with a startup task, each with its own on/off (read in the background).</summary>
+    private async Task FillStartupList(StackPanel list)
+    {
+        List<StoreStartupEntry> entries;
+        try { entries = await Task.Run(StoreStartupApps.Find); }
+        catch (Exception ex)
+        {
+            Log.Write($"Settings: Store startup apps could not be read: {ex.Message}");
+            entries = [];
+        }
+        list.Children.Clear();
+        if (entries.Count == 0)
+        {
+            list.Children.Add(new TextBlock { Text = Strings.SetStartupNone, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap });
+            return;
+        }
+        foreach (var entry in entries)
+        {
+            var hint = entry.ByPolicy ? Strings.SetStartupPolicy : entry.OnInWindows ? Strings.SetStartupWindowsOn : Strings.SetStartupWindowsOff;
+            var toggle = Toggle(entry.Name, hint, entry.WillStart, on =>
+            {
+                // Back to "as Windows says" when the choice matches it, so a later change in Windows counts again.
+                if (on == entry.OnInWindows) UiSettings.Current.StoreStartup.Remove(entry.Task.Key);
+                else UiSettings.Current.StoreStartup[entry.Task.Key] = on;
+                UiSettings.Save();
+            }, top: 8);
+            toggle.IsEnabled = !entry.ByPolicy;
+            list.Children.Add(toggle);
+        }
+    }
+
+    /// <summary>The next time the settings open, they open at this tab.</summary>
+    internal static void OpenNextAt(string title) => _lastSection = title;
 
     private UIElement Toggle(string text, string? hint, bool on, Action<bool> changed, double top = 0)
     {

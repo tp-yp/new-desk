@@ -1,7 +1,7 @@
 namespace NewDesk.Shell;
 
 /// <summary>User-facing text (Hebrew). Kept in one place for later localization.</summary>
-internal static class Strings
+internal static partial class Strings
 {
     public const string AppName = "NewDesk";
     public const string MenuTaskManager = "מנהל המשימות";

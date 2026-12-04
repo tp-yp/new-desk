@@ -33,6 +33,7 @@ OutputBaseFilename={#OutputName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\assets\NewDesk.ico
 UninstallDisplayName=NewDesk
 UninstallDisplayIcon={app}\NewDesk.Shell.exe
 ; NewDesk is closed the clean way in [Code] below, not by Windows' Restart Manager (which would kill it).
@@ -59,8 +60,13 @@ Name: "startup"; Description: "{cm:StartAtSignIn}"; Flags: unchecked
 
 [Files]
 ; The native build for the PC's processor: ARM64 on Windows on ARM (Snapdragon), x64 everywhere else.
+#if DirExists(SourceDirArm64)
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: not IsArm64
 Source: "{#SourceDirArm64}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: IsArm64
+#else
+; A test build without the ARM64 package: the x64 build everywhere (ARM PCs run it under emulation).
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
 
 [Icons]
 Name: "{autoprograms}\NewDesk"; Filename: "{app}\NewDesk.Shell.exe"

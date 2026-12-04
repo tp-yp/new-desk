@@ -53,6 +53,9 @@ internal sealed class WindowSwitcher : Window
 
     public bool IsOpen => IsVisible;
 
+    /// <summary>NewDesk's virtual desktops, shown under the windows when opened with Win+Tab (or a swipe).</summary>
+    public VirtualDesktops? Desktops { get; set; }
+
     /// <summary>Opened by a gesture: stays open until a preview is clicked or anything else happens.</summary>
     private bool Sticky { get; set; }
 
@@ -104,14 +107,24 @@ internal sealed class WindowSwitcher : Window
     private bool Open()
     {
         var windows = Ordered();
-        if (windows.Count == 0) return false;
+        var withDesktops = Sticky && Desktops is not null;
+        if (windows.Count == 0 && !withDesktops) return false;
         _handle = new WindowInteropHelper(this).EnsureHandle();
         ClearThumbnails();
         _cards.Children.Clear();
         _items.Clear();
         _looks.Clear();
         if (Content is Border oldPanel) oldPanel.Child = null;
-        Content = BuildPanel(_cards);
+        // The cards may still sit in last time's panel with the virtual desktops' row (Win+Tab): take them out.
+        if (_cards.Parent is Panel holder) holder.Children.Remove(_cards);
+        if (withDesktops)
+        {
+            var both = new StackPanel();
+            both.Children.Add(_cards);
+            both.Children.Add(Desktops!.BuildStrip(() => Finish(null)));
+            Content = BuildPanel(both);
+        }
+        else Content = BuildPanel(_cards);
 
         // The screen of the window in front.
         var work = Popups.WorkAreaOf(Flyouts.Foreground() is var f and not 0 ? f : _handle);
@@ -163,6 +176,19 @@ internal sealed class WindowSwitcher : Window
             window.Close();
             Finish(null);
         };
+        if (Sticky && Desktops is { } desktops)
+            card.MouseRightButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                var menu = new ContextMenu { PlacementTarget = card };
+                foreach (var item in desktops.MenuItemsFor(window.Handle))
+                {
+                    item.Click += (_, _) => Finish(null);
+                    foreach (var sub in item.Items.OfType<MenuItem>()) sub.Click += (_, _) => Finish(null);
+                    menu.Items.Add(item);
+                }
+                menu.IsOpen = true;
+            };
         _items.Add((window, card));
         _looks.Add(look);
         return card;

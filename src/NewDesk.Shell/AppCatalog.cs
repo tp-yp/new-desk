@@ -488,7 +488,7 @@ internal sealed class AppCatalog
         _work.Add(() =>
         {
             // A large, sharp icon from Windows' image factory; the 32-pixel icon when it has none.
-            if (ShellImages.Icon(path, 96) is { } large)
+            if (ShellImages.Icon(path, AdaptiveIcons.SourceSize) is { } large)
             {
                 var image = AdaptiveIcons.ToBitmap(large);
                 _ui.BeginInvoke(() => item.Icon = image);

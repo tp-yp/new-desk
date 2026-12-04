@@ -215,6 +215,8 @@ public partial class TaskbarWindow : AppBarWindow
         BuildStartMenu(StartMenu, hotkey);
         BuildStartMenu(SettingsMenu, hotkey);
         ControlCenterButton.ToolTip = Strings.ItemControlCenter;
+        CloseAllButton.ToolTip = Strings.ItemCloseAll;
+        ShowDesktopButton.ToolTip = Strings.ItemShowDesktop;
         SettingsButton.ToolTip = Strings.NewDeskMenu;
 
         PreviewMouseDown += OnBarPreviewMouseDown;
@@ -571,7 +573,7 @@ public partial class TaskbarWindow : AppBarWindow
             menu.Items.Add(MenuItem(Strings.MenuWindowsStart, Input.TapWindowsKey));
             menu.Items.Add(new Separator());
         }
-        var desktop = new MenuItem { Header = Strings.MenuNewDeskDesktop, IsCheckable = true };
+        var desktop = new MenuItem { Header = Strings.MenuNewDeskDesktop, IsCheckable = true, IsEnabled = !App.IsOnlyShell };
         desktop.Click += (_, _) => App.SetDesktopEnabled(desktop.IsChecked);
         menu.Opened += (_, _) => desktop.IsChecked = App.IsDesktopEnabled;
         menu.Items.Add(desktop);
@@ -595,6 +597,14 @@ public partial class TaskbarWindow : AppBarWindow
     // ---- The control centre and NewDesk's menu buttons ----
 
     private void OnControlCenterClick(object sender, RoutedEventArgs e) => TogglePanel(PanelKind.QuickSettings, ControlCenterButton);
+
+    private void OnShowDesktopClick(object sender, RoutedEventArgs e)
+    {
+        App.Panels.CloseAll();
+        ShellActions.ToggleDesktop();
+    }
+
+    private void OnCloseAllClick(object sender, RoutedEventArgs e) => App.CloseAllWindows();
 
     private void OnSettingsButtonClick(object sender, RoutedEventArgs e)
     {
@@ -638,6 +648,19 @@ public partial class TaskbarWindow : AppBarWindow
     /// <summary>Like Windows: the window in front gets minimized, any other comes to the front.</summary>
     private void Toggle(ApplicationWindow window)
     {
+        // NewDesk's own windows (settings, guide...): WPF's own minimize, which works for them even when
+        // pressing the bar moved the focus inside NewDesk first.
+        if (System.Windows.Interop.HwndSource.FromHwnd(window.Handle)?.RootVisual is Window own)
+        {
+            if ((_foregroundAtPress == window.Handle || own.IsActive) && own.WindowState != WindowState.Minimized && own.ResizeMode != ResizeMode.NoResize)
+                own.WindowState = WindowState.Minimized;
+            else
+            {
+                if (own.WindowState == WindowState.Minimized) own.WindowState = WindowState.Normal;
+                own.Activate();
+            }
+            return;
+        }
         if (_foregroundAtPress == window.Handle && window.CanMinimize)
             window.Minimize();
         else
@@ -839,6 +862,8 @@ public partial class TaskbarWindow : AppBarWindow
             else if (window.CanMinimize)
                 menu.Items.Add(MenuItem(Strings.WindowMinimize, window.Minimize));
             menu.Items.Add(MenuItem(Strings.WindowMaximize, window.Maximize));
+            if (App.VirtualDesktops is { } desktops)
+                foreach (var item in desktops.MenuItemsFor(window.Handle)) menu.Items.Add(item);
             menu.Items.Add(new Separator());
             menu.Items.Add(MenuItem(Strings.WindowClose, window.Close));
         }
@@ -1230,6 +1255,8 @@ public partial class TaskbarWindow : AppBarWindow
         NewDesk.Core.BarItem.Widgets => WidgetsButton,
         NewDesk.Core.BarItem.CustomText => CustomText,
         NewDesk.Core.BarItem.Notifications => NotificationTicker,
+        NewDesk.Core.BarItem.ShowDesktop => ShowDesktopButton,
+        NewDesk.Core.BarItem.CloseAll => CloseAllButton,
         _ => ClockDate,
     };
 
@@ -1425,8 +1452,12 @@ public partial class TaskbarWindow : AppBarWindow
             list.MaxWidth = across;
             list.HorizontalAlignment = HorizontalAlignment.Center;
         }
-        foreach (var button in new[] { StartButton, ControlCenterButton, SettingsButton, WidgetsButton })
+        foreach (var button in new[] { StartButton, ControlCenterButton, SettingsButton, WidgetsButton, CloseAllButton })
             button.Margin = new Thickness(0, 2, 0, 2);
+        // The sliver lies across a bar at the side of the screen.
+        ShowDesktopButton.Width = double.NaN;
+        ShowDesktopButton.Height = 12;
+        ShowDesktopButton.Margin = new Thickness(0, 4, 0, 0);
         CustomText.TextWrapping = TextWrapping.Wrap;
         CustomText.TextAlignment = TextAlignment.Center;
         CustomText.FontSize = 11;

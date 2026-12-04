@@ -33,6 +33,9 @@ public static partial class ExplorerShell
                 return true;
             }
 
+            // Windows' app host (started by NewDesk for apps from the Store) holds the shell window, and
+            // Explorer would then open as a plain folder window instead of the shell.
+            UwpHost.Stop();
             var value = ShellRegistry.UserValue();
             var cleared = LogonShell.IsNewDesk(value);
             try

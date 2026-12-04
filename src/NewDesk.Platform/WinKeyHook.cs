@@ -35,10 +35,22 @@ public sealed partial class WinKeyHook : IDisposable
     /// <summary>
     /// Only while NewDesk is the only shell (Explorer, which normally answers Win+E, Win+R and the
     /// like, is not running): asked for every key pressed with the Windows key held, with whether Shift
-    /// is held. Returning true takes the key (its press and release never reach the program in front).
-    /// Must return quickly; real work goes to the UI thread.
+    /// and Ctrl are held. Returning true takes the key (its press and release never reach the program in
+    /// front). Must return quickly; real work goes to the UI thread.
     /// </summary>
-    public Func<uint, bool, bool>? Shortcut { get; set; }
+    public Func<uint, bool, bool, bool>? Shortcut { get; set; }
+
+    /// <summary>
+    /// Only while NewDesk is the only shell: the keyboard's volume keys (mute, down, up: 0xAD, 0xAE, 0xAF),
+    /// pressed without the Windows key. Returning true takes the key. Must return quickly.
+    /// </summary>
+    public Func<uint, bool>? VolumeKey { get; set; }
+
+    /// <summary>
+    /// Only while NewDesk is the only shell: the PrintScreen key on its own (Explorer answers it otherwise,
+    /// by opening the Snipping Tool). Alt+PrintScreen is left to Windows. Returning true takes the key.
+    /// </summary>
+    public Func<bool>? PrintScreenKey { get; set; }
 
     private readonly HashSet<uint> _taken = [];
 
@@ -105,7 +117,36 @@ public sealed partial class WinKeyHook : IDisposable
 
     public bool IsActive => _hook != 0;
 
-    /// <summary>Installs the hook. Must be called on a thread with a message loop (the UI thread).</summary>
+    /// <summary>
+    /// Installs the hook on a thread of its own, with nothing else to do: Windows waits for a keyboard hook
+    /// before every key press, and quietly removes one that is slow too often. On the UI thread, a busy moment
+    /// (a big picture copied, a window being built) made shortcuts and Alt+Tab work only "sometimes".
+    /// The hook's events and handlers are called on that thread and must hand real work to the UI thread.
+    /// </summary>
+    public static WinKeyHook OnOwnThread()
+    {
+        WinKeyHook? hook = null;
+        using var ready = new ManualResetEventSlim();
+        var thread = new Thread(() =>
+        {
+            hook = new WinKeyHook();
+            hook._threadId = GetCurrentThreadId();
+            ready.Set();
+            while (GetMessage(out var msg, 0, 0, 0) > 0)
+            {
+                TranslateMessage(ref msg);
+                DispatchMessage(ref msg);
+            }
+        })
+        { IsBackground = true, Name = "NewDesk keyboard hook", Priority = ThreadPriority.AboveNormal };
+        thread.Start();
+        ready.Wait();
+        return hook!;
+    }
+
+    private uint _threadId;
+
+    /// <summary>Installs the hook. Must be called on a thread with a message loop.</summary>
     public WinKeyHook()
     {
         _proc = OnKey;
@@ -128,6 +169,29 @@ public sealed partial class WinKeyHook : IDisposable
 
         if (!isWin && _winDown == 0 && OnSwitchKey(key, down, up)) return 1;
         if (up && _taken.Remove(key.VkCode)) return 1;
+        if (down && _winDown == 0 && key.VkCode == 0x2C && (key.Flags & LLKHF_ALTDOWN) == 0 && PrintScreenKey is { } print
+            && (GetAsyncKeyState(0x10) & 0x8000) == 0 && (GetAsyncKeyState(0x11) & 0x8000) == 0)
+        {
+            bool taken;
+            try { taken = print(); }
+            catch (Exception ex) { Log.Write($"PrintScreen handler failed: {ex.Message}"); taken = false; }
+            if (taken)
+            {
+                _taken.Add(key.VkCode);
+                return 1;
+            }
+        }
+        if (down && _winDown == 0 && key.VkCode is >= 0xAD and <= 0xAF && VolumeKey is { } volume)
+        {
+            bool taken;
+            try { taken = volume(key.VkCode); }
+            catch (Exception ex) { Log.Write($"Volume key handler failed: {ex.Message}"); taken = false; }
+            if (taken)
+            {
+                _taken.Add(key.VkCode);
+                return 1;
+            }
+        }
 
         if (isWin && down)
         {
@@ -140,12 +204,16 @@ public sealed partial class WinKeyHook : IDisposable
             if (Shortcut is { } shortcut && !IsModifier(key.VkCode))
             {
                 var shift = (GetAsyncKeyState(0x10) & 0x8000) != 0;
+                var ctrl = (GetAsyncKeyState(0x11) & 0x8000) != 0;
                 bool taken;
-                try { taken = shortcut(key.VkCode, shift); }
+                try { taken = shortcut(key.VkCode, shift, ctrl); }
                 catch (Exception ex) { Log.Write($"Shortcut handler failed: {ex.Message}"); taken = false; }
                 if (taken)
                 {
                     _taken.Add(key.VkCode);
+                    // Windows saw the Windows key go down and (since the key was taken) nothing else:
+                    // its release would open Windows' Start. A harmless key in between stops that.
+                    MaskAlt();
                     return 1;
                 }
             }
@@ -179,7 +247,36 @@ public sealed partial class WinKeyHook : IDisposable
     {
         if (_hook != 0 && UnhookWindowsHookEx(_hook)) Log.Write("Windows key hook removed.");
         _hook = 0;
+        if (_threadId != 0) PostThreadMessage(_threadId, 0x0012 /* WM_QUIT */, 0, 0);
+        _threadId = 0;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Msg
+    {
+        public nint Hwnd;
+        public uint Message;
+        public nint WParam, LParam;
+        public uint Time;
+        public int X, Y;
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "GetMessageW")]
+    private static partial int GetMessage(out Msg msg, nint hwnd, uint min, uint max);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool TranslateMessage(ref Msg msg);
+
+    [LibraryImport("user32.dll", EntryPoint = "DispatchMessageW")]
+    private static partial nint DispatchMessage(ref Msg msg);
+
+    [LibraryImport("user32.dll", EntryPoint = "PostThreadMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostThreadMessage(uint thread, uint msg, nint wParam, nint lParam);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetCurrentThreadId();
 
     [StructLayout(LayoutKind.Sequential)]
     private struct KeyInfo

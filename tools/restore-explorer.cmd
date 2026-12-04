@@ -5,4 +5,6 @@ reg delete "HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell
 del "%LOCALAPPDATA%\NewDesk\shell-backup.json" 2>nul
 taskkill /im NewDesk.Watchdog.exe /f 2>nul
 taskkill /im NewDesk.Shell.exe /f 2>nul
+rem Windows' app host (started by NewDesk for apps from the Store) would keep Explorer from becoming the shell.
+taskkill /im ShellAppRuntime.exe /f 2>nul
 start "" "%WINDIR%\explorer.exe"

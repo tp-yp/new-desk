@@ -30,6 +30,10 @@ public enum BarItem
     CustomText,
     /// <summary>The newest notifications in short, one after the other when there are several.</summary>
     Notifications,
+    /// <summary>A thin button at the very end of the bar that shows the desktop (and brings the windows back), as in Windows.</summary>
+    ShowDesktop,
+    /// <summary>A button that closes every open program window (after asking).</summary>
+    CloseAll,
 }
 
 /// <summary>
@@ -109,6 +113,8 @@ public static class TaskbarLayout
         new(BarItem.Date, BarZone.Corner, true),
         new(BarItem.ControlCenter, BarZone.Corner, false),
         new(BarItem.Settings, BarZone.Corner, false),
+        new(BarItem.CloseAll, BarZone.Corner, false),
+        new(BarItem.ShowDesktop, BarZone.Corner, false),
     ];
 
     /// <summary>
@@ -128,8 +134,10 @@ public static class TaskbarLayout
         new(BarItem.Language, BarZone.TopLeft, true),
         new(BarItem.TrayIcons, BarZone.TopLeft, true),
         new(BarItem.TrayArrow, BarZone.TopLeft, true),
+        new(BarItem.CloseAll, BarZone.TopLeft, false),
         new(BarItem.Date, BarZone.TopRight, true),
         new(BarItem.Time, BarZone.TopRight, true),
+        new(BarItem.ShowDesktop, BarZone.TopRight, false),
         new(BarItem.CustomText, BarZone.TopCenter, false),
         new(BarItem.Notifications, BarZone.TopCenter, true),
     ];
