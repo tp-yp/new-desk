@@ -86,7 +86,7 @@ public sealed class SettingsWindow : Window
         styles.Children.Add(StyleCard(ShellStyle.Windows11, Strings.SetStyleWindows, Strings.SetStyleWindowsHint, s.Style == ShellStyle.Windows11, enabled: true));
         styles.Children.Add(StyleCard(ShellStyle.Material, Strings.SetStyleMaterial, Strings.SetStyleMaterialHint, s.Style == ShellStyle.Material, enabled: true));
         styles.Children.Add(StyleCard(ShellStyle.Mac, Strings.SetStyleMac, Strings.SetStyleMacHint, s.Style == ShellStyle.Mac, enabled: true));
-        Section(Strings.SetStyle, styles);
+        Section(Strings.SetStyle, styles, "\uE771");
 
         // ---- Colours ----
         var modes = new StackPanel { Orientation = Orientation.Horizontal };
@@ -188,6 +188,10 @@ public sealed class SettingsWindow : Window
              (NewDesk.Core.BarDateMode.Hebrew, Strings.SetDateHebrew), (NewDesk.Core.BarDateMode.Both, Strings.SetDateBoth)],
             s.TaskbarDate, value => { UiSettings.Current.TaskbarDate = value; UiSettings.Save(); }));
         bar.Children.Add(new TextBlock { Text = Strings.SetDateHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+        bar.Children.Add(Toggle(Strings.SetHebrewCalendar, null, s.HebrewCalendar,
+            on => { UiSettings.Current.HebrewCalendar = on; UiSettings.Save(); }, top: 14));
+        bar.Children.Add(Toggle(Strings.SetBatteryPercent, null, s.BatteryPercent,
+            on => { UiSettings.Current.BatteryPercent = on; UiSettings.Save(); }, top: 12));
         Section(s.Style == ShellStyle.Mac ? Strings.SetDock : Strings.SetTaskbar, Card(bar), "\uE7C4");
 
         // ---- The widgets button ----
@@ -323,6 +327,11 @@ public sealed class SettingsWindow : Window
 
         // ---- Desktop ----
         var desk = new StackPanel();
+        var desktopToggle = Toggle(Strings.SetDesktop, App.IsOnlyShell ? Strings.DesktopNeededMessage : Strings.SetDesktopHint,
+            ((App)Application.Current).IsDesktopEnabled, ((App)Application.Current).SetDesktopEnabled);
+        desktopToggle.IsEnabled = !App.IsOnlyShell;
+        desk.Children.Add(desktopToggle);
+        desk.Children.Add(new Border { Height = 12 });
         desk.Children.Add(Toggle(Strings.SetCheckBoxes, Strings.SetCheckBoxesHint, s.DesktopCheckBoxes,
             on => { UiSettings.Current.DesktopCheckBoxes = on; UiSettings.Save(); }));
         desk.Children.Add(Toggle(Strings.SetAlignGrid, Strings.SetAlignGridHint, s.DesktopAlignToGrid,
@@ -350,7 +359,7 @@ public sealed class SettingsWindow : Window
         drawer.Children.Add(Choice(
             UiSettings.DrawerIconSizes.Select(size => (size, size switch
             {
-                40 => $"{size} ({Strings.SetIconSmall})",
+                28 => $"{size} ({Strings.SetIconSmall})",
                 52 => $"{size} ({Strings.SetHeightNormal})",
                 68 => $"{size} ({Strings.SetIconLarge})",
                 _ => size.ToString(CultureInfo.CurrentCulture),
@@ -360,19 +369,10 @@ public sealed class SettingsWindow : Window
             on => { UiSettings.Current.DrawerLabels = on; UiSettings.Save(); }, top: 16));
         drawer.Children.Add(Toggle(Strings.SetAllAppsGrid, Strings.SetAllAppsGridHint, s.StartAllAppsGrid,
             on => { UiSettings.Current.StartAllAppsGrid = on; SaveLook(); }, top: 12));
-        Section(Strings.SetDrawer, Card(drawer), "\uE71D");
+        // Android calls it the app drawer; in the other looks it is Start.
+        Section(s.Style == ShellStyle.Material ? Strings.SetDrawer : Strings.ItemStart, Card(drawer), "\uE71D");
 
-        // ---- What used to be in right-click menus ----
         var app = (App)Application.Current;
-        var more = new StackPanel();
-        var desktopToggle = Toggle(Strings.SetDesktop, App.IsOnlyShell ? Strings.DesktopNeededMessage : Strings.SetDesktopHint, app.IsDesktopEnabled, app.SetDesktopEnabled);
-        desktopToggle.IsEnabled = !App.IsOnlyShell;
-        more.Children.Add(desktopToggle);
-        more.Children.Add(Toggle(Strings.SetBatteryPercent, null, s.BatteryPercent,
-            on => { UiSettings.Current.BatteryPercent = on; UiSettings.Save(); }, top: 12));
-        more.Children.Add(Toggle(Strings.SetHebrewCalendar, null, s.HebrewCalendar,
-            on => { UiSettings.Current.HebrewCalendar = on; UiSettings.Save(); }, top: 12));
-        Section(Strings.SetGeneral, Card(more), "\uE713");
 
         // ---- NewDesk as Windows' shell, and Files ----
         var shell = new StackPanel();
@@ -852,13 +852,6 @@ public sealed class SettingsWindow : Window
     private void Section(string title, UIElement content, string glyph = "\uE713")
     {
         var heading = new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 8) };
-        if (title == Strings.SetStyle)
-        {
-            heading.Margin = new Thickness(2, 0, 0, 8);
-            _page.Children.Add(heading);
-            _page.Children.Add(content);
-            return;
-        }
         var page = new StackPanel { Margin = new Thickness(0, 0, 4, 24) };
         page.Children.Add(heading);
         page.Children.Add(content);

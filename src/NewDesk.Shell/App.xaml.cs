@@ -528,7 +528,16 @@ public partial class App : Application
         Log.Write($"Closing all {windows.Count} window(s) (taskbar button).");
         foreach (var window in windows)
         {
-            try { window.Close(); }
+            try
+            {
+                // NewDesk's own windows (settings, file search, the guide) close like any other program's.
+                if (System.Windows.Interop.HwndSource.FromHwnd(window.Handle)?.RootVisual is Window own)
+                {
+                    Dispatcher.BeginInvoke(own.Close);
+                    continue;
+                }
+                window.Close();
+            }
             catch (Exception ex) { Log.Write($"Closing \"{window.Title}\" failed: {ex.Message}"); }
         }
     }

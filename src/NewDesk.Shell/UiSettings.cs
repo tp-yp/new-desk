@@ -263,7 +263,7 @@ internal sealed class UiSettings
 
     /// <summary>Choices offered for the drawer's grid and icons.</summary>
     public static readonly int[] DrawerColumnChoices = [4, 5, 6, 7, 8];
-    public static readonly int[] DrawerIconSizes = [40, 46, 52, 60, 68];
+    public static readonly int[] DrawerIconSizes = [28, 34, 40, 46, 52, 60, 68];
 
     [System.Text.Json.Serialization.JsonIgnore]
     public int DrawerColumnsValid => DrawerColumnChoices.Contains(DrawerColumns) ? DrawerColumns : 5;
