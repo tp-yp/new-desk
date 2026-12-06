@@ -124,4 +124,35 @@ internal static partial class Strings
     public const string SetClipboardWinVHint = "כש-NewDesk הוא המעטפת, Win+V תמיד פותח את של NewDesk. כשזה כבוי ואקספלורר פועל, Win+V פותח את של Windows.";
     public const string SetClipboardOpen = "פתח את לוח ההעתקה";
     public const string SetClipboardClear = "נקה את כל מה שלא מוצמד";
+
+    // ---- File search ----
+    public const string FsTitle = "חיפוש קבצים";
+    public const string FsHint = "הקלד שם של קובץ או תיקייה";
+    public const string FsColName = "שם";
+    public const string FsColPath = "נתיב";
+    public const string FsColSize = "גודל";
+    public const string FsColModified = "תאריך שינוי";
+    public const string FsResults = "{0:N0} תוצאות";
+    public const string FsResultsShown = "{0:N0} תוצאות (מוצגות {1:N0} הראשונות)";
+    public const string FsIndexed = "{0:N0} קבצים ותיקיות באינדקס";
+    public const string FsScanning = "בונה את האינדקס… {0:N0} פריטים עד עכשיו";
+    public const string FsScanningFirst = "בונה את האינדקס בפעם הראשונה ({0:N0} פריטים עד עכשיו). החיפוש יעבוד מיד כשיסתיים.";
+    public const string FsOff = "האינדקס כבוי. אפשר להפעיל אותו בהגדרות, בלשונית חיפוש קבצים.";
+    public const string FsTips = "טיפים: כמה מילים = כולן בשם · *.pdf · ext:jpg;png · folder: או file: · מילה עם \\ מחפשת בנתיב";
+    public const string FsOpenLocation = "פתח את מיקום הקובץ";
+    public const string FsCopyName = "העתק את השם";
+    public const string FsDeleteForever = "מחק לצמיתות";
+    public const string FsRenameTitle = "שינוי שם";
+    public const string FsRenamePrompt = "השם החדש:";
+    public const string SetFileSearch = "חיפוש קבצים";
+    public const string SetFileIndexOn = "אינדקס של כל שמות הקבצים במחשב";
+    public const string SetFileIndexOnHint = "החיפוש עונה מיד, כמו Everything. בפעם הראשונה בניית האינדקס לוקחת כדקה ברקע, ומאז הוא מתעדכן לבד.";
+    public const string SetFileSearchKey = "קיצור מקשים לפתיחת החיפוש";
+    public const string SetFileSearchKeyPress = "הקש עכשיו את הצירוף…";
+    public const string SetFileSearchKeyNone = "ללא";
+    public const string SetFileSearchKeyChange = "שנה";
+    public const string SetFileSearchKeyClear = "בטל קיצור";
+    public const string SetFileSearchKeyTaken = "הצירוף הזה תפוס על ידי תוכנה אחרת. נסה צירוף אחר.";
+    public const string SetFileSearchOpen = "פתח את החיפוש";
+    public const string SetFileSearchRebuild = "בנה את האינדקס מחדש";
 }

@@ -428,6 +428,77 @@ public sealed class SettingsWindow : Window
         snip.Children.Add(snipButtons);
         Section(Strings.SetSnip, Card(snip), "\uE7C5");
 
+        // ---- File search (the name index) ----
+        var search = new StackPanel();
+        var indexCount = new TextBlock { FontSize = 12, Foreground = _theme.SubtleText, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap };
+        void ShowCount() => indexCount.Text = FileIndexService.Index is { } ix
+            ? string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.FsIndexed, ix.Count)
+              + (FileIndexService.Scanning ? "  ·  " + string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.FsScanning, FileIndexService.ScanCount) : "")
+            : FileIndexService.Scanning ? string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.FsScanningFirst, FileIndexService.ScanCount) : "";
+        search.Children.Add(Toggle(Strings.SetFileIndexOn, Strings.SetFileIndexOnHint, s.FileIndex, on =>
+        {
+            UiSettings.Current.FileIndex = on;
+            UiSettings.Save();
+            if (on) FileIndexService.Start(); else FileIndexService.Stop();
+            ShowCount();
+        }));
+        search.Children.Add(indexCount);
+        ShowCount();
+        void OnIndex() => Dispatcher.BeginInvoke(ShowCount, System.Windows.Threading.DispatcherPriority.Background);
+        FileIndexService.Changed += OnIndex;
+        Closed += (_, _) => FileIndexService.Changed -= OnIndex;
+
+        search.Children.Add(Label(Strings.SetFileSearchKey, top: 14));
+        var keyRow = new WrapPanel();
+        var keyButton = new Button { Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0), MinWidth = 140, FlowDirection = FlowDirection.LeftToRight };
+        var keyNote = new TextBlock { FontSize = 12, Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
+        var recording = false;
+        void ShowKey() => keyButton.Content = FileSearchWindow.KeyText(UiSettings.Current.FileSearchModifiers, UiSettings.Current.FileSearchKey);
+        void SetKey(uint modifiers, uint key)
+        {
+            UiSettings.Current.FileSearchModifiers = modifiers;
+            UiSettings.Current.FileSearchKey = key;
+            UiSettings.Save();
+            var ok = app.ApplyFileSearchKey();
+            keyNote.Text = Strings.SetFileSearchKeyTaken;
+            keyNote.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
+            ShowKey();
+        }
+        ShowKey();
+        keyButton.Click += (_, _) =>
+        {
+            recording = true;
+            keyButton.Content = Strings.SetFileSearchKeyPress;
+            keyButton.Focus();
+        };
+        keyButton.LostKeyboardFocus += (_, _) => { if (recording) { recording = false; ShowKey(); } };
+        keyButton.PreviewKeyDown += (_, e) =>
+        {
+            if (!recording) return;
+            e.Handled = true;
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key == Key.Escape) { recording = false; ShowKey(); return; }
+            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
+            uint modifiers = 0;
+            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) modifiers |= GlobalHotkey.Control;
+            if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0) modifiers |= GlobalHotkey.Alt;
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) modifiers |= GlobalHotkey.Shift;
+            if (Keyboard.IsKeyDown(Key.LWin) || Keyboard.IsKeyDown(Key.RWin)) modifiers |= GlobalHotkey.Win;
+            // A plain letter alone would be taken from every program: only F-keys may go without Ctrl/Alt/Win.
+            if ((modifiers & ~GlobalHotkey.Shift) == 0 && key is not (>= Key.F1 and <= Key.F24)) return;
+            recording = false;
+            SetKey(modifiers, (uint)KeyInterop.VirtualKeyFromKey(key));
+        };
+        keyRow.Children.Add(keyButton);
+        keyRow.Children.Add(PlainButton(Strings.SetFileSearchKeyClear, () => SetKey(0, 0)));
+        search.Children.Add(keyRow);
+        search.Children.Add(keyNote);
+        var searchButtons = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+        searchButtons.Children.Add(PlainButton(Strings.SetFileSearchOpen, () => FileSearchWindow.Open()));
+        searchButtons.Children.Add(PlainButton(Strings.SetFileSearchRebuild, FileIndexService.Rebuild));
+        search.Children.Add(searchButtons);
+        Section(Strings.SetFileSearch, Card(search), "\uE721");
+
         // ---- Store apps that start with the computer ----
         var startup = new StackPanel();
         startup.Children.Add(Toggle(Strings.SetStartupStore, Strings.SetStartupStoreHint, s.StartStoreApps,

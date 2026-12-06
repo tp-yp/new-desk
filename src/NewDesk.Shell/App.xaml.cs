@@ -18,6 +18,7 @@ public partial class App : Application
 {
     private Mutex? _singleInstance;
     private EmergencyHotkey? _hotkey;
+    private GlobalHotkey? _searchKey;
     private ShellManager? _shellManager;
     private NetworkStatus? _network;
     private SystemStatus? _status;
@@ -156,6 +157,8 @@ public partial class App : Application
         StartDesktop();
         StartClipboard();
         if (IsOnlyShell) StartShellDuties(runStartup: e.Args.Contains(LogonShell.StartupFlag));
+        FileIndexService.Start();
+        ApplyFileSearchKey();
         Log.Write("Started.");
     }
 
@@ -898,6 +901,9 @@ public partial class App : Application
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnWindowsPreferenceChanged;
         ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage;
         _hotkey?.Dispose();
+        _searchKey?.Dispose();
+        try { FileIndexService.Stop(); }
+        catch (Exception ex) { Log.Write($"File index: could not stop cleanly: {ex.Message}"); }
         // A second copy that found NewDesk running (a startup entry, a double click) changed nothing, and must not
         // give back what the running copy holds (the work area, windows on other virtual desktops).
         if (_ownsInstance) RestoreWindows($"exit code {e.ApplicationExitCode}");
@@ -1142,8 +1148,25 @@ public partial class App : Application
         }
     }
 
+    /// <summary>Registers the file search key from the settings; false when another program already has it.</summary>
+    public bool ApplyFileSearchKey()
+    {
+        _searchKey?.Dispose();
+        _searchKey = null;
+        var s = UiSettings.Current;
+        if (s.FileSearchKey == 0) return true;
+        _searchKey = new GlobalHotkey(0x4E46, s.FileSearchModifiers, s.FileSearchKey);
+        return _searchKey.Registered;
+    }
+
     private void OnThreadMessage(ref MSG msg, ref bool handled)
     {
+        if (_searchKey?.Is(msg.message, msg.wParam) == true)
+        {
+            handled = true;
+            FileSearchWindow.Toggle();
+            return;
+        }
         if (EmergencyHotkey.IsHotkeyMessage(msg.message, msg.wParam))
         {
             Log.Write($"Emergency hotkey {_hotkey?.Description} pressed.");

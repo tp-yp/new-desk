@@ -75,6 +75,14 @@ public static partial class Popups
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref none, sizeof(int));
     }
 
+    /// <summary>A dark (or light) title bar for an ordinary window, to match NewDesk's colours.</summary>
+    public static void DarkTitleBar(nint hwnd, bool dark)
+    {
+        var value = dark ? 1 : 0;
+        try { DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, ref value, sizeof(int)); }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+    }
+
     /// <summary>
     /// Windows 11's see-through "acrylic" background behind a borderless pop-up (Windows 11 22H2 and
     /// later). The window must paint a partly transparent background on top. Returns false when Windows

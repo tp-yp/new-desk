@@ -616,7 +616,9 @@ public partial class StartMenuWindow : Window
                 Launch(file.File.Path);
                 break;
             case ExplorerSearchItem search:
-                Launch(FileSearch.ExplorerSearchUri(search.Text));
+                // The name index finds it at once on every drive; without it, Explorer's search.
+                if (UiSettings.Current.FileIndex) FileSearchWindow.Open(search.Text);
+                else Launch(FileSearch.ExplorerSearchUri(search.Text));
                 break;
         }
         FolderPopup.IsOpen = false;

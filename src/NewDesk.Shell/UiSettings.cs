@@ -148,6 +148,12 @@ internal sealed class UiSettings
     /// <summary>Parts of the widgets board the user took off it ("Today", "Headlines", "Computer", "Notifications", "Notes").</summary>
     public List<string> WidgetsHidden { get; set; } = [];
 
+    /// <summary>The order of the widgets board's rows (keys); rows not named keep their place after these.</summary>
+    public List<string> WidgetsOrder { get; set; } = [];
+
+    /// <summary>Rows of two widgets whose two sides were swapped.</summary>
+    public List<string> WidgetsSwapped { get; set; } = [];
+
     /// <summary>Older versions' on/off for programs close together; read once into <see cref="TaskbarSpacing"/>.</summary>
     public bool TaskbarCompact { get; set; }
 
@@ -208,6 +214,14 @@ internal sealed class UiSettings
 
     /// <summary>While NewDesk is the only shell: Win+Shift+S and PrintScreen open NewDesk's snipping tool (off: Windows').</summary>
     public bool ShellOwnSnip { get; set; } = true;
+
+    /// <summary>File search: every file name of the computer's drives kept in an index, so a search answers at once.</summary>
+    public bool FileIndex { get; set; } = true;
+
+    /// <summary>The keys that open file search (modifiers as RegisterHotKey takes them, and a virtual-key code; 0 = none).</summary>
+    public uint FileSearchModifiers { get; set; } = 0x2 | 0x1; // Ctrl+Alt
+
+    public uint FileSearchKey { get; set; } = 0x46; // F
 
 
     /// <summary>Desktop icons snap to the grid. Off: they stay exactly where they are dropped.</summary>
@@ -282,6 +296,8 @@ internal sealed class UiSettings
                     .Select(f => OnlineFeeds.NewsSites.FirstOrDefault(k => k.Name == f.Trim()).Url ?? (f.Trim() == "https://hm-news.co.il/feed/" ? "https://hm-news.co.il/feed" : f))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 loaded.WidgetsHidden ??= [];
+                loaded.WidgetsOrder ??= [];
+                loaded.WidgetsSwapped ??= [];
                 loaded.MoreNewsFeeds ??= [];
                 loaded.GlassByLook ??= [];
                 loaded.SavedTexts ??= [];

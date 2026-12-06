@@ -1,0 +1,95 @@
+using System.Collections.Concurrent;
+using System.IO.Enumeration;
+
+namespace NewDesk.Core;
+
+/// <summary>
+/// Fills a <see cref="NameIndex"/> by walking folders, several at a time. Links to other folders
+/// (junctions, symbolic links) are listed but not entered, so nothing is counted twice or loops.
+/// Folders that can't be read are skipped.
+/// </summary>
+public static class NameIndexScanner
+{
+    private static readonly EnumerationOptions Options = new()
+    {
+        RecurseSubdirectories = false,
+        IgnoreInaccessible = true,
+        AttributesToSkip = 0,
+        ReturnSpecialDirectories = false,
+        BufferSize = 64 * 1024,
+    };
+
+    /// <summary>Reads everything under <paramref name="roots"/> into a new index.</summary>
+    public static NameIndex Scan(IEnumerable<string> roots, Action<int>? progress = null, CancellationToken cancel = default)
+    {
+        var index = new NameIndex();
+        var work = new ConcurrentQueue<(int Entry, string Path)>();
+        foreach (var root in roots)
+            if (Directory.Exists(root)) work.Enqueue((index.AddRoot(root), root));
+        Fill(index, work, progress, cancel);
+        return index;
+    }
+
+    /// <summary>Reads what a folder holds (and below) into an index that already has the folder.</summary>
+    public static void ScanInto(NameIndex index, int folder, string path, CancellationToken cancel = default)
+    {
+        var work = new ConcurrentQueue<(int, string)>();
+        work.Enqueue((folder, path));
+        Fill(index, work, null, cancel);
+    }
+
+    private static void Fill(NameIndex index, ConcurrentQueue<(int Entry, string Path)> work, Action<int>? progress, CancellationToken cancel)
+    {
+        var pending = work.Count;
+        var workers = Math.Clamp(Environment.ProcessorCount, 2, 8);
+        var done = 0;
+        var tasks = Enumerable.Range(0, workers).Select(_ => Task.Factory.StartNew(() =>
+        {
+            var spin = new SpinWait();
+            while (!cancel.IsCancellationRequested)
+            {
+                if (!work.TryDequeue(out var folder))
+                {
+                    if (Volatile.Read(ref pending) == 0) return;
+                    spin.SpinOnce(sleep1Threshold: 10);
+                    continue;
+                }
+                spin.Reset();
+                try
+                {
+                    var items = Read(folder.Path);
+                    var entries = index.AddMany(folder.Entry, items.Select(i => (i.Name, i.Folder, i.Size, i.Modified)).ToList());
+                    for (var k = 0; k < items.Count; k++)
+                    {
+                        if (!items[k].Folder || items[k].Link) continue;
+                        Interlocked.Increment(ref pending);
+                        work.Enqueue((entries[k], Path.Combine(folder.Path, items[k].Name)));
+                    }
+                    var total = Interlocked.Add(ref done, items.Count);
+                    if (progress is not null && total / 20000 != (total - items.Count) / 20000) progress(total);
+                }
+                finally { Interlocked.Decrement(ref pending); }
+            }
+        }, cancel, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+        try { Task.WaitAll(tasks); }
+        catch (AggregateException) when (cancel.IsCancellationRequested) { }
+        cancel.ThrowIfCancellationRequested();
+    }
+
+    private readonly record struct Item(string Name, bool Folder, bool Link, long Size, DateTime Modified);
+
+    private static List<Item> Read(string path)
+    {
+        try
+        {
+            var enumerable = new FileSystemEnumerable<Item>(path, (ref FileSystemEntry e) => new Item(
+                e.FileName.ToString(), e.IsDirectory, (e.Attributes & FileAttributes.ReparsePoint) != 0,
+                e.IsDirectory ? 0 : e.Length, e.LastWriteTimeUtc.UtcDateTime), Options);
+            return [.. enumerable];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return [];
+        }
+    }
+}
