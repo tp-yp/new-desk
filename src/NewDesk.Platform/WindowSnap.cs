@@ -158,6 +158,39 @@ public sealed partial class WindowSnap : IDisposable
         SetWindowPos(hwnd, 0, left, top, right - left, bottom - top, SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
+    /// <summary>
+    /// Puts a window on a part of its screen's work area, given as shares of it (0..1 across and down),
+    /// remembering its size for later, as a snap does. For the snap layouts menu.
+    /// </summary>
+    public static void SnapTo(nint hwnd, double left, double top, double right, double bottom)
+    {
+        if (!Native.GetWindowRect(hwnd, out var rect)) return;
+        if (MonitorAt((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2) is not { } m) return;
+        var w = m.Work;
+        int X(double share) => w.Left + (int)Math.Round((w.Right - w.Left) * share);
+        int Y(double share) => w.Top + (int)Math.Round((w.Bottom - w.Top) * share);
+        Place(hwnd, new Native.RECT { Left = X(left), Top = Y(top), Right = X(right), Bottom = Y(bottom) });
+        Popups.BringToFront(hwnd);
+    }
+
+    /// <summary>
+    /// The program window whose maximize button is under the mouse (asked from the window itself, as
+    /// Windows does for its snap layouts), or 0. Never NewDesk's own windows.
+    /// </summary>
+    public static nint MaximizeButtonUnderMouse()
+    {
+        if (!Native.GetCursorPos(out var point)) return 0;
+        var child = WindowFromPoint(point);
+        if (child == 0) return 0;
+        var hwnd = GetAncestor(child, 2 /* GA_ROOT */);
+        if (hwnd == 0) return 0;
+        Native.GetWindowThreadProcessId(hwnd, out var pid);
+        if (pid == Environment.ProcessId) return 0;
+        var lParam = (nint)(((point.Y & 0xFFFF) << 16) | (point.X & 0xFFFF));
+        if (SendMessageTimeout(hwnd, 0x0084 /* WM_NCHITTEST */, 0, lParam, 0x0002 /* SMTO_ABORTIFHUNG */, 100, out var hit) == 0) return 0;
+        return hit == 9 /* HTMAXBUTTON */ ? hwnd : 0;
+    }
+
     /// <summary>Win+arrows on the window in front.</summary>
     public static void SnapForeground(SnapSide side)
     {
@@ -241,6 +274,15 @@ public sealed partial class WindowSnap : IDisposable
 
     [LibraryImport("user32.dll")]
     private static partial nint MonitorFromPoint(Native.POINT point, uint flags);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint WindowFromPoint(Native.POINT point);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetAncestor(nint hwnd, uint flags);
+
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    private static partial nint SendMessageTimeout(nint hwnd, uint msg, nint wParam, nint lParam, uint flags, uint timeout, out nint result);
 
     [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
     [return: MarshalAs(UnmanagedType.Bool)]

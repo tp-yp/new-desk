@@ -324,6 +324,7 @@ public partial class App : Application
     private VolumeKeys? _volumeKeys;
     private WindowSwitcher? _switcher;
     private WindowSnap? _snap;
+    private SnapLayouts? _snapLayouts;
     private SnapPreview? _snapPreview;
 
     /// <summary>The program windows the taskbar shows (for the window switcher).</summary>
@@ -424,6 +425,9 @@ public partial class App : Application
             watch.Tick += (_, _) => _snap?.Track();
         }
         catch (Exception ex) { Log.Write($"Window snapping failed: {ex.Message}"); }
+
+        try { _snapLayouts = new SnapLayouts(Dispatcher); }
+        catch (Exception ex) { Log.Write($"Snap layouts failed: {ex.Message}"); }
 
         try { StartGestures(); }
         catch (Exception ex) { Log.Write($"Touchpad gestures failed: {ex.Message}"); }
@@ -822,6 +826,8 @@ public partial class App : Application
         _volumeKeys = null;
         _snap?.Dispose();
         _snap = null;
+        _snapLayouts?.Dispose();
+        _snapLayouts = null;
         _gestureWindow?.Dispose();
         _gestureWindow = null;
         CloseQuietly(_snapPreview, "snap preview");
