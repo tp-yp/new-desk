@@ -211,3 +211,33 @@ public class TaskbarLayoutTests
         Assert.Matches(@"29[./]11$", text);
     }
 }
+
+public class BarEditTests
+{
+    private static readonly List<BarSlot> Layout =
+    [
+        new(BarItem.Widgets, BarZone.Start, true),
+        new(BarItem.Start, BarZone.Main, true),
+        new(BarItem.Apps, BarZone.Main, true),
+        new(BarItem.Network, BarZone.Corner, true),
+        new(BarItem.Time, BarZone.Corner, true),
+    ];
+
+    [Fact]
+    public void An_item_moves_before_another_in_another_part()
+    {
+        var moved = TaskbarLayout.MoveBefore(Layout, [BarItem.Time], BarZone.Main, BarItem.Apps);
+        Assert.Equal([BarItem.Widgets, BarItem.Start, BarItem.Time, BarItem.Apps, BarItem.Network], moved.Select(s => s.Item));
+        Assert.Equal(BarZone.Main, moved.Single(s => s.Item == BarItem.Time).Zone);
+    }
+
+    [Fact]
+    public void Items_go_to_the_end_of_a_part_and_programs_stay_in_the_main_part()
+    {
+        var moved = TaskbarLayout.MoveBefore(Layout, [BarItem.Start], BarZone.Start, null);
+        Assert.Equal([BarItem.Widgets, BarItem.Start], moved.Where(s => s.Zone == BarZone.Start).Select(s => s.Item));
+        Assert.Equal(Layout, TaskbarLayout.MoveBefore(Layout, [BarItem.Apps], BarZone.Corner, null));
+        var reordered = TaskbarLayout.MoveBefore(Layout, [BarItem.Apps], BarZone.Main, BarItem.Start);
+        Assert.Equal([BarItem.Widgets, BarItem.Apps, BarItem.Start, BarItem.Network, BarItem.Time], reordered.Select(s => s.Item));
+    }
+}

@@ -536,7 +536,7 @@ public sealed class SettingsWindow : Window
 
     private readonly StackPanel _itemRows = new() { Margin = new Thickness(0, 0, 0, 12) };
 
-    private static string ItemName(NewDesk.Core.BarItem item) => item switch
+    internal static string ItemName(NewDesk.Core.BarItem item) => item switch
     {
         NewDesk.Core.BarItem.Start => Strings.ItemStart,
         NewDesk.Core.BarItem.Apps => Strings.ItemApps,

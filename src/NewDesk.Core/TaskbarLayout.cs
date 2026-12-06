@@ -217,6 +217,25 @@ public static class TaskbarLayout
         return list;
     }
 
+    /// <summary>
+    /// Moves items (kept together, in their order) into a part of the bar, just before another item of that
+    /// part, or to its end when <paramref name="before"/> is null. The program buttons stay in the main part.
+    /// </summary>
+    public static List<BarSlot> MoveBefore(IReadOnlyList<BarSlot> layout, IReadOnlyList<BarItem> items, BarZone zone, BarItem? before)
+    {
+        var list = layout.ToList();
+        if (items.Contains(BarItem.Apps) && list.FirstOrDefault(s => s.Item == BarItem.Apps) is { } apps && apps.Zone != zone) return list;
+        if (before is { } b && items.Contains(b)) return list;
+        var moving = items.Select(i => list.FirstOrDefault(s => s.Item == i)).Where(s => s is not null).Select(s => s! with { Zone = zone }).ToList();
+        if (moving.Count == 0) return list;
+        list.RemoveAll(s => items.Contains(s.Item));
+        var at = before is { } target ? list.FindIndex(s => s.Item == target && s.Zone == zone) : -1;
+        if (at < 0) at = list.FindLastIndex(s => s.Zone == zone) + 1;
+        if (at <= 0 && list.Count > 0 && list.FindLastIndex(s => s.Zone == zone) < 0) at = list.Count;
+        list.InsertRange(at, moving);
+        return list;
+    }
+
     public static List<BarSlot> SetVisible(IReadOnlyList<BarSlot> layout, BarItem item, bool visible) =>
         layout.Select(s => s.Item == item && item != BarItem.Apps ? s with { Visible = visible } : s).ToList();
 

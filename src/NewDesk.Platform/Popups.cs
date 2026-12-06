@@ -49,6 +49,40 @@ public static partial class Popups
             : default;
     }
 
+    /// <summary>The whole monitor (with its taskbar strip) the window is on, in pixels.</summary>
+    public static PixelRect ScreenOf(nint hwnd)
+    {
+        var monitor = MonitorFromWindow(hwnd, 2 /* nearest */);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        return GetMonitorInfo(monitor, ref info)
+            ? new PixelRect(info.Monitor.Left, info.Monitor.Top, info.Monitor.Right, info.Monitor.Bottom)
+            : default;
+    }
+
+    /// <summary>Every monitor's whole area, in pixels.</summary>
+    public static List<PixelRect> AllScreens()
+    {
+        var list = new List<PixelRect>();
+        EnumDisplayMonitors(0, 0, (monitor, _, _, _) =>
+        {
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (GetMonitorInfo(monitor, ref info)) list.Add(new PixelRect(info.Monitor.Left, info.Monitor.Top, info.Monitor.Right, info.Monitor.Bottom));
+            return true;
+        }, 0);
+        return list;
+    }
+
+    /// <summary>Puts a window above other always-on-top windows, without activating it.</summary>
+    public static void KeepOnTop(nint hwnd) =>
+        SetWindowPos(hwnd, -1 /* HWND_TOPMOST */, 0, 0, 0, 0, 0x1 /* NOSIZE */ | 0x2 /* NOMOVE */ | 0x10 /* NOACTIVATE */);
+
+    private delegate bool MonitorEnumProc(nint monitor, nint dc, nint rect, nint data);
+
+#pragma warning disable SYSLIB1054 // the callback needs classic marshalling
+    [DllImport("user32.dll")]
+    private static extern bool EnumDisplayMonitors(nint dc, nint clip, MonitorEnumProc proc, nint data);
+#pragma warning restore SYSLIB1054
+
     /// <summary>Whether two windows are (mostly) on the same monitor.</summary>
     public static bool SameMonitor(nint a, nint b) => a != 0 && b != 0 && MonitorFromWindow(a, 2) == MonitorFromWindow(b, 2);
 

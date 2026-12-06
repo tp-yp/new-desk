@@ -1319,6 +1319,8 @@ public partial class TaskbarWindow : AppBarWindow
         StartZone.Children.Clear();
         MainZone.Children.Clear();
         CornerZone.Children.Clear();
+        _segmentItems.Clear();
+        _segmentZone.Clear();
         CustomText.Text = UiSettings.Current.TaskbarText?.Trim() ?? "";
         _quickButtons.Clear();
         _clockButtons.Clear();
@@ -1331,14 +1333,17 @@ public partial class TaskbarWindow : AppBarWindow
         {
             foreach (var segment in NewDesk.Core.TaskbarLayout.Segments(layout, zone, IsAvailable))
             {
-                if (segment.IsQuickSettings) panel.Children.Add(QuickSettingsButton(segment.Items));
-                else if (segment.IsClock) panel.Children.Add(ClockButton(segment.Items));
+                FrameworkElement added;
+                if (segment.IsQuickSettings) panel.Children.Add(added = QuickSettingsButton(segment.Items));
+                else if (segment.IsClock) panel.Children.Add(added = ClockButton(segment.Items));
                 else
                 {
-                    var part = Part(segment.Items[0]);
+                    var part = added = Part(segment.Items[0]);
                     part.Margin = segment.Items[0] == NewDesk.Core.BarItem.Language ? (IsVertical ? new Thickness(0, 4, 0, 0) : new Thickness(4, 0, 0, 0)) : part.Margin;
                     panel.Children.Add(part);
                 }
+                _segmentItems[added] = [.. segment.Items];
+                _segmentZone[added] = zone;
             }
         }
 
@@ -1347,6 +1352,7 @@ public partial class TaskbarWindow : AppBarWindow
         if (IsVertical)
         {
             ArrangeDown(settings);
+            RefreshEditFrames();
             UpdateQuickSettingsTooltips();
             UpdateUnread();
             _tooltipDay = default;
@@ -1406,6 +1412,7 @@ public partial class TaskbarWindow : AppBarWindow
         UpdateQuickSettingsTooltips();
         UpdateUnread();
         _tooltipDay = default;
+        RefreshEditFrames();
     }
 
     /// <summary>

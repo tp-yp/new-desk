@@ -155,4 +155,15 @@ internal static partial class Strings
     public const string SetFileSearchKeyTaken = "הצירוף הזה תפוס על ידי תוכנה אחרת. נסה צירוף אחר.";
     public const string SetFileSearchOpen = "פתח את החיפוש";
     public const string SetFileSearchRebuild = "בנה את האינדקס מחדש";
+
+    // ---- Editing the bar ----
+    public const string BarEdit = "עריכה";
+    public const string BarEditDone = "סיום עריכה";
+    public const string BarEditHint = "גררו חלק של השורה למקום אחר. לחיצה ימנית על חלק מסתירה אותו. לחיצה על המסך הכהה מסיימת.";
+    public const string BarEditHidden = "חלקים מוסתרים (לחיצה מחזירה):";
+    public const string BarEditHide = "הסתר מהשורה";
+    public const string BarEditAlign = "היישומים:";
+    public const string BarEditCenter = "באמצע";
+    public const string BarEditSide = "בצד";
+    public const string BarEditHeight = "גובה השורה:";
 }
