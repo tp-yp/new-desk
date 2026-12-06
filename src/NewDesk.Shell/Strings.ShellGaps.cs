@@ -38,6 +38,8 @@ internal static partial class Strings
     // ---- Media and battery widgets ----
     public const string WidgetMedia = "מה מתנגן";
     public const string WidgetBattery = "סוללה";
+    public const string SnapGroup = "קבוצת חלונות";
+    public const string SnapGroupHint = "החלונות שהוצמדו יחד. לחיצה מביאה את כולם לקדמה";
     public const string MediaNothing = "שום דבר לא מתנגן";
     public const string MediaNothingHint = "כשתוכנה תנגן משהו, הוא יופיע כאן";
     public const string MediaPrevious = "הקודם";

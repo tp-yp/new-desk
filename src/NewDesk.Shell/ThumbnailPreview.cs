@@ -140,8 +140,17 @@ public sealed class ThumbnailPreview : Window
         _cards.Children.Clear();
 
         var scale = HwndSource.FromHwnd(_barHandle)?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
-        foreach (var window in Group.Windows.ToList())
+        var windows = Group.Windows.ToList();
+        foreach (var window in windows)
             _cards.Children.Add(Card(window, scale));
+        // A window put side by side with others (Windows' snap menu) also shows its whole group, as on Windows 11.
+        foreach (var window in windows)
+        {
+            var members = SnapGroups.Of(window.Handle, out var screen);
+            if (members.Count < 2) continue;
+            _cards.Children.Add(GroupCard(members, screen, window.Handle, scale));
+            break;
+        }
 
         // Size the pop-up to its cards and put it above the button, inside the screen.
         _cards.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -270,6 +279,59 @@ public sealed class ThumbnailPreview : Window
                 window.Close();
             }
             e.Handled = true;
+        };
+        return card;
+    }
+
+    /// <summary>A snap group: each window's preview where it sits on the screen, scaled down together.</summary>
+    private FrameworkElement GroupCard(IReadOnlyList<SnapGroups.Member> members, Popups.PixelRect screen, nint hovered, double scale)
+    {
+        double sw = Math.Max(1, screen.Right - screen.Left), sh = Math.Max(1, screen.Bottom - screen.Top);
+        var fit = Math.Min(MaxThumbWidth * 1.3 / (sw / scale), MaxThumbHeight / (sh / scale));
+        var canvas = new Canvas { Width = sw / scale * fit, Height = sh / scale * fit, Margin = new Thickness(0, 6, 0, 0) };
+        foreach (var member in members)
+        {
+            var b = member.Bounds;
+            var slot = new Border
+            {
+                Width = Math.Max(8, (b.Right - b.Left) / scale * fit - 2),
+                Height = Math.Max(8, (b.Bottom - b.Top) / scale * fit - 2),
+                CornerRadius = new CornerRadius(3),
+                Background = _hover,
+            };
+            Canvas.SetLeft(slot, (b.Left - screen.Left) / scale * fit + 1);
+            Canvas.SetTop(slot, (b.Top - screen.Top) / scale * fit + 1);
+            canvas.Children.Add(slot);
+            var thumbnail = Thumbnails.Register(_handle, member.Handle);
+            if (thumbnail != 0) _thumbnails.Add((thumbnail, slot));
+        }
+
+        var content = new StackPanel { MinWidth = Math.Max(canvas.Width, 150) };
+        content.Children.Add(new TextBlock
+        {
+            Text = Strings.SnapGroup, Height = 24, Padding = new Thickness(2, 4, 0, 0), FontSize = 12, Foreground = _text,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        content.Children.Add(canvas);
+        canvas.HorizontalAlignment = HorizontalAlignment.Center;
+        // The preview keeps the screen's own left and right, whatever the language.
+        canvas.FlowDirection = FlowDirection.LeftToRight;
+
+        var card = new Border
+        {
+            Padding = new Thickness(8), Margin = new Thickness(2), CornerRadius = new CornerRadius(6),
+            Background = Brushes.Transparent, Child = content, ToolTip = Strings.SnapGroupHint,
+        };
+        card.MouseEnter += (_, _) => card.Background = _hover;
+        card.MouseLeave += (_, _) => card.Background = Brushes.Transparent;
+        card.MouseUp += (_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.Left) return;
+            e.Handled = true;
+            HidePreview();
+            // The others first, the window whose button was hovered last, so it ends up active.
+            foreach (var member in members.Where(m => m.Handle != hovered)) Popups.BringToFront(member.Handle);
+            Popups.BringToFront(hovered);
         };
         return card;
     }
