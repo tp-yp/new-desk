@@ -245,8 +245,8 @@ public partial class TaskbarWindow : AppBarWindow
         _headlineTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
         _headlineTimer.Tick += (_, _) =>
         {
-            if (OnlineFeeds.Headlines.Count < 2) return;
-            _headlineAt = (_headlineAt + 1) % OnlineFeeds.Headlines.Count;
+            if (OnlineFeeds.ButtonHeadlines.Count < 2) return;
+            _headlineAt = (_headlineAt + 1) % OnlineFeeds.ButtonHeadlines.Count;
             ShowHeadline(animate: true);
         };
         OnlineFeeds.Changed += UpdateWidgetsInfo;
@@ -1003,8 +1003,8 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void UpdateWidgetsInfo()
     {
-        var weather = OnlineFeeds.Weather;
-        var news = OnlineFeeds.Headlines;
+        var weather = OnlineFeeds.ButtonWeather;
+        var news = OnlineFeeds.ButtonHeadlines;
         // A bar at a side: only the weather's picture and degrees; the headlines are in the tooltip.
         var any = weather is not null || (news.Count > 0 && !IsVertical);
         WidgetsInfo.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
@@ -1038,8 +1038,8 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void ShowHeadline(bool animate)
     {
-        var weather = OnlineFeeds.Weather;
-        var news = OnlineFeeds.Headlines;
+        var weather = OnlineFeeds.ButtonWeather;
+        var news = OnlineFeeds.ButtonHeadlines;
         HeadlineLine.Text = news.Count > 0 ? news[_headlineAt].Title : "";
         var tip = weather is null ? "" : $"{weather.Place}: {weather.Degrees} {weather.Sky}";
         if (news.Count > 0) tip += (tip.Length > 0 ? Environment.NewLine : "") + news[_headlineAt].Title;
@@ -1228,6 +1228,7 @@ public partial class TaskbarWindow : AppBarWindow
         else ArrangeItems();
         _tooltipDay = default;
         UpdateClock();
+        UpdateWidgetsInfo();
     }
 
     /// <summary>Battery icon, or percentage instead of it (a choice in settings and in the button's right-click menu).</summary>

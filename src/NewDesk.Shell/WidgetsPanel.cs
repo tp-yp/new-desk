@@ -193,8 +193,10 @@ internal sealed class WidgetsPanel : PanelWindow
         _timer.Tick += (_, _) => UpdateAll();
         NotificationCenter.Changed += UpdateNotifications;
         OnlineFeeds.Changed += UpdateOnline;
+        UiSettings.Changed += OnSettingsChanged;
         Closed += (_, _) =>
         {
+            UiSettings.Changed -= OnSettingsChanged;
             NotificationCenter.Changed -= UpdateNotifications;
             OnlineFeeds.Changed -= UpdateOnline;
         };
@@ -518,15 +520,17 @@ internal sealed class WidgetsPanel : PanelWindow
         if (_status.HasBattery) Show(_battery, _status.BatteryPercent, _status.BatteryText);
     }
 
+    private void OnSettingsChanged() => Dispatcher.BeginInvoke(UpdateOnline);
+
     private void UpdateOnline()
     {
-        var weather = OnlineFeeds.Weather;
+        var weather = OnlineFeeds.BoardWeather;
         _weather.Text = weather is null ? "" : $"{weather.Glyph}  {weather.Degrees} {weather.Sky} · {weather.Place}";
         _weather.FontFamily = new FontFamily("Segoe UI Symbol, Segoe UI");
         _weather.Visibility = weather is null ? Visibility.Collapsed : Visibility.Visible;
         _headlines.Children.Clear();
         // All of them, as the bar's button takes turns showing them all.
-        foreach (var headline in OnlineFeeds.Headlines)
+        foreach (var headline in OnlineFeeds.BoardHeadlines)
             _headlines.Children.Add(WidgetViews.HeadlineButton(headline, picture: true, () => HidePanel(fromDeactivate: false)));
         _headlinesUpdated.Text = WidgetViews.UpdatedText();
         _headlinesUpdated.Foreground = Theme.Current.SubtleText;

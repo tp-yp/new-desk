@@ -196,6 +196,11 @@ public sealed class SettingsWindow : Window
             on => { UiSettings.Current.WidgetsWindowsBoard = on; UiSettings.Save(); }));
         widgets.Children.Add(Toggle(Strings.SetWidgetsOnline, Strings.SetWidgetsOnlineHint, s.WidgetsOnline,
             on => { UiSettings.Current.WidgetsOnline = on; UiSettings.Save(); }, top: 12));
+        // Each place on its own: the button, the board.
+        widgets.Children.Add(Toggle(Strings.SetButtonWeather, null, s.ButtonWeather, on => { UiSettings.Current.ButtonWeather = on; UiSettings.Save(); }, top: 10));
+        widgets.Children.Add(Toggle(Strings.SetButtonNews, null, s.ButtonNews, on => { UiSettings.Current.ButtonNews = on; UiSettings.Save(); }, top: 6));
+        widgets.Children.Add(Toggle(Strings.SetBoardWeather, null, s.BoardWeather, on => { UiSettings.Current.BoardWeather = on; UiSettings.Save(); }, top: 6));
+        widgets.Children.Add(Toggle(Strings.SetBoardNews, null, s.BoardNews, on => { UiSettings.Current.BoardNews = on; UiSettings.Save(); }, top: 6));
         widgets.Children.Add(Label(Strings.SetWeatherPlace, top: 16));
         // A town from the list, or any other place typed in.
         var town = new ComboBox

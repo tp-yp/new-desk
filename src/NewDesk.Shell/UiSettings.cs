@@ -111,6 +111,18 @@ internal sealed class UiSettings
     /// <summary>The widgets button shows the weather and news headlines, read from the internet.</summary>
     public bool WidgetsOnline { get; set; } = true;
 
+    /// <summary>The widgets button shows the weather.</summary>
+    public bool ButtonWeather { get; set; } = true;
+
+    /// <summary>The widgets button shows the headlines in turn.</summary>
+    public bool ButtonNews { get; set; } = true;
+
+    /// <summary>The widgets board shows the weather.</summary>
+    public bool BoardWeather { get; set; } = true;
+
+    /// <summary>The widgets board shows the headlines.</summary>
+    public bool BoardNews { get; set; } = true;
+
     /// <summary>The place for the weather, as the user typed it (a city).</summary>
     public string? WeatherPlace { get; set; } = "ירושלים";
 

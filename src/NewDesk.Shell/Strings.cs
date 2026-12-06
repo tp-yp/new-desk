@@ -169,7 +169,11 @@ internal static partial class Strings
     public const string SetWidgets = "לוח הווידג'טים";
     public const string SetWidgetsWindows = "הלחצן פותח את לוח הווידג'טים של Windows";
     public const string SetWidgetsWindowsHint = "כשאקספלורר לא רץ (החלפה מלאה), או כשהאפשרות כבויה, נפתח הלוח של NewDesk.";
-    public const string SetWidgetsOnline = "מזג אוויר וכותרות על הלחצן";
+    public const string SetWidgetsOnline = "להביא מזג אוויר וכותרות מהאינטרנט";
+    public const string SetButtonWeather = "מזג אוויר על הלחצן";
+    public const string SetButtonNews = "כותרות חדשות על הלחצן";
+    public const string SetBoardWeather = "מזג אוויר בלוח הווידג'טים";
+    public const string SetBoardNews = "כותרות חדשות בלוח הווידג'טים";
     public const string SetWidgetsOnlineHint = "NewDesk מביא אותם מהאינטרנט כל רבע שעה: מזג האוויר מ-Open-Meteo (חינמי, בלי חשבון, נשלח רק שם העיר), הכותרות מאתר החדשות שבחרתם.";
     public const string SetWeatherPlace = "עיר למזג האוויר";
     public const string SetNewsSite = "אתרי החדשות"; // several can be chosen
