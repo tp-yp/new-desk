@@ -86,6 +86,13 @@
                         </Button>
                         <TextBlock x:Name="SaverLabel" FontSize="12" Margin="0,6,0,0" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
+                    <!-- Dark or light, for Windows and NewDesk together -->
+                    <StackPanel Margin="4,12,4,0">
+                        <Button x:Name="DarkButton" Height="48" Style="{StaticResource TileButton}" Click="OnDarkClick">
+                            <TextBlock x:Name="DarkGlyph" Style="{StaticResource Glyph}" Text="&#xE708;" />
+                        </Button>
+                        <TextBlock x:Name="DarkLabel" FontSize="12" Margin="0,6,0,0" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
                 </UniformGrid>
 
                 <!-- Brightness (only for screens that support it) -->
@@ -200,6 +207,19 @@
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock x:Name="MSaverLabel" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                         <TextBlock x:Name="MSaverState" FontSize="11" Margin="0,1,0,0" TextWrapping="Wrap" MaxHeight="30" TextTrimming="CharacterEllipsis" LineHeight="14" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Button>
+                        </Grid>
+                    </Border>
+                    <Border x:Name="MDarkTile" Height="56" Margin="3" local:Round.Pill="True">
+                        <Grid>
+                            <Button x:Name="MDarkToggle" Style="{StaticResource MTilePart}" Click="OnDarkClick">
+                                <DockPanel Margin="18,0,2,0">
+                                    <TextBlock x:Name="MDarkGlyph" Style="{StaticResource Glyph}" FontSize="17" Text="&#xE708;" Margin="0,0,12,0" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="MDarkLabel" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="MDarkState" FontSize="11" Margin="0,1,0,0" TextWrapping="Wrap" MaxHeight="30" TextTrimming="CharacterEllipsis" LineHeight="14" />
                                     </StackPanel>
                                 </DockPanel>
                             </Button>

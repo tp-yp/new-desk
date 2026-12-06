@@ -76,6 +76,21 @@ public partial class QuickSettingsPanel : PanelWindow
         _accent = AccentBrush;
         _onAccent = OnAccentBrush;
         InitializeComponent();
+        // A network is picked when the click ends, not when it starts: picking it opens the connect box below the
+        // list and the window grows, so a press-time pick moved the list under the pointer and the release
+        // landed on another network.
+        object? pressed = null;
+        WifiList.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            pressed = ItemOf(e.OriginalSource as DependencyObject)?.DataContext;
+            if (pressed is not null) e.Handled = true;
+        };
+        WifiList.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            var item = ItemOf(e.OriginalSource as DependencyObject)?.DataContext;
+            if (item is not null && ReferenceEquals(item, pressed)) WifiList.SelectedItem = item;
+            pressed = null;
+        };
         DataContext = status;
 
         var forward = IsRightToLeft ? "" : ""; // chevron pointing to where the page goes
@@ -177,7 +192,14 @@ public partial class QuickSettingsPanel : PanelWindow
         SaverLabel.Text = Strings.QsEnergySaver;
         SaverButton.ToolTip = $"{Strings.QsEnergySaver}: {(_status.BatterySaver ? Strings.QsOn : Strings.QsOff)}";
 
+        var dark = !Look.IsLight;
+        DarkButton.Background = dark ? _accent : CardBrush;
+        DarkGlyph.Foreground = dark ? _onAccent : TextBrush;
+        DarkLabel.Text = Strings.QsDarkMode;
+        DarkButton.ToolTip = $"{Strings.QsDarkMode}: {(dark ? Strings.QsOn : Strings.QsOff)}";
+
         if (!Look.IsMaterial) return;
+        SetMaterialTile(MDarkTile, dark, dark ? Strings.QsOn : Strings.QsOff, MDarkGlyph, MDarkLabel, MDarkState, null);
         SetMaterialTile(MWifiTile, wifiOn, _network.WifiName ?? (wifiOn ? Strings.QsOn : Strings.QsOff), MWifiGlyph, MWifiLabel, MWifiState, MWifiChevron);
         SetMaterialTile(MBluetoothTile, btOn, btOn ? Strings.QsOn : Strings.QsOff, MBluetoothGlyph, MBluetoothLabel, MBluetoothState, MBluetoothChevron);
         MSaverTile.Visibility = MBatteryChip.Visibility = _status.HasBattery ? Visibility.Visible : Visibility.Collapsed;
@@ -235,6 +257,16 @@ public partial class QuickSettingsPanel : PanelWindow
     }
 
     private void OnBluetoothMore(object sender, RoutedEventArgs e) => OpenAndClose("ms-settings:bluetooth");
+
+    /// <summary>Dark or light for Windows (apps and the system) and NewDesk, which follows Windows from then on.</summary>
+    private void OnDarkClick(object sender, RoutedEventArgs e)
+    {
+        var light = !Look.IsLight;
+        WindowsColors.SetLight(light);
+        UiSettings.Current.ColorMode = ColorMode.System;
+        UiSettings.Save();
+        Theme.Reload();
+    }
 
     private void OnSaverClick(object sender, RoutedEventArgs e) => OpenAndClose("ms-settings:batterysaver");
 
@@ -346,6 +378,13 @@ public partial class QuickSettingsPanel : PanelWindow
     {
         WifiMessage.Text = text ?? "";
         WifiMessage.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private ListBoxItem? ItemOf(DependencyObject? source)
+    {
+        for (var d = source; d is not null && d != WifiList; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is ListBoxItem item) return item;
+        return null;
     }
 
     private void OnWifiSelected(object sender, SelectionChangedEventArgs e)

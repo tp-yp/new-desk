@@ -166,4 +166,5 @@ internal static partial class Strings
     public const string BarEditCenter = "באמצע";
     public const string BarEditSide = "בצד";
     public const string BarEditHeight = "גובה השורה:";
+    public const string QsDarkMode = "מצב כהה";
 }
