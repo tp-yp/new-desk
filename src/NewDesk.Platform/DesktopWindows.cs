@@ -51,6 +51,9 @@ public static partial class DesktopWindows
         foreach (var hwnd in list) ShowWindowAsync(hwnd, Native.SW_HIDE);
     }
 
+    /// <summary>Hides a window the way a program hides itself to its notification area icon (not noted: it stays hidden).</summary>
+    public static void HideToTray(nint hwnd) => ShowWindowAsync(hwnd, Native.SW_HIDE);
+
     /// <summary>Shows windows again, back to front so the one that was in front ends in front.</summary>
     public static void Show(IReadOnlyList<nint> frontToBack)
     {

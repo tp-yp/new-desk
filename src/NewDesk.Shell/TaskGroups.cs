@@ -126,7 +126,11 @@ public sealed class TaskGrouper : IDisposable
         switch (e.PropertyName)
         {
             case nameof(ApplicationWindow.ShowInTaskbar):
-                if (sender is ApplicationWindow changed) Describe("Window changed", changed);
+                if (sender is ApplicationWindow changed)
+                {
+                    Describe("Window changed", changed);
+                    StartupQuiet.Consider(changed);
+                }
                 Refresh();
                 break;
             case nameof(ApplicationWindow.State) or nameof(ApplicationWindow.Title) or nameof(ApplicationWindow.Icon):
@@ -144,6 +148,7 @@ public sealed class TaskGrouper : IDisposable
         {
             w.PropertyChanged += OnWindowPropertyChanged;
             Describe("Window", w);
+            StartupQuiet.Consider(w);
         }
         foreach (var gone in _watched.Where(w => !_windows.Contains(w)).ToList())
         {

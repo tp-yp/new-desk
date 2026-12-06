@@ -25,6 +25,8 @@ internal sealed class WindowSwitcher : Window
     private readonly List<CardLook> _looks = [];
     private nint _handle;
     private int _selected;
+    private DateTime _openedAt;
+    private int _reclaims;
 
     public WindowSwitcher(Func<IReadOnlyList<ApplicationWindow>> windows)
     {
@@ -38,7 +40,20 @@ internal sealed class WindowSwitcher : Window
         Topmost = true;
         FlowDirection = FlowDirection.RightToLeft;
         SourceInitialized += (_, _) => NoActivate.Apply(new WindowInteropHelper(this).Handle);
-        Deactivated += (_, _) => { if (Sticky) Cancel(); };
+        Deactivated += (_, _) =>
+        {
+            if (!Sticky || !IsVisible) return;
+            var front = Flyouts.Foreground();
+            // Right after opening by a swipe, Windows (or the touchpad driver) can take the front for a
+            // moment as the fingers lift: take it back instead of closing at once.
+            if (DateTime.Now - _openedAt < TimeSpan.FromMilliseconds(1200) && _reclaims++ < 3)
+            {
+                Log.Write($"Window view: lost the front to {ShellActions.ClassOf(front)} right after opening; taking it back.");
+                Dispatcher.BeginInvoke(() => { if (IsVisible && Sticky) Popups.BringToFront(_handle); }, DispatcherPriority.Input);
+                return;
+            }
+            Cancel();
+        };
         KeyDown += (_, e) =>
         {
             if (!Sticky) return;
@@ -143,6 +158,8 @@ internal sealed class WindowSwitcher : Window
         Popups.Place(_handle, work.Left + (work.Width - width) / 2, work.Top + (work.Height - height) / 2, width, height);
         Show();
         Dispatcher.BeginInvoke(PlaceThumbnails, DispatcherPriority.Loaded);
+        _openedAt = DateTime.Now;
+        _reclaims = 0;
         if (Sticky) Popups.BringToFront(_handle);
         return true;
     }

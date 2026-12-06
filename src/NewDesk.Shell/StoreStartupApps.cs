@@ -88,6 +88,7 @@ internal static class StoreStartupApps
             foreach (var entry in entries.Where(e => e.WillStart))
             {
                 Log.Write($"Store startup apps: starting {entry.Name} ({entry.Task.AppUserModelId}).");
+                StartupQuiet.Expect(entry.Task.AppUserModelId);
                 if (AppActivation.TryStart(entry.Task.AppUserModelId)) started++;
                 Thread.Sleep(400); // one at a time, as Windows does, so the sign-in stays smooth
             }

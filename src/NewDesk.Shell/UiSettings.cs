@@ -209,11 +209,6 @@ internal sealed class UiSettings
     /// <summary>While NewDesk is the only shell: Win+Shift+S and PrintScreen open NewDesk's snipping tool (off: Windows').</summary>
     public bool ShellOwnSnip { get; set; } = true;
 
-    /// <summary>
-    /// While NewDesk is the only shell, it starts Windows' own app host (ShellAppRuntime.exe), so apps from the
-    /// Store show without Explorer.
-    /// </summary>
-    public bool ShellUwpHost { get; set; } = true;
 
     /// <summary>Desktop icons snap to the grid. Off: they stay exactly where they are dropped.</summary>
     public bool DesktopAlignToGrid { get; set; } = true;
