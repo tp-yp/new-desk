@@ -13,6 +13,21 @@ namespace NewDesk.Shell;
 /// </summary>
 internal static class ShellScreenshot
 {
+    /// <summary>Windows' own screen snip (the Snipping Tool), through Windows' app launcher (works without Explorer).</summary>
+    public static async void WindowsSnip()
+    {
+        try
+        {
+            if (await global::Windows.System.Launcher.LaunchUriAsync(new Uri("ms-screenclip:"))) return;
+            Log.Write("Snip: Windows declined ms-screenclip.");
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Snip: Windows' snip could not open: {ex.Message}");
+        }
+        AppActivation.Start("Microsoft.ScreenSketch_8wekyb3d8bbwe!App");
+    }
+
     /// <summary>Whether Windows is set to open the screen snip on PrintScreen (on unless turned off).</summary>
     public static bool PrintScreenOpensSnip()
     {

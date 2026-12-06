@@ -31,8 +31,11 @@ internal static partial class Strings
     // ---- Explorer behind NewDesk ----
     public const string SetShellUwpHost = "הפעל את רכיב האפליקציות של Windows (בלי אקספלורר)";
     public const string SetShellUwpHostHint = "אפליקציות כמו הגדרות, מחשבון, החנות ואבטחת Windows צריכות רכיב שבדרך כלל נמצא בתוך אקספלורר, ובלעדיו הן נתקעות על מסך לבן. ל-Windows יש את הרכיב הזה גם בנפרד, ו-NewDesk מפעיל רק אותו. השינוי חל מהכניסה הבאה.";
-    public const string SetShellExplorerBehind = "הפעל את אקספלורר מוסתר ברקע";
-    public const string SetShellExplorerBehindHint = "דרך גיבוי, אם האפליקציות עדיין נתקעות: אקספלורר עולה ברקע, והשורה ושולחן העבודה שלו מוסתרים. השינוי חל מהכניסה הבאה.";
+    public const string SetShellTools = "כש-NewDesk הוא המעטפת, להשתמש בכלים של:";
+    public const string SetShellClipboard = "לוח העתקה (Win+V)";
+    public const string SetShellSnip = "צילום מסך (Win+Shift+S ו-PrintScreen)";
+    public const string SetShellToolNewDesk = "של NewDesk";
+    public const string SetShellToolWindows = "של Windows";
 
     // ---- Snipping tool ----
     public const string SnipTitle = "כלי החיתוך של NewDesk";

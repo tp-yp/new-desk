@@ -137,11 +137,6 @@ public partial class App : Application
         // watchdog stopped): back to Explorer's before NewDesk reads where Explorer's taskbar is.
         WorkArea.RestoreSaved();
 
-        // NewDesk is the sign-in shell. Apps from the Store (Settings, Calculator, the Store...) are drawn by a
-        // part of Explorer, and without it they stay on a white screen; so by default Explorer runs behind
-        // NewDesk, with its taskbar and desktop hidden as when NewDesk runs next to it.
-        if (e.Args.Contains(LogonShell.ShellFlag) && UiSettings.Current.ShellExplorerBehind && !ExplorerShell.IsRunning())
-            ExplorerShell.Start("Store apps need Explorer's app host; it runs hidden behind NewDesk", forGood: false);
         // NewDesk is the sign-in shell and Explorer is not running: NewDesk does what Explorer would.
         IsOnlyShell = e.Args.Contains(LogonShell.ShellFlag) && !ExplorerShell.IsRunning();
         ManagedShell.Common.Helpers.EnvironmentHelper.IsAppRunningAsShell = IsOnlyShell;
@@ -358,7 +353,11 @@ public partial class App : Application
                 try
                 {
                     Log.Write("Starting the user's startup programs.");
-                    new ManagedShell.Common.SupportingClasses.StartupRunner().Run();
+                    Task.Run(() =>
+                    {
+                        try { StartupPrograms.RunAll(); }
+                        catch (Exception ex) { Log.Write($"Startup programs failed: {ex.Message}"); }
+                    });
                 }
                 catch (Exception ex) { Log.Write($"Startup programs failed: {ex.Message}"); }
                 try { StoreStartupApps.RunAll(); }
@@ -373,7 +372,7 @@ public partial class App : Application
             _winKey.PrintScreenKey = () =>
             {
                 if (!ShellScreenshot.PrintScreenOpensSnip()) return false; // Windows copies the screen itself
-                return RunShortcut(() => SnipWindow.Start(), 0x2C, false);
+                return RunShortcut(UiSettings.Current.ShellOwnSnip ? () => SnipWindow.Start() : ShellScreenshot.WindowsSnip, 0x2C, false);
             };
             _winKey.VolumeKey = vk =>
             {
@@ -467,7 +466,7 @@ public partial class App : Application
         }
         Action? action = (key, shift) switch
         {
-            ('V', false) => ToggleClipboard,
+            ('V', false) when UiSettings.Current.ShellOwnClipboard => ToggleClipboard,
             (VK_SNAPSHOT, false) => ShellScreenshot.FullScreen,
             ('E', false) => FilesApp.OpenHome,
             ('R', false) => ShellActions.ShowRunDialog,
@@ -479,8 +478,8 @@ public partial class App : Application
             ('W', false) => () => OpenPanelByKey(PanelKind.Widgets),
             ('S', false) or ('Q', false) => () => ToggleStartMenu(MainBar()?.Handle ?? 0),
             ('X', false) => () => MainBar()?.ShowStartButtonMenu(),
-            ('S', true) => () => SnipWindow.Start(),
-            ('T', true) => () => SnipWindow.Start(textMode: true),
+            ('S', true) => UiSettings.Current.ShellOwnSnip ? () => SnipWindow.Start() : ShellScreenshot.WindowsSnip,
+            ('T', true) when UiSettings.Current.ShellOwnSnip => () => SnipWindow.Start(textMode: true),
             ('P', false) => () => Launcher.Open("DisplaySwitch.exe"),
             ('K', false) => () => Launcher.Open("ms-settings-connectabledevices:devicediscovery"),
             (0x25, false) => () => WindowSnap.SnapForeground(SnapSide.Left),

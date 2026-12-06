@@ -381,8 +381,13 @@ public sealed class SettingsWindow : Window
         shell.Children.Add(new TextBlock { Text = status, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         shell.Children.Add(Toggle(Strings.SetShellUwpHost, Strings.SetShellUwpHostHint, s.ShellUwpHost,
             on => { UiSettings.Current.ShellUwpHost = on; UiSettings.Save(); }, top: 8));
-        shell.Children.Add(Toggle(Strings.SetShellExplorerBehind, Strings.SetShellExplorerBehindHint, s.ShellExplorerBehind,
-            on => { UiSettings.Current.ShellExplorerBehind = on; UiSettings.Save(); }, top: 8));
+        shell.Children.Add(Label(Strings.SetShellTools, top: 14));
+        shell.Children.Add(Label(Strings.SetShellClipboard, top: 6));
+        shell.Children.Add(Choice([(true, Strings.SetShellToolNewDesk), (false, Strings.SetShellToolWindows)], s.ShellOwnClipboard,
+            own => { UiSettings.Current.ShellOwnClipboard = own; UiSettings.Save(); }));
+        shell.Children.Add(Label(Strings.SetShellSnip, top: 6));
+        shell.Children.Add(Choice([(true, Strings.SetShellToolNewDesk), (false, Strings.SetShellToolWindows)], s.ShellOwnSnip,
+            own => { UiSettings.Current.ShellOwnSnip = own; UiSettings.Save(); }));
         shell.Children.Add(new TextBlock { Text = Strings.SetShellHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10) });
         var shellButtons = new WrapPanel();
         if (!set) shellButtons.Children.Add(PlainButton(Strings.SetShellMake, MakeShell));

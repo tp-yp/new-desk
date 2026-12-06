@@ -203,11 +203,11 @@ internal sealed class UiSettings
     /// <summary>Win+Shift+S and PrintScreen open NewDesk's snipping tool also while Explorer runs (while NewDesk is the shell they always do).</summary>
     public bool OwnSnip { get; set; } = true;
 
-    /// <summary>
-    /// While NewDesk is the sign-in shell, Explorer runs hidden behind it (a fallback for when Windows' app
-    /// host does not help). Off by default: the user wants NewDesk without Explorer.
-    /// </summary>
-    public bool ShellExplorerBehind { get; set; }
+    /// <summary>While NewDesk is the only shell: Win+V opens NewDesk's clipboard history (off: Windows' own).</summary>
+    public bool ShellOwnClipboard { get; set; } = true;
+
+    /// <summary>While NewDesk is the only shell: Win+Shift+S and PrintScreen open NewDesk's snipping tool (off: Windows').</summary>
+    public bool ShellOwnSnip { get; set; } = true;
 
     /// <summary>
     /// While NewDesk is the only shell, it starts Windows' own app host (ShellAppRuntime.exe), so apps from the
