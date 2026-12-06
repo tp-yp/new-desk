@@ -86,6 +86,9 @@ public partial class TaskbarWindow : AppBarWindow
     /// <summary>Whether the user put Start on this bar (the Windows key opens Start from it).</summary>
     public bool ShowsStart => UiSettings.Current.Layout.Any(s => s.Item == NewDesk.Core.BarItem.Start && s.Visible && ZonesShown.Contains(s.Zone));
 
+    /// <summary>Whether this bar holds the program buttons.</summary>
+    public bool ShowsTasks => UiSettings.Current.Layout.Any(s => s.Item == NewDesk.Core.BarItem.Apps && ZonesShown.Contains(s.Zone));
+
     /// <summary>
     /// Menus open away from the screen edge: up from a bottom bar, down from a top bar, to the side from a
     /// bar at a side (whose parts are laid out left to right, so the sides are the screen's own).
@@ -157,6 +160,9 @@ public partial class TaskbarWindow : AppBarWindow
         Metrics = BarMetrics.For(theme, _height, role);
 
         InitializeComponent();
+        // The close-all picture is painted here, not bound: a bound picture was sometimes empty on the first start.
+        foreach (var shape in CloseAllIcon.Children.OfType<System.Windows.Shapes.Shape>()) shape.Stroke = TextBrush;
+        CloseAllFront.Fill = KnockoutBrush;
 
         var hides = AppBarMode == AppBarMode.AutoHide;
         if (theme.IsMac || theme.Glass || hides)
@@ -643,6 +649,34 @@ public partial class TaskbarWindow : AppBarWindow
         }
         App.Previews.HidePreview();
         Toggle(group.First);
+    }
+
+    /// <summary>
+    /// Win+1…9, as on Windows: the program at that place on the bar starts, comes to the front, or (already in
+    /// front) is minimized; with several windows, each press goes to the next one. With Shift, a new copy starts.
+    /// </summary>
+    public void OpenByNumber(int number, bool newCopy)
+    {
+        if (TaskList.ItemsSource is not System.Collections.IEnumerable source) return;
+        var groups = source.OfType<TaskGroup>().ToList();
+        if (number < 1 || number > groups.Count) return;
+        var group = groups[number - 1];
+        App.Previews.HidePreview();
+        if (group.Count == 0 || newCopy)
+        {
+            if (group.Pin is { } pin) WindowsPins.Launch(pin);
+            else if (group.Count > 0 && group.First.WinFileName is { Length: > 0 } exe) Launch(exe);
+            return;
+        }
+        _foregroundAtPress = Flyouts.Foreground();
+        var windows = group.Windows.ToList();
+        var at = windows.FindIndex(w => w.Handle == _foregroundAtPress);
+        if (windows.Count > 1 && at >= 0)
+        {
+            windows[(at + 1) % windows.Count].BringToFront();
+            return;
+        }
+        Toggle(at >= 0 ? windows[at] : windows[0]);
     }
 
     /// <summary>Like Windows: the window in front gets minimized, any other comes to the front.</summary>

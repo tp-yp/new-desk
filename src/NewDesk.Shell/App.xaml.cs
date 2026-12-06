@@ -469,6 +469,8 @@ public partial class App : Application
             if (desktop is null || _virtualDesktops is null) return false;
             return RunShortcut(desktop, key, shift);
         }
+        if (key is >= '1' and <= '9')
+            return RunShortcut(() => TaskBarForNumbers()?.OpenByNumber((int)(key - '0'), newCopy: shift), key, shift);
         Action? action = (key, shift) switch
         {
             ('V', false) when UiSettings.Current.ShellOwnClipboard => ToggleClipboard,
@@ -554,6 +556,7 @@ public partial class App : Application
             // Next to Explorer: only what the user chose to take over from Windows.
             _winKey.Shortcut = (key, shift, ctrl) => (key, shift, ctrl) switch
             {
+                (>= '1' and <= '9', _, false) => RunShortcut(() => TaskBarForNumbers()?.OpenByNumber((int)(key - '0'), newCopy: shift), key, shift),
                 ('V', false, false) => UiSettings.Current.ClipboardWinV && _clipboard is not null && RunShortcut(ToggleClipboard, key, shift),
                 ('S', true, false) => UiSettings.Current.OwnSnip && RunShortcut(() => SnipWindow.Start(), key, shift),
                 ('T', true, false) => UiSettings.Current.OwnSnip && RunShortcut(() => SnipWindow.Start(textMode: true), key, shift),
@@ -641,6 +644,14 @@ public partial class App : Application
     }
 
     /// <summary>The bar with the Start button on the screen in use (the primary screen's otherwise).</summary>
+    /// <summary>The bar with the program buttons on the screen in use (the dock in the Mac look).</summary>
+    private TaskbarWindow? TaskBarForNumbers()
+    {
+        var foreground = Flyouts.Foreground();
+        var bars = _taskbars.Where(b => b.ShowsTasks).ToList();
+        return bars.FirstOrDefault(b => Popups.SameMonitor(b.Handle, foreground)) ?? bars.FirstOrDefault(b => b.Screen.Primary) ?? bars.FirstOrDefault();
+    }
+
     private TaskbarWindow? MainBar()
     {
         if (_taskbars.Count == 0) return null;
