@@ -357,6 +357,7 @@ public partial class App : Application
                 try
                 {
                     Log.Write("Starting the user's startup programs.");
+                    StartupPrograms.StartedQuietly += (exe, pid) => Dispatcher.BeginInvoke(() => StartupQuiet.ExpectProgram(exe, pid));
                     Task.Run(() =>
                     {
                         try { StartupPrograms.RunAll(); }

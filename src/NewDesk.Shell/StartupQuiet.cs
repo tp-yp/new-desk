@@ -21,6 +21,20 @@ internal static class StartupQuiet
     /// <summary>The notification area, to tell whether the app has an icon there.</summary>
     public static NotificationArea? Tray { get; set; }
 
+    private sealed record Program(string Exe, uint ProcessId, DateTime Until);
+
+    private static readonly List<Program> Programs = [];
+
+    /// <summary>
+    /// A startup program that was told to start quietly (it lives in the notification area). Some of them
+    /// still open their window a few minutes later; for ten minutes, a window of theirs that opens while the
+    /// user is not doing anything (no key or click just before) is put away again.
+    /// </summary>
+    public static void ExpectProgram(string exe, uint processId)
+    {
+        lock (Gate) Programs.Add(new Program(exe, processId, DateTime.Now.AddMinutes(10)));
+    }
+
     /// <summary>Called when a Store app is started as a startup app.</summary>
     public static void Expect(string appUserModelId)
     {
@@ -33,6 +47,7 @@ internal static class StartupQuiet
     /// <summary>A program window appeared or became a taskbar window (UI thread).</summary>
     public static void Consider(ApplicationWindow window)
     {
+        if (ConsiderProgram(window)) return;
         Expected? match;
         lock (Gate)
         {
@@ -52,6 +67,43 @@ internal static class StartupQuiet
             catch (Exception ex) { Log.Write($"Startup apps: could not put {match.Name}'s window away: {ex.Message}"); }
         };
         timer.Start();
+    }
+
+    private static bool ConsiderProgram(ApplicationWindow window)
+    {
+        Program? program;
+        lock (Gate)
+        {
+            if (Programs.Count == 0) return false;
+            Programs.RemoveAll(p => p.Until < DateTime.Now);
+            if (!window.ShowInTaskbar) return false;
+            var file = window.WinFileName ?? "";
+            program = Programs.FirstOrDefault(p => string.Equals(p.Exe, file, StringComparison.OrdinalIgnoreCase));
+            if (program is null) return false;
+        }
+        var idle = ProcessFacts.SinceLastInput();
+        var pid = ProcessFacts.ProcessOf(window.Handle);
+        var (parentId, parentName) = ProcessFacts.ParentOf(pid);
+        var name = System.IO.Path.GetFileNameWithoutExtension(program.Exe);
+        Log.Write($"Startup apps: {name} opened \"{window.Title}\" (process {pid}{(pid == program.ProcessId ? ", the one NewDesk started" : $", started by {parentName} {parentId}")}; last input {idle.TotalSeconds:0.0} s ago).");
+        // The user opened it (from its notification area icon, a key): leave it.
+        if (idle < TimeSpan.FromSeconds(2)) return true;
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(0.8) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (ProcessFacts.SinceLastInput() < TimeSpan.FromSeconds(1)) return;
+            try
+            {
+                var inTray = Tray?.TrayIcons.Any(i => string.Equals(i.Path, program.Exe, StringComparison.OrdinalIgnoreCase)) == true;
+                if (inTray) DesktopWindows.HideToTray(window.Handle);
+                else if (window.CanMinimize) window.Minimize();
+                Log.Write($"Startup apps: {name}'s window put away ({(inTray ? "hidden; it has a notification area icon" : "minimized")}).");
+            }
+            catch (Exception ex) { Log.Write($"Startup apps: could not put {name}'s window away: {ex.Message}"); }
+        };
+        timer.Start();
+        return true;
     }
 
     private static bool Matches(Expected e, ApplicationWindow w)

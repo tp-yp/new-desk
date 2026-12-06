@@ -21,6 +21,12 @@ public static partial class StartupPrograms
     private const string PolicyRun = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run";
     private const string Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
 
+    /// <summary>
+    /// A program was started from a registry entry with arguments of its own (usually "start quietly", such as
+    /// --startup, /onboot or --tray): its program file and process id.
+    /// </summary>
+    public static event Action<string, uint>? StartedQuietly;
+
     public static void RunAll()
     {
         var started = 0;
@@ -119,6 +125,7 @@ public static partial class StartupPrograms
             CloseHandle(process.hThread);
             CloseHandle(process.hProcess);
             Log.Write($"Startup programs: started {name} ({line}).");
+            if (exe is not null && ArgsAfter(line, exe).Length > 0) StartedQuietly?.Invoke(exe, (uint)process.dwProcessId);
             return true;
         }
         var error = Marshal.GetLastWin32Error();
