@@ -37,6 +37,17 @@ internal static partial class Strings
     public const string SetShellToolNewDesk = "של NewDesk";
     public const string SetShellToolWindows = "של Windows";
 
+    // ---- Media and battery widgets ----
+    public const string WidgetMedia = "מה מתנגן";
+    public const string WidgetBattery = "סוללה";
+    public const string MediaNothing = "שום דבר לא מתנגן";
+    public const string MediaNothingHint = "כשתוכנה תנגן משהו, הוא יופיע כאן";
+    public const string MediaPrevious = "הקודם";
+    public const string MediaPlayPause = "הפעלה / השהיה";
+    public const string MediaNext = "הבא";
+    public const string BatteryNone = "אין סוללה במחשב הזה.";
+    public const string BatteryLeft = "נשארו בערך {0} שע' ו-{1} דק'";
+
     // ---- Snipping tool ----
     public const string SnipTitle = "כלי החיתוך של NewDesk";
     public const string SnipModeImage = "תמונה";

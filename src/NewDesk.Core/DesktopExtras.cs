@@ -129,6 +129,8 @@ public enum WidgetKind
     Timer,
     Zmanim,
     Pictures,
+    Media,
+    Battery,
 }
 
 public enum WidgetSize

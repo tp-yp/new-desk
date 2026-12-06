@@ -74,6 +74,18 @@ internal sealed class WidgetsPanel : PanelWindow
         pair.Children.Add(timer);
         page.Children.Add(pair);
 
+        // ---- What plays now, and the battery ----
+        var pair2 = new Grid();
+        pair2.ColumnDefinitions.Add(new ColumnDefinition());
+        pair2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        pair2.ColumnDefinitions.Add(new ColumnDefinition());
+        var media = Part("Media", WidgetCard(WidgetKind.Media));
+        var battery = Part("Battery", WidgetCard(WidgetKind.Battery));
+        Grid.SetColumn(battery, 2);
+        pair2.Children.Add(media);
+        pair2.Children.Add(battery);
+        page.Children.Add(pair2);
+
         // ---- Reminders, and the times of the day ----
         page.Children.Add(Part("Reminders", WidgetCard(WidgetKind.Reminders)));
         page.Children.Add(Part("Zmanim", WidgetCard(WidgetKind.Zmanim, WidgetSize.Large)));
@@ -232,6 +244,8 @@ internal sealed class WidgetsPanel : PanelWindow
         "Timer" => WidgetKind.Timer,
         "Reminders" => WidgetKind.Reminders,
         "Zmanim" => WidgetKind.Zmanim,
+        "Media" => WidgetKind.Media,
+        "Battery" => WidgetKind.Battery,
         _ => null,
     };
 
