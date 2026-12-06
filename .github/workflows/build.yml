@@ -53,6 +53,7 @@ jobs:
         with:
           name: package-arm64
           path: out/NewDesk-arm64
+          retention-days: 1
 
   build:
     needs: arm64
@@ -143,6 +144,8 @@ jobs:
         with:
           name: NewDesk-${{ env.SHORT_VERSION }}
           path: out/release
+          # Test builds only need to live until they are tried (Actions storage is limited).
+          retention-days: 7
 
       # The same builds as a release ("latest" from main, a test pre-release from a work branch).
       # Releases download from GitHub's fast file servers. Only when the user asks for one: the workflow

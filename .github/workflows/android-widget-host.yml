@@ -26,3 +26,4 @@ jobs:
         with:
           name: NewDesk-Widget-Host
           path: android/widget-host/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
