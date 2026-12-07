@@ -30,6 +30,7 @@ if (args.Length > 1)
     }
 }
 
+Console.WriteLine($"Memory before loading a model: {Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024)} MB");
 string[] samples =
 [
     "שלום, מה שלומך היום?",
@@ -47,4 +48,7 @@ foreach (var text in samples)
 }
 Console.WriteLine($"Memory after translating: {Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024)} MB");
 OfflineTranslator.Unload();
+GC.Collect();
+GC.WaitForPendingFinalizers();
+await Task.Delay(1000);
 Console.WriteLine($"Memory after unloading: {Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024)} MB");

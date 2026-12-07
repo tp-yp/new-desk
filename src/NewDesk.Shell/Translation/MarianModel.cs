@@ -41,6 +41,8 @@ internal sealed class MarianModel : IDisposable
             IntraOpNumThreads = threads,
             InterOpNumThreads = 1,
             ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
+            // No memory pool kept by ONNX Runtime: what a translation used goes back once the model is let go.
+            EnableCpuMemArena = false,
         };
         _encoder = new InferenceSession(Path.Combine(folder, "encoder.onnx"), options);
         try { _decoder = new InferenceSession(Path.Combine(folder, "decoder.onnx"), options); }
