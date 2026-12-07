@@ -1,3 +1,5 @@
+using System.IO;
+using System.Net.Http;
 using System.Globalization;
 using System.Net;
 using System.Windows;
@@ -94,7 +96,7 @@ internal sealed class TranslationPackPanel : StackPanel
         {
             message = Strings.TrNotAvailable;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidDataException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException)
         {
             Log.Write($"Translation: download failed: {ex.GetType().Name}: {ex.Message}");
             message = string.Format(CultureInfo.CurrentCulture, Strings.TrDownloadFailed, ex.Message);
@@ -118,7 +120,7 @@ internal sealed class TranslationPackPanel : StackPanel
             Log.Write($"Translation: pack installed from {dialog.FileName}");
             message = null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or TaskCanceledException or OperationCanceledException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException)
         {
             Log.Write($"Translation: installing from a file failed: {ex.GetType().Name}: {ex.Message}");
             message = string.Format(CultureInfo.CurrentCulture, Strings.TrInstallFailed, ex.Message);
