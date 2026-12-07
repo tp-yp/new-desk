@@ -17,16 +17,16 @@ if (!OfflineTranslator.IsInstalled) throw new InvalidOperationException("pack no
 if (args.Length > 1)
 {
     var checks = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string[]>>>(File.ReadAllText(args[1]))!;
-    foreach (var (direction, samples) in checks)
+    foreach (var (direction, cases) in checks)
     {
         var pieces = WordPieces.Load(Path.Combine(OfflineTranslator.Folder, direction, "source.tsv"));
-        foreach (var (text, expected) in samples)
+        foreach (var (text, expected) in cases)
         {
             var got = pieces.Split(text);
             if (!got.SequenceEqual(expected))
                 throw new InvalidOperationException($"{direction}: pieces differ for '{text}':\n  ours: {string.Join(" | ", got)}\n  spm:  {string.Join(" | ", expected)}");
         }
-        Console.WriteLine($"{direction}: word pieces match SentencePiece on {samples.Count} samples");
+        Console.WriteLine($"{direction}: word pieces match SentencePiece on {cases.Count} samples");
     }
 }
 
