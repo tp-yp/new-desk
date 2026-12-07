@@ -19,17 +19,22 @@ public static class NameIndexScanner
         BufferSize = 64 * 1024,
     };
 
-    /// <summary>Reads everything under <paramref name="roots"/> into a new index.</summary>
     /// <summary>Folders (full paths) that are not read, with all they hold.</summary>
     public static IReadOnlyCollection<string> Skip { get; set; } = [];
 
-    public static NameIndex Scan(IEnumerable<string> roots, Action<int>? progress = null, CancellationToken cancel = default)
+    /// <summary>
+    /// Reads everything under <paramref name="roots"/> into a new index. <paramref name="workers"/> folders are read
+    /// at once (0: as many as the processor has, up to 8); <paramref name="workerStart"/> runs first on each reading
+    /// thread (a quiet background read lowers the threads' disk priority there).
+    /// </summary>
+    public static NameIndex Scan(IEnumerable<string> roots, Action<int>? progress = null, CancellationToken cancel = default,
+        int workers = 0, Action? workerStart = null)
     {
         var index = new NameIndex();
         var work = new ConcurrentQueue<(int Entry, string Path)>();
         foreach (var root in roots)
             if (Directory.Exists(root)) work.Enqueue((index.AddRoot(root), root));
-        Fill(index, work, progress, cancel);
+        Fill(index, work, progress, cancel, workers, workerStart);
         return index;
     }
 
@@ -38,23 +43,28 @@ public static class NameIndexScanner
     {
         var work = new ConcurrentQueue<(int, string)>();
         work.Enqueue((folder, path));
-        Fill(index, work, null, cancel);
+        // One thread: this follows a folder that appeared (often a small one), so no crowd of threads for it.
+        Fill(index, work, null, cancel, 1, null);
     }
 
-    private static void Fill(NameIndex index, ConcurrentQueue<(int Entry, string Path)> work, Action<int>? progress, CancellationToken cancel)
+    private static void Fill(NameIndex index, ConcurrentQueue<(int Entry, string Path)> work, Action<int>? progress, CancellationToken cancel,
+        int workers, Action? workerStart)
     {
         var pending = work.Count;
-        var workers = Math.Clamp(Environment.ProcessorCount, 2, 8);
+        if (workers <= 0) workers = Math.Clamp(Environment.ProcessorCount, 2, 8);
         var done = 0;
         var tasks = Enumerable.Range(0, workers).Select(_ => Task.Factory.StartNew(() =>
         {
+            workerStart?.Invoke();
             var spin = new SpinWait();
             while (!cancel.IsCancellationRequested)
             {
                 if (!work.TryDequeue(out var folder))
                 {
                     if (Volatile.Read(ref pending) == 0) return;
-                    spin.SpinOnce(sleep1Threshold: 10);
+                    // Waiting for another thread to find more folders: rest instead of spinning.
+                    if (spin.Count < 10) spin.SpinOnce(sleep1Threshold: -1);
+                    else Thread.Sleep(2);
                     continue;
                 }
                 spin.Reset();

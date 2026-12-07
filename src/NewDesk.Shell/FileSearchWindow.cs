@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -15,16 +18,110 @@ using NewDesk.Platform;
 
 namespace NewDesk.Shell;
 
-/// <summary>One line of the results.</summary>
-internal sealed class FileRow
+/// <summary>One line of the results. Its icon is looked up only when the line comes into view, away from the window's thread.</summary>
+internal sealed class FileRow : INotifyPropertyChanged
 {
+    private ImageSource? _icon;
+    private bool _asked;
     public required string Name { get; init; }
     public required string FullPath { get; init; }
     public required string Folder { get; init; }
     public required bool IsFolder { get; init; }
     public required string SizeText { get; init; }
     public required string ModifiedText { get; init; }
-    public ImageSource? Icon { get; init; }
+
+    /// <summary>Asks for the icon (the first time the line is shown).</summary>
+    public Action<FileRow>? AskIcon { get; init; }
+
+    public ImageSource? Icon
+    {
+        get
+        {
+            if (!_asked && AskIcon is { } ask)
+            {
+                _asked = true;
+                ask(this);
+            }
+            return _icon;
+        }
+        set
+        {
+            _icon = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Icon)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+/// <summary>
+/// Looks up file icons on a thread of its own (Windows may open a program or follow a shortcut to find one,
+/// which can take a while); the newest requests first, so the lines in view get theirs before the rest.
+/// </summary>
+internal static class FileIconLoader
+{
+    private static readonly ConcurrentStack<(FileRow Row, Dispatcher Dispatcher)> Wanted = new();
+    private static readonly SemaphoreSlim Ready = new(0);
+    private static readonly Dictionary<string, ImageSource?> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static Thread? _thread;
+
+    public static void Ask(FileRow row)
+    {
+        if (_thread is null)
+        {
+            _thread = new Thread(Run) { IsBackground = true, Name = "NewDesk file icons" };
+            _thread.SetApartmentState(ApartmentState.STA);
+            _thread.Start();
+        }
+        Wanted.Push((row, Dispatcher.CurrentDispatcher));
+        Ready.Release();
+    }
+
+    /// <summary>Forgets the requests of a list that is no longer shown.</summary>
+    public static void Clear() => Wanted.Clear();
+
+    private static void Run()
+    {
+        while (true)
+        {
+            Ready.Wait();
+            if (!Wanted.TryPop(out var item)) continue;
+            ImageSource? image;
+            try { image = IconOf(item.Row.FullPath, item.Row.IsFolder); }
+            catch (Exception ex)
+            {
+                Log.Write($"File search: no icon for {item.Row.FullPath}: {ex.Message}");
+                image = null;
+            }
+            if (image is not null) item.Dispatcher.BeginInvoke(() => item.Row.Icon = image, DispatcherPriority.Background);
+        }
+    }
+
+    /// <summary>The icon of the file's type (one per type); programs and shortcuts their own.</summary>
+    private static ImageSource? IconOf(string path, bool folder)
+    {
+        var ext = folder ? "<folder>" : Path.GetExtension(path);
+        var own = !folder && ext.ToLowerInvariant() is ".exe" or ".lnk" or ".ico" or ".url" or ".appref-ms";
+        var key = own ? path : ext;
+        if (Cache.TryGetValue(key, out var cached)) return cached;
+        ImageSource? image = null;
+        var handle = FileTypeIcons.Small(own ? path : "file" + ext, folder, own);
+        if (handle == 0 && own) handle = FileTypeIcons.Small("file" + ext, false, false);
+        if (handle != 0)
+        {
+            try
+            {
+                var source = Imaging.CreateBitmapSourceFromHIcon(handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                source.Freeze();
+                image = source;
+            }
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ArgumentException) { }
+            finally { ShellVerbs.DestroyIcon(handle); }
+        }
+        if (Cache.Count > 4000) Cache.Clear();
+        Cache[key] = image;
+        return image;
+    }
 }
 
 /// <summary>
@@ -34,11 +131,18 @@ internal sealed class FileRow
 /// </summary>
 internal sealed class FileSearchWindow : Window
 {
-    private const int Shown = 2000;
+    /// <summary>How many lines are shown at first; scrolling to the end brings this many more each time.</summary>
+    private const int Page = 1000;
     private static FileSearchWindow? _current;
 
     private readonly TextBox _box;
-    private readonly ComboBox _kind;
+    private readonly Button _kind;
+    private int _kindIndex;
+    private int _limit = Page;
+    private int _total;
+    private bool _loadingMore;
+    private bool _closeForReal;
+    private readonly ObservableCollection<FileRow> _rows = [];
 
     /// <summary>The kinds of items to show: all, folders, or files of some types.</summary>
     private static readonly (string Name, bool? Folders, string[]? Extensions)[] Kinds =
@@ -57,7 +161,6 @@ internal sealed class FileSearchWindow : Window
     private readonly TextBlock _status;
     private readonly GridView _grid;
     private readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(60) };
-    private readonly Dictionary<string, ImageSource?> _icons = new(StringComparer.OrdinalIgnoreCase);
     private readonly ShellTheme _theme = Theme.Current;
     private CancellationTokenSource? _search;
     private NameSort _sort = NameSort.Best;
@@ -68,6 +171,7 @@ internal sealed class FileSearchWindow : Window
     /// <summary>Opens the search (or brings it to the front), optionally with words already typed.</summary>
     public static void Open(string? text = null)
     {
+        FileIndexService.Wake();
         _current ??= new FileSearchWindow();
         var window = _current;
         if (text is not null) window._box.Text = text;
@@ -79,6 +183,22 @@ internal sealed class FileSearchWindow : Window
         window._box.Focus();
         window._box.SelectAll();
         window.Refresh();
+    }
+
+    /// <summary>The look changed (light/dark, style): the window is built again in the new colours.</summary>
+    public static void ResetLook()
+    {
+        if (_current is not { } old) return;
+        var visible = old.IsVisible;
+        var text = old._box.Text;
+        var kind = old._kindIndex;
+        old._closeForReal = true;
+        old.Close();
+        _current = null;
+        if (!visible) return;
+        _current = new FileSearchWindow { _kindIndex = kind };
+        _current.ShowKind();
+        Open(text);
     }
 
     /// <summary>The key: opens the search, or puts it away when it is already in front.</summary>
@@ -123,15 +243,16 @@ internal sealed class FileSearchWindow : Window
         boxGrid.Children.Add(glass);
         boxGrid.Children.Add(_placeholder);
         // Beside the box: what kind of items, and the search's own settings.
-        _kind = new ComboBox { MinWidth = 120, Margin = new Thickness(8, 0, 0, 0), VerticalContentAlignment = VerticalAlignment.Center };
-        foreach (var (name, _, _) in Kinds) _kind.Items.Add(name);
-        _kind.SelectedIndex = 0;
-        _kind.SelectionChanged += (_, _) => Refresh();
-        var settings = new Button
+        // Drawn here in the look's colours (Windows' own drop-down and button stay light in a dark window).
+        _kind = Flat(new TextBlock(), Strings.FsKind);
+        _kind.MinWidth = 130;
+        _kind.Click += (_, _) => ShowKinds();
+        ShowKind();
+        var settings = Flat(new TextBlock
         {
-            Content = new TextBlock { Text = "\uE713", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 15 },
-            Width = 38, Margin = new Thickness(8, 0, 0, 0), ToolTip = Strings.FsSettings,
-        };
+            Text = "\uE713", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 15, Foreground = _theme.Text,
+        }, Strings.FsSettings);
+        settings.Width = 40;
         settings.Click += (_, _) =>
         {
             SettingsWindow.OpenNextAt(Strings.SetFileSearch);
@@ -155,7 +276,13 @@ internal sealed class FileSearchWindow : Window
             View = _grid, SelectionMode = SelectionMode.Extended, Background = Brushes.Transparent, Foreground = _theme.Text,
             BorderThickness = new Thickness(0), Margin = new Thickness(6, 0, 6, 0), ItemContainerStyle = RowStyle(),
         };
+        _list.ItemsSource = _rows;
         VirtualizingPanel.SetIsVirtualizing(_list, true);
+        _list.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) =>
+        {
+            // Near the end of what is shown: bring the next lines.
+            if (e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - 20 && e.ExtentHeight > 0) LoadMore();
+        }));
         VirtualizingPanel.SetVirtualizationMode(_list, VirtualizationMode.Recycling);
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Auto);
 
@@ -204,6 +331,7 @@ internal sealed class FileSearchWindow : Window
         Closing += (_, e) =>
         {
             // Kept for next time (quick to show again); when NewDesk exits, Windows' "cancel" is ignored and it closes.
+            if (_closeForReal) return;
             e.Cancel = true;
             Hide();
         };
@@ -235,29 +363,108 @@ internal sealed class FileSearchWindow : Window
         _search?.Cancel();
         var text = _box.Text.Trim();
         // An empty box shows everything; typing narrows it.
-        if (FileIndexService.Index is not { } index)
+        if (FileIndexService.Index is null)
         {
-            _list.ItemsSource = null;
+            _rows.Clear();
             ShowStatus(null);
             return;
         }
+        _limit = Page;
+        Fetch(text, append: false);
+    }
+
+    /// <summary>The next lines of the same search, when the list is scrolled to its end.</summary>
+    private void LoadMore()
+    {
+        if (_loadingMore || _rows.Count >= _total || _rows.Count < _limit) return;
+        _limit += Page * 2;
+        Fetch(_box.Text.Trim(), append: true);
+    }
+
+    private void Fetch(string text, bool append)
+    {
+        if (FileIndexService.Index is not { } index) return;
+        _search?.Cancel();
         var cancel = _search = new CancellationTokenSource();
-        var (sort, descending) = (_sort, _descending);
-        var kind = Kinds[Math.Max(0, _kind.SelectedIndex)];
+        var (sort, descending, limit, from) = (_sort, _descending, _limit, append ? _rows.Count : 0);
+        var kind = Kinds[Math.Clamp(_kindIndex, 0, Kinds.Length - 1)];
         var filter = FileIndexService.Filter(index, kind.Extensions, kind.Folders);
+        _loadingMore = append;
         Task.Run(() =>
         {
-            var results = index.Search(text, Shown, sort, descending, cancel.Token, filter);
-            var rows = results.Hits.Select(h => (Hit: h, Path: index.PathOf(h.Entry))).ToList();
+            var results = index.Search(text, limit, sort, descending, cancel.Token, filter);
+            // The lines already shown come first again: only the new ones are needed.
+            var rows = results.Hits.Skip(from).Select(h => (Hit: h, Path: index.PathOf(h.Entry))).ToList();
             return (results.Total, rows);
         }, cancel.Token).ContinueWith(t =>
         {
-            if (cancel.IsCancellationRequested || t.Status != TaskStatus.RanToCompletion) return;
+            if (cancel.IsCancellationRequested) return;
+            _loadingMore = false;
+            if (t.Status != TaskStatus.RanToCompletion)
+            {
+                if (t.Exception is { } ex) Log.Write($"File search: search failed: {ex.GetBaseException()}");
+                return;
+            }
             var (total, rows) = t.Result;
-            _list.ItemsSource = rows.Select(r => Row(r.Hit, r.Path)).ToList();
-            if (_list.Items.Count > 0) _list.ScrollIntoView(_list.Items[0]);
-            ShowStatus((total, rows.Count));
+            _total = total;
+            if (!append)
+            {
+                FileIconLoader.Clear();
+                _rows.Clear();
+            }
+            foreach (var (hit, path) in rows) _rows.Add(Row(hit, path));
+            if (!append && _rows.Count > 0) _list.ScrollIntoView(_rows[0]);
+            ShowStatus((total, _rows.Count));
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    private void ShowKind()
+    {
+        if (_kind.Content is TextBlock text) text.Text = Kinds[Math.Clamp(_kindIndex, 0, Kinds.Length - 1)].Name + "  ▾";
+    }
+
+    private void ShowKinds()
+    {
+        var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, Placement = PlacementMode.Bottom, PlacementTarget = _kind };
+        for (var i = 0; i < Kinds.Length; i++)
+        {
+            var index = i;
+            var item = new MenuItem { Header = Kinds[i].Name, IsCheckable = true, IsChecked = i == _kindIndex };
+            item.Click += (_, _) =>
+            {
+                _kindIndex = index;
+                ShowKind();
+                Refresh();
+            };
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
+    /// <summary>A plain button in the look's colours, framed like the box beside it.</summary>
+    private Button Flat(object content, string tip)
+    {
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.Name = "Bd";
+        border.SetValue(Border.BackgroundProperty, _theme.Card);
+        border.SetValue(Border.BorderBrushProperty, _theme.MenuBorder);
+        border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+        border.SetValue(Border.PaddingProperty, new Thickness(10, 4, 10, 4));
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        presenter.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(presenter);
+        var template = new ControlTemplate(typeof(Button)) { VisualTree = border };
+        var over = new Trigger { Property = IsMouseOverProperty, Value = true };
+        over.Setters.Add(new Setter(Border.BackgroundProperty, _theme.Hover, "Bd"));
+        template.Triggers.Add(over);
+        if (content is TextBlock t) t.Foreground = _theme.Text;
+        return new Button
+        {
+            Content = content, Template = template, Foreground = _theme.Text, Margin = new Thickness(8, 0, 0, 0),
+            ToolTip = tip, Cursor = Cursors.Hand, Focusable = false,
+        };
     }
 
     private void ShowStatus((int Total, int Shown)? found)
@@ -282,7 +489,7 @@ internal sealed class FileSearchWindow : Window
         IsFolder = hit.IsFolder,
         SizeText = hit.IsFolder ? "" : SizeText(hit.Size),
         ModifiedText = hit.ModifiedUtc.Ticks > 0 ? hit.ModifiedUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.CurrentCulture) : "",
-        Icon = IconOf(path, hit.IsFolder),
+        AskIcon = FileIconLoader.Ask,
     };
 
     private static string SizeText(long bytes)
@@ -292,31 +499,6 @@ internal sealed class FileSearchWindow : Window
         if (bytes < 1024 * 1024) return (bytes / 1024.0).ToString("N0", culture) + " KB";
         if (bytes < 1024L * 1024 * 1024) return (bytes / 1024.0 / 1024).ToString("N1", culture) + " MB";
         return (bytes / 1024.0 / 1024 / 1024).ToString("N2", culture) + " GB";
-    }
-
-    /// <summary>The icon of the file's type (one per type, so a long list stays quick); programs and shortcuts their own.</summary>
-    private ImageSource? IconOf(string path, bool folder)
-    {
-        var ext = folder ? "<folder>" : Path.GetExtension(path);
-        var own = !folder && ext.ToLowerInvariant() is ".exe" or ".lnk" or ".ico" or ".url" or ".appref-ms";
-        var key = own ? path : ext;
-        if (_icons.TryGetValue(key, out var cached)) return cached;
-        ImageSource? image = null;
-        var handle = FileTypeIcons.Small(own ? path : "file" + ext, folder, own);
-        if (handle != 0)
-        {
-            try
-            {
-                var source = Imaging.CreateBitmapSourceFromHIcon(handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-                source.Freeze();
-                image = source;
-            }
-            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ArgumentException) { }
-            finally { ShellVerbs.DestroyIcon(handle); }
-        }
-        if (_icons.Count > 4000) _icons.Clear();
-        _icons[key] = image;
-        return image;
     }
 
     // ---- Columns ----
@@ -528,7 +710,7 @@ internal sealed class FileSearchWindow : Window
     private void OpenSelected()
     {
         var rows = Selected();
-        if (rows.Count == 0 && _list.Items.Count > 0) rows = [(FileRow)_list.Items[0]];
+        if (rows.Count == 0 && _list.Items.Count > 0) rows = [_rows[0]];
         Popups.AllowAnyForeground();
         foreach (var row in rows.Take(15)) Launcher.Open(row.FullPath);
         if (rows.Count > 0) Hide();

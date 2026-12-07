@@ -49,6 +49,13 @@ public sealed record DrawerMetrics(double IconSize, int Columns, bool Labels)
     public double MiniIconSize => Math.Round(IconSize * 0.34);
     public Visibility LabelVisibility => Labels ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>Windows' look: its pinned grid uses the same choices, with smaller icons (52 there is 32 here, as Windows has).</summary>
+    public double WinIconSize => Math.Max(18, Math.Round(IconSize * 0.62));
+    public double WinTileWidth => Labels ? Math.Max(88, WinIconSize + 52) : WinIconSize + 36;
+    public double WinTileHeight => WinIconSize + 20 + (Labels ? 36 : 0);
+    public double WinFolderSize => WinIconSize + 8;
+    public double WinFolderMini => Math.Round((WinIconSize + 8 - 8) / 2 - 2);
+
     public static DrawerMetrics FromSettings()
     {
         var s = UiSettings.Current;
@@ -65,7 +72,8 @@ public partial class StartMenuWindow : Window
 {
     private const double Gap = 12;
     /// <summary>Material: as wide as the drawer's columns (the user chooses how many, and the icon size).</summary>
-    private double MenuWidth => Look.UsesDrawer ? Math.Max(440, Drawer.Columns * Drawer.TileWidth + 2 * 20 + 2 + 20) : 660;
+    private double MenuWidth => Look.UsesDrawer ? Math.Max(440, Drawer.Columns * Drawer.TileWidth + 2 * 20 + 2 + 20)
+        : Math.Max(560, Drawer.Columns * Drawer.WinTileWidth + 32 + 20 + 12 + 40);
 
     public static readonly DependencyProperty DrawerProperty =
         DependencyProperty.Register(nameof(Drawer), typeof(DrawerMetrics), typeof(StartMenuWindow), new PropertyMetadata(DrawerMetrics.FromSettings()));

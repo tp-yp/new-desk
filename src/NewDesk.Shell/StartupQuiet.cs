@@ -92,7 +92,7 @@ internal static class StartupQuiet
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            if (ProcessFacts.SinceLastInput() < TimeSpan.FromSeconds(1)) return;
+            // (No second look at the user's input here: a touch of the mouse in this moment left windows open.)
             try
             {
                 var inTray = Tray?.TrayIcons.Any(i => string.Equals(i.Path, program.Exe, StringComparison.OrdinalIgnoreCase)) == true;

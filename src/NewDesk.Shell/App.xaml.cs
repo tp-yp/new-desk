@@ -710,6 +710,7 @@ public partial class App : Application
         _status?.ApplyTheme();
         VolumeKeys.ResetPopup();
         _virtualDesktops?.ResetLook();
+        FileSearchWindow.ResetLook();
         if (_clipPanel is not null)
         {
             CloseQuietly(_clipPanel, "clipboard");

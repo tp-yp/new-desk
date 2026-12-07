@@ -21,6 +21,7 @@ internal static class FileSearch
 
     public static List<FoundFile> Find(string text, int limit, CancellationToken cancel)
     {
+        FileIndexService.Wake();
         var words = Words(text);
         if (words.Count == 0) return [];
 

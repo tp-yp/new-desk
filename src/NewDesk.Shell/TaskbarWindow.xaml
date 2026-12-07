@@ -178,8 +178,13 @@
 
             <!-- Opens NewDesk's file search. -->
             <Button x:Name="FileSearchButton" Style="{StaticResource BarButton}" Click="OnFileSearchClick" Padding="8,0">
-                <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center"
-                           Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                <!-- A folder with a magnifying glass on its corner. -->
+                <Grid Width="20" Height="18" VerticalAlignment="Center" FlowDirection="LeftToRight">
+                    <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" HorizontalAlignment="Left" VerticalAlignment="Top"
+                               Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                               Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </Grid>
             </Button>
 
             <!-- Closes every open program window (after asking). -->

@@ -103,7 +103,7 @@ public partial class TaskbarWindow
             var layer = System.Windows.Documents.AdornerLayer.GetAdornerLayer(part);
             if (layer is null) continue;
             foreach (var old in layer.GetAdorners(part)?.OfType<EditFrame>() ?? []) layer.Remove(old);
-            if (on) layer.Add(new EditFrame(part, AccentBrush));
+            if (on) layer.Add(new EditFrame(part, AccentBrush, canHide: !_segmentItems[element].Contains(BarItem.Apps)));
         }
     }
 
@@ -122,8 +122,13 @@ public partial class TaskbarWindow
             base.OnPreviewMouseLeftButtonDown(e);
             return;
         }
-        // While editing nothing on the bar opens or starts: a press picks a part up.
+        // While editing nothing on the bar opens or starts: a press picks a part up (or its x hides it).
         e.Handled = true;
+        if (e.OriginalSource is EditFrame { CanHide: true } frame && frame.OnClose(e.GetPosition(frame)))
+        {
+            HideParts(_segmentItems[frame.AdornedElement]);
+            return;
+        }
         _editDragging = SegmentUnder(e.OriginalSource as DependencyObject);
         _pressAt = e.GetPosition(this);
         if (_editDragging is not null) CaptureMouse();
@@ -162,6 +167,17 @@ public partial class TaskbarWindow
         UiSettings.Save();
     }
 
+    protected override void OnPreviewMouseRightButtonDown(MouseButtonEventArgs e)
+    {
+        // While editing, the bar's own right-click menus stay closed.
+        if (_editingBars && SegmentUnder(e.OriginalSource as DependencyObject) is not null)
+        {
+            e.Handled = true;
+            return;
+        }
+        base.OnPreviewMouseRightButtonDown(e);
+    }
+
     protected override void OnPreviewMouseRightButtonUp(MouseButtonEventArgs e)
     {
         // While editing: right-click on a part hides it (the panel above the bar brings it back).
@@ -169,21 +185,25 @@ public partial class TaskbarWindow
         {
             e.Handled = true;
             var menu = new ContextMenu { PlacementTarget = this, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint, FlowDirection = FlowDirection.RightToLeft };
-            menu.Items.Add(MenuItem(Strings.BarEditHide, () =>
-            {
-                var layout = UiSettings.Current.Layout.ToList();
-                foreach (var item in items) layout = TaskbarLayout.SetVisible(layout, item, false);
-                UiSettings.Current.SetLayout(layout);
-                UiSettings.Save();
-            }));
+            menu.Items.Add(MenuItem(Strings.BarEditHide, () => HideParts(items)));
             menu.IsOpen = true;
             return;
         }
         base.OnPreviewMouseRightButtonUp(e);
     }
 
+    private static void HideParts(BarItem[] items)
+    {
+        var layout = UiSettings.Current.Layout.ToList();
+        foreach (var item in items) layout = TaskbarLayout.SetVisible(layout, item, false);
+        UiSettings.Current.SetLayout(layout);
+        UiSettings.Save();
+    }
+
     private UIElement? SegmentUnder(DependencyObject? source)
     {
+        // The frame drawn over a part catches the mouse: it stands for its part.
+        if (source is EditFrame frame) return _segmentItems.ContainsKey(frame.AdornedElement) ? frame.AdornedElement : null;
         for (var d = source; d is not null && d != this; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
             if (d is UIElement u && _segmentItems.ContainsKey(u)) return u;
         return null;
@@ -362,15 +382,44 @@ public partial class TaskbarWindow
         Popups.Place(handle, x, y, width, height);
     }
 
-    /// <summary>A dashed rounded frame drawn over a part of the bar while editing.</summary>
-    private sealed class EditFrame(UIElement adorned, Brush brush) : System.Windows.Documents.Adorner(adorned)
+    /// <summary>A dashed rounded frame drawn over a part of the bar while editing, with a small x in its corner that hides the part.</summary>
+    private sealed class EditFrame(UIElement adorned, Brush brush, bool canHide) : System.Windows.Documents.Adorner(adorned)
     {
+        private const double CloseSize = 15;
         private readonly Pen _pen = new(brush, 1.5) { DashStyle = new DashStyle([3, 2], 0) };
+        private static readonly Brush CloseBack = Freeze(new SolidColorBrush(Color.FromRgb(196, 43, 28)));
+        private static readonly Pen CloseRing = Freeze(new Pen(Brushes.White, 1.2));
+        private static readonly Pen CloseLines = Freeze(new Pen(Brushes.White, 1.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
+
+        public bool CanHide => canHide;
+
+        private Rect CloseRect => new(0, 0, CloseSize, CloseSize);
+
+        /// <summary>True when the point (in the frame) is on its x.</summary>
+        public bool OnClose(Point at)
+        {
+            var r = CloseRect;
+            r.Inflate(3, 3);
+            return r.Contains(at);
+        }
 
         protected override void OnRender(DrawingContext context)
         {
             var size = AdornedElement.RenderSize;
             context.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(28, 255, 255, 255)), _pen, new Rect(1, 1, Math.Max(0, size.Width - 2), Math.Max(0, size.Height - 2)), 5, 5);
+            if (!canHide) return;
+            var r = CloseRect;
+            var center = new Point(r.Left + r.Width / 2, r.Top + r.Height / 2);
+            context.DrawEllipse(CloseBack, CloseRing, center, r.Width / 2, r.Height / 2);
+            const double arm = 3.2;
+            context.DrawLine(CloseLines, new Point(center.X - arm, center.Y - arm), new Point(center.X + arm, center.Y + arm));
+            context.DrawLine(CloseLines, new Point(center.X + arm, center.Y - arm), new Point(center.X - arm, center.Y + arm));
+        }
+
+        private static T Freeze<T>(T value) where T : Freezable
+        {
+            value.Freeze();
+            return value;
         }
     }
 }

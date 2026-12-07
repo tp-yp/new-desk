@@ -159,7 +159,7 @@ internal static partial class Strings
     // ---- Editing the bar ----
     public const string BarEdit = "עריכה";
     public const string BarEditDone = "סיום עריכה";
-    public const string BarEditHint = "גררו חלק של השורה למקום אחר. לחיצה ימנית על חלק מסתירה אותו. לחיצה על המסך הכהה מסיימת.";
+    public const string BarEditHint = "גררו חלק של השורה למקום אחר. האיקס האדום בפינת חלק מסתיר אותו. לחיצה על המסך הכהה מסיימת.";
     public const string BarEditHidden = "חלקים מוסתרים (לחיצה מחזירה):";
     public const string BarEditHide = "הסתר מהשורה";
     public const string BarEditAlign = "היישומים:";
@@ -168,6 +168,7 @@ internal static partial class Strings
     public const string BarEditHeight = "גובה השורה:";
     public const string QsDarkMode = "מצב כהה";
     public const string FsSettings = "הגדרות החיפוש";
+    public const string FsKind = "איזה סוג פריטים להציג";
     public const string FsKindAll = "הכל";
     public const string FsKindFolders = "תיקיות";
     public const string FsKindDocuments = "מסמכים";

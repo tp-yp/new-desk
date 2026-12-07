@@ -350,34 +350,35 @@
                 <StackPanel>
                     <TextBlock x:Name="PinnedTitle" FontWeight="SemiBold" FontSize="14" Margin="8,4,0,0" />
                     <Grid Margin="0,12,0,0">
-                        <ItemsControl x:Name="PinnedList" Focusable="False">
+                        <ItemsControl x:Name="PinnedList" Focusable="False" HorizontalAlignment="Center">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <WrapPanel Orientation="Horizontal" />
+                                    <!-- As many columns as chosen in settings (Start). -->
+                                    <UniformGrid Columns="{Binding Drawer.Columns, RelativeSource={RelativeSource AncestorType=Window}}" />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.Resources>
                                 <!-- A pinned program. Drag it to another place, or onto another program or a folder to group them. -->
                                 <DataTemplate DataType="{x:Type local:AppItem}">
-                                    <Button Style="{StaticResource FlatButton}" Width="96" Height="88" Padding="4" Click="OnItemClick"
+                                    <Button Style="{StaticResource FlatButton}" Width="{Binding Drawer.WinTileWidth, RelativeSource={RelativeSource AncestorType=Window}}" Height="{Binding Drawer.WinTileHeight, RelativeSource={RelativeSource AncestorType=Window}}" Padding="4" Click="OnItemClick"
                                             MouseRightButtonUp="OnItemRightClick" ToolTip="{Binding Name}" AllowDrop="True"
                                             PreviewMouseLeftButtonDown="OnDrawerPress" PreviewMouseMove="OnDrawerMove"
                                             DragOver="OnDrawerDragOver" DragLeave="OnDrawerDragLeave" Drop="OnDrawerDrop">
                                         <StackPanel>
-                                            <Image Source="{Binding Icon}" Width="32" Height="32" Margin="0,4,0,6" RenderOptions.BitmapScalingMode="HighQuality" />
+                                            <Image Source="{Binding Icon}" Width="{Binding Drawer.WinIconSize, RelativeSource={RelativeSource AncestorType=Window}}" Height="{Binding Drawer.WinIconSize, RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,4,0,6" RenderOptions.BitmapScalingMode="HighQuality" />
                                             <TextBlock Text="{Binding Name}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"
-                                                       TextTrimming="CharacterEllipsis" MaxHeight="32" />
+                                                       TextTrimming="CharacterEllipsis" MaxHeight="32" Visibility="{Binding Drawer.LabelVisibility, RelativeSource={RelativeSource AncestorType=Window}}" />
                                         </StackPanel>
                                     </Button>
                                 </DataTemplate>
                                 <!-- A folder the user made: up to four of its programs' icons in a rounded square. -->
                                 <DataTemplate DataType="{x:Type local:PinFolderItem}">
-                                    <Button Style="{StaticResource FlatButton}" Width="96" Height="88" Padding="4" Click="OnItemClick"
+                                    <Button Style="{StaticResource FlatButton}" Width="{Binding Drawer.WinTileWidth, RelativeSource={RelativeSource AncestorType=Window}}" Height="{Binding Drawer.WinTileHeight, RelativeSource={RelativeSource AncestorType=Window}}" Padding="4" Click="OnItemClick"
                                             MouseRightButtonUp="OnItemRightClick" ToolTip="{Binding Name}" AllowDrop="True"
                                             PreviewMouseLeftButtonDown="OnDrawerPress" PreviewMouseMove="OnDrawerMove"
                                             DragOver="OnDrawerDragOver" DragLeave="OnDrawerDragLeave" Drop="OnDrawerDrop">
                                         <StackPanel>
-                                            <Border Width="40" Height="40" Margin="0,0,0,2" CornerRadius="{Binding Look.TileRadius, RelativeSource={RelativeSource AncestorType=Window}}" Padding="3"
+                                            <Border Width="{Binding Drawer.WinFolderSize, RelativeSource={RelativeSource AncestorType=Window}}" Height="{Binding Drawer.WinFolderSize, RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,0,0,2" CornerRadius="{Binding Look.TileRadius, RelativeSource={RelativeSource AncestorType=Window}}" Padding="3"
                                                     Background="{Binding FolderBrush, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     BorderThickness="1" BorderBrush="{Binding BorderLineBrush, RelativeSource={RelativeSource AncestorType=Window}}">
                                                 <ItemsControl ItemsSource="{Binding Preview}" Focusable="False">
@@ -388,13 +389,13 @@
                                                     </ItemsControl.ItemsPanel>
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>
-                                                            <Image Source="{Binding Icon}" Width="14" Height="14" Margin="1" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                            <Image Source="{Binding Icon}" Width="{Binding Drawer.WinFolderMini, RelativeSource={RelativeSource AncestorType=Window}}" Height="{Binding Drawer.WinFolderMini, RelativeSource={RelativeSource AncestorType=Window}}" Margin="1" RenderOptions.BitmapScalingMode="HighQuality" />
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
                                             </Border>
                                             <TextBlock Text="{Binding Name}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"
-                                                       TextTrimming="CharacterEllipsis" MaxHeight="32" />
+                                                       TextTrimming="CharacterEllipsis" MaxHeight="32" Visibility="{Binding Drawer.LabelVisibility, RelativeSource={RelativeSource AncestorType=Window}}" />
                                         </StackPanel>
                                     </Button>
                                 </DataTemplate>

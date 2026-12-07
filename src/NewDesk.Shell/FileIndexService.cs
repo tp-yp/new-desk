@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using NewDesk.Core;
 using NewDesk.Platform;
@@ -22,6 +23,16 @@ internal static class FileIndexService
     private static CancellationTokenSource? _stop;
     private static Timer? _saveTimer;
     private static bool _dirty;
+    private static readonly BlockingCollection<(WatcherChangeTypes Kind, string Path, string? OldPath)> _changes = new(200_000);
+    private static Thread? _changeThread;
+    private static DateTime _lastScan = DateTime.MinValue;
+    private static int _catchUpPlanned;
+
+    /// <summary>Between two quiet re-reads of the drives (after the watching lost track), at least this long.</summary>
+    private static readonly TimeSpan CatchUpGap = TimeSpan.FromHours(6);
+
+    /// <summary>Folders whose changes are not followed (Windows' own, caches and temporary files: they change all the time).</summary>
+    private static readonly string[] Noisy = NoisyFolders();
 
     /// <summary>The index, once there is one.</summary>
     public static NameIndex? Index => _index;
@@ -80,18 +91,72 @@ internal static class FileIndexService
         Changed?.Invoke();
     }
 
-    /// <summary>Reads the drives again now.</summary>
+    /// <summary>Reads the drives again now (the user asked: at full speed).</summary>
     public static void Rebuild()
     {
         if (_stop is not { } stop || Scanning) return;
         NameIndexScanner.Skip = [.. UiSettings.Current.FileSearchExclude];
-        ThreadPool.QueueUserWorkItem(_ => Scan(stop.Token));
+        ThreadPool.QueueUserWorkItem(_ => Scan(stop.Token, quiet: false));
     }
+
+    private static string[] NoisyFolders()
+    {
+        var list = new List<string> { Environment.GetFolderPath(Environment.SpecialFolder.Windows) };
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        list.Add(Path.Combine(local, "Temp"));
+        list.Add(Path.Combine(local, "Microsoft"));
+        list.Add(Path.Combine(local, "Packages"));
+        list.Add(Path.Combine(local, "NewDesk"));
+        list.Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
+        list.Add(Path.GetTempPath());
+        return [.. list.Where(f => f.Length > 3).Select(f => f.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar).Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    private static bool IsNoisy(string path)
+    {
+        foreach (var folder in Noisy)
+            if (path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) return true;
+        // Browsers' and programs' caches, wherever they are.
+        return path.Contains(@"\Cache", StringComparison.OrdinalIgnoreCase)
+            || path.Contains(@"\$Recycle.Bin", StringComparison.OrdinalIgnoreCase)
+            || path.Contains(@"\System Volume Information", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The watching lost track (too many changes at once): read the drives again, but quietly and not more often
+    /// than every few hours. Reading them again after every loss kept the disk and processor busy all day.
+    /// </summary>
+    private static void PlanCatchUp()
+    {
+        if (_stop is not { } stop || Interlocked.Exchange(ref _catchUpPlanned, 1) == 1) return;
+        var wait = _lastScan + CatchUpGap - DateTime.Now;
+        if (wait < TimeSpan.FromMinutes(5)) wait = TimeSpan.FromMinutes(5);
+        Log.Write($"File index: will read the drives again quietly in {wait.TotalMinutes:N0} min.");
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            if (stop.Token.WaitHandle.WaitOne(wait)) return;
+            // Not while the user is busy at the computer: wait for a quiet minute (up to an hour).
+            for (var i = 0; i < 60 && ProcessFacts.SinceLastInput() < TimeSpan.FromMinutes(1); i++)
+                if (stop.Token.WaitHandle.WaitOne(TimeSpan.FromMinutes(1))) return;
+            Interlocked.Exchange(ref _catchUpPlanned, 0);
+            Scan(stop.Token, quiet: true);
+        });
+    }
+
+    private static readonly ManualResetEventSlim Wanted = new();
+
+    /// <summary>The search is being used: read the index from disk now, without waiting for the computer to settle.</summary>
+    public static void Wake() => Wanted.Set();
 
     private static void Run(CancellationToken cancel)
     {
         try
         {
+            // Not in the first minute: the computer is busy starting, and the programs that start with it
+            // need the notification area to answer them at once (a slow answer makes some open their window).
+            QuietThread.Begin();
+            WaitHandle.WaitAny([cancel.WaitHandle, Wanted.WaitHandle], TimeSpan.FromSeconds(75));
+            if (cancel.IsCancellationRequested) return;
             if (File.Exists(IndexFile))
             {
                 var started = DateTime.Now;
@@ -107,8 +172,8 @@ internal static class FileIndexService
             Watch();
             _saveTimer = new Timer(_ => { if (_dirty && !Scanning) Save(); }, null, TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(10));
             // With an index from before: catch up later, quietly. Without: read the drives now.
-            if (_index is not null && !cancel.WaitHandle.WaitOne(TimeSpan.FromMinutes(3))) Scan(cancel);
-            else if (_index is null) Scan(cancel);
+            if (_index is not null && !cancel.WaitHandle.WaitOne(TimeSpan.FromMinutes(3))) Scan(cancel, quiet: true);
+            else if (_index is null) Scan(cancel, quiet: false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -123,7 +188,8 @@ internal static class FileIndexService
             catch (IOException) { return false; }
         }).Select(d => d.RootDirectory.FullName);
 
-    private static void Scan(CancellationToken cancel)
+    /// <param name="quiet">Two threads in Windows' background mode (slower, but the computer does not feel it).</param>
+    private static void Scan(CancellationToken cancel, bool quiet)
     {
         lock (Gate)
         {
@@ -136,7 +202,8 @@ internal static class FileIndexService
         var started = DateTime.Now;
         try
         {
-            var index = NameIndexScanner.Scan(Drives(), count => { ScanCount = count; Changed?.Invoke(); }, cancel);
+            var index = NameIndexScanner.Scan(Drives(), count => { ScanCount = count; Changed?.Invoke(); }, cancel,
+                quiet ? 2 : 0, quiet ? QuietThread.Begin : null);
             List<(WatcherChangeTypes, string, string?)> missed;
             lock (Gate)
             {
@@ -146,7 +213,8 @@ internal static class FileIndexService
             }
             // What changed while the drives were read goes into the new index too.
             foreach (var (kind, path, old) in missed) Apply(index, kind, path, old);
-            Log.Write($"File index: {index.Count:N0} items read from the drives in {(DateTime.Now - started).TotalSeconds:N0} s.");
+            _lastScan = DateTime.Now;
+            Log.Write($"File index: {index.Count:N0} items read from the drives in {(DateTime.Now - started).TotalSeconds:N0} s{(quiet ? " (quietly)" : "")}.");
             index.Search("warm up", 1);
             Save();
         }
@@ -184,6 +252,12 @@ internal static class FileIndexService
 
     private static void Watch()
     {
+        // The changes are taken in on one quiet thread: the watchers only hand them over, so they keep up.
+        if (_changeThread is null)
+        {
+            _changeThread = new Thread(TakeChanges) { IsBackground = true, Name = "NewDesk file index changes", Priority = ThreadPriority.BelowNormal };
+            _changeThread.Start();
+        }
         foreach (var drive in Drives())
         {
             try
@@ -194,15 +268,15 @@ internal static class FileIndexService
                     InternalBufferSize = 64 * 1024,
                     NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite,
                 };
-                watcher.Created += (_, e) => OnChange(WatcherChangeTypes.Created, e.FullPath, null);
-                watcher.Deleted += (_, e) => OnChange(WatcherChangeTypes.Deleted, e.FullPath, null);
-                watcher.Changed += (_, e) => OnChange(WatcherChangeTypes.Changed, e.FullPath, null);
-                watcher.Renamed += (_, e) => OnChange(WatcherChangeTypes.Renamed, e.FullPath, e.OldFullPath);
+                watcher.Created += (_, e) => Hand(WatcherChangeTypes.Created, e.FullPath, null);
+                watcher.Deleted += (_, e) => Hand(WatcherChangeTypes.Deleted, e.FullPath, null);
+                watcher.Changed += (_, e) => Hand(WatcherChangeTypes.Changed, e.FullPath, null);
+                watcher.Renamed += (_, e) => Hand(WatcherChangeTypes.Renamed, e.FullPath, e.OldFullPath);
                 watcher.Error += (_, e) =>
                 {
-                    // Too much changed at once to follow: read the drives again a little later.
+                    // Too much changed at once to follow: read the drives again, quietly, some hours later.
                     Log.Write($"File index: lost track of {drive}: {e.GetException().Message}");
-                    if (_stop is { } stop) ThreadPool.QueueUserWorkItem(_ => { if (!stop.Token.WaitHandle.WaitOne(TimeSpan.FromMinutes(1))) Scan(stop.Token); });
+                    PlanCatchUp();
                 };
                 watcher.EnableRaisingEvents = true;
                 _watchers.Add(watcher);
@@ -222,6 +296,23 @@ internal static class FileIndexService
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
         _watchers.Clear();
+    }
+
+    /// <summary>On the watcher's thread: as little as possible, so it is back to watching at once.</summary>
+    private static void Hand(WatcherChangeTypes kind, string path, string? old)
+    {
+        if (IsNoisy(path) && (old is null || IsNoisy(old))) return;
+        if (!_changes.TryAdd((kind, path, old))) PlanCatchUp();
+    }
+
+    private static void TakeChanges()
+    {
+        QuietThread.Begin();
+        foreach (var (kind, path, old) in _changes.GetConsumingEnumerable())
+        {
+            try { OnChange(kind, path, old); }
+            catch (Exception ex) { Log.Write($"File index: a change could not be taken in: {ex.Message}"); }
+        }
     }
 
     private static void OnChange(WatcherChangeTypes kind, string path, string? old)

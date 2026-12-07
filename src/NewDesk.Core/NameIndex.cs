@@ -552,23 +552,34 @@ public sealed class NameIndex
     {
         try
         {
-            using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
-            if (reader.ReadInt32() != Magic || reader.ReadInt32() != Version) return null;
-            var count = reader.ReadInt32();
+            // All at once into memory, then read from there: much quicker than field by field from the disk.
+            byte[] data;
+            using (var memory = new MemoryStream())
+            {
+                stream.CopyTo(memory);
+                data = memory.GetBuffer().AsSpan(0, (int)memory.Length).ToArray();
+            }
+            var at = 0;
+            int Int32() { var v = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(at)); at += 4; return v; }
+            if (Int32() != Magic || Int32() != Version) return null;
+            var count = Int32();
             if (count < 0) return null;
             var index = new NameIndex();
-            var buffer = new char[ushort.MaxValue];
             for (var i = 0; i < count; i++)
             {
-                var parent = reader.ReadInt32();
-                var flags = reader.ReadByte();
-                var size = reader.ReadInt64();
-                var modified = reader.ReadInt64();
-                var length = reader.ReadUInt16();
-                for (var c = 0; c < length; c++) buffer[c] = (char)reader.ReadUInt16();
+                var parent = Int32();
+                var span = (ReadOnlySpan<byte>)data;
+                var flags = span[at++];
+                var size = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(span[at..]);
+                var modified = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(span[(at + 8)..]);
+                at += 16;
+                var length = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(span[at..]);
+                at += 2;
+                var name = new string(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, char>(span.Slice(at, length * 2)));
+                at += length * 2;
                 if (parent >= i) return null;
                 if (parent < -1 || (parent >= 0 && (index._flags[parent] & Deleted) != 0)) return null;
-                index.AddLocked(parent, new string(buffer, 0, length), (flags & Folder) != 0, size, modified);
+                index.AddLocked(parent, name, (flags & Folder) != 0, size, modified, (flags & Hidden) != 0);
             }
             return index;
         }

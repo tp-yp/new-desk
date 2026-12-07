@@ -101,6 +101,21 @@ public class NameIndexTests
     }
 
     [Fact]
+    public void A_saved_index_keeps_what_is_hidden()
+    {
+        var index = new NameIndex();
+        var root = index.AddRoot("C:");
+        index.Add(root, "secret.txt", folder: false, 1, DateTime.UtcNow, hidden: true);
+        index.Add(root, "plain.txt", folder: false, 1, DateTime.UtcNow);
+        using var stream = new MemoryStream();
+        index.Save(stream);
+        stream.Position = 0;
+        var loaded = NameIndex.Load(stream)!;
+        var filter = new SearchFilter { SkipHidden = true };
+        Assert.Equal(["plain.txt"], loaded.Search("txt", 10, filter: filter).Hits.Select(h => h.Name));
+    }
+
+    [Fact]
     public void Wildcards_fit_the_whole_name()
     {
         Assert.True(NameIndex.Wildcard("report.PDF", "*.pdf"));
