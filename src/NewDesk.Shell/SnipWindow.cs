@@ -1,0 +1,456 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using NewDesk.Platform;
+
+namespace NewDesk.Shell;
+
+/// <summary>
+/// NewDesk's own snipping tool (Win+Shift+S, and PrintScreen when Windows is set so): the screens freeze,
+/// the user drags over a part of them, and that part is copied (and can be saved). In text mode the
+/// text in the part is read with Windows' own text recognition and copied as text.
+/// Works whether Explorer runs or not, since it needs nothing of Explorer's.
+/// </summary>
+internal sealed class SnipWindow : Window
+{
+    private static SnipWindow? _open;
+
+    private readonly BitmapSource _screen;
+    private readonly double _scale;
+    private readonly Rect _area;
+    private readonly ShellTheme _theme = Theme.Current;
+    private readonly Canvas _canvas = new();
+    private readonly Path _dim = new() { Fill = new SolidColorBrush(Color.FromArgb(0x88, 0, 0, 0)), IsHitTestVisible = false };
+    private readonly Rectangle _frame = new() { Stroke = Brushes.White, StrokeThickness = 1.5, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    private readonly Border _actions;
+    private readonly TextBlock _status = new() { Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly ToggleButton _imageMode;
+    private readonly ToggleButton _textMode;
+    private Point _start;
+    private Rect _selection = Rect.Empty;
+    private bool _dragging;
+    private BitmapSource? _snip;
+
+    /// <summary>Opens the snipping tool (again in front when it is already open). Text mode starts in text mode.</summary>
+    public static void Start(bool textMode = false)
+    {
+        if (_open is not null)
+        {
+            _open.Activate();
+            return;
+        }
+        if (ShellScreenshot.CaptureScreens(out var area) is not { } screen) return;
+        _open = new SnipWindow(screen, area, textMode);
+        _open.Closed += (_, _) => _open = null;
+        Popups.AllowAnyForeground();
+        _open.Show();
+        _open.Activate();
+    }
+
+    private SnipWindow(BitmapSource screen, Rect area, bool textMode)
+    {
+        _screen = screen;
+        _area = area;
+        _scale = screen.PixelWidth / Math.Max(1, area.Width);
+        Title = Strings.SnipTitle;
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        Topmost = true;
+        Left = area.Left;
+        Top = area.Top;
+        Width = area.Width;
+        Height = area.Height;
+        Background = Brushes.Black;
+        Cursor = Cursors.Cross;
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        FlowDirection = FlowDirection.LeftToRight; // screen coordinates; the bars inside are right to left
+
+        var picture = new Image { Source = screen, Width = area.Width, Height = area.Height, Stretch = Stretch.Fill };
+        RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.NearestNeighbor);
+        _canvas.Children.Add(picture);
+        _canvas.Children.Add(_dim);
+        _canvas.Children.Add(_frame);
+
+        // The bar at the top: what to take, and close.
+        _imageMode = ModeButton("", Strings.SnipModeImage);
+        _textMode = ModeButton("", Strings.SnipModeText);
+        _imageMode.IsChecked = !textMode;
+        _textMode.IsChecked = textMode;
+        _imageMode.Click += (_, _) => SetMode(text: false);
+        _textMode.Click += (_, _) => SetMode(text: true);
+        var top = new StackPanel { Orientation = Orientation.Horizontal };
+        top.Children.Add(_imageMode);
+        top.Children.Add(_textMode);
+        top.Children.Add(Tool("", Strings.SnipWholeScreen, () => Take(new Rect(0, 0, _area.Width, _area.Height))));
+        top.Children.Add(Tool("", Strings.SnipClose, Close));
+        var hint = new TextBlock { Text = Strings.SnipHint, Foreground = _theme.SubtleText, Margin = new Thickness(10, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
+        top.Children.Add(hint);
+        var bar = Bar(top);
+        _canvas.Children.Add(bar);
+        bar.Loaded += (_, _) =>
+        {
+            // The middle of the main screen (the screens' area can start left of it).
+            var main = new Point(-_area.Left + SystemParameters.PrimaryScreenWidth / 2, -_area.Top + 16);
+            Canvas.SetLeft(bar, main.X - bar.ActualWidth / 2);
+            Canvas.SetTop(bar, main.Y);
+        };
+
+        // The bar under a taken part: save, read its text, close.
+        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        actions.Children.Add(_status);
+        actions.Children.Add(Tool("", Strings.SnipCopy, CopyAgain));
+        actions.Children.Add(Tool("", Strings.SnipSave, SaveAs));
+        actions.Children.Add(Tool("", Strings.SnipReadText, () => _ = ReadText()));
+        actions.Children.Add(Tool("", Strings.SnipDone, Close));
+        _actions = Bar(actions);
+        _actions.Visibility = Visibility.Collapsed;
+        _canvas.Children.Add(_actions);
+
+        Content = _canvas;
+        UpdateDim();
+
+        MouseLeftButtonDown += OnDown;
+        MouseMove += OnMove;
+        MouseLeftButtonUp += OnUp;
+        MouseRightButtonUp += (_, _) => Close();
+        KeyDown += OnKey;
+        Deactivated += (_, _) => { if (_snip is null && !_dragging && IsLoaded) Activate(); };
+        Log.Write("Snip: opened.");
+    }
+
+    private bool TextMode => _textMode.IsChecked == true;
+
+    private void SetMode(bool text)
+    {
+        _textMode.IsChecked = text;
+        _imageMode.IsChecked = !text;
+    }
+
+    // ---- Choosing the part ----
+
+    private void OnDown(object sender, MouseButtonEventArgs e)
+    {
+        if (IsOnBar(e.OriginalSource as DependencyObject)) return;
+        _start = e.GetPosition(_canvas);
+        _dragging = true;
+        _snip = null;
+        _actions.Visibility = Visibility.Collapsed;
+        _selection = new Rect(_start, _start);
+        _frame.Visibility = Visibility.Visible;
+        UpdateDim();
+        CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnMove(object sender, MouseEventArgs e)
+    {
+        if (!_dragging) return;
+        _selection = new Rect(_start, e.GetPosition(_canvas));
+        UpdateDim();
+    }
+
+    private void OnUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_dragging) return;
+        _dragging = false;
+        ReleaseMouseCapture();
+        if (_selection.Width < 4 || _selection.Height < 4)
+        {
+            _selection = Rect.Empty;
+            _frame.Visibility = Visibility.Collapsed;
+            UpdateDim();
+            return;
+        }
+        Take(_selection);
+    }
+
+    private bool IsOnBar(DependencyObject? element)
+    {
+        for (var e = element; e is not null; e = e is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(e) : LogicalTreeHelper.GetParent(e))
+            if (e is Border b && b.Tag as string == "bar") return true;
+        return false;
+    }
+
+    private void UpdateDim()
+    {
+        var all = new RectangleGeometry(new Rect(0, 0, _area.Width, _area.Height));
+        _dim.Data = _selection.IsEmpty ? all : new CombinedGeometry(GeometryCombineMode.Exclude, all, new RectangleGeometry(_selection));
+        if (!_selection.IsEmpty)
+        {
+            Canvas.SetLeft(_frame, _selection.X - 1);
+            Canvas.SetTop(_frame, _selection.Y - 1);
+            _frame.Width = _selection.Width + 2;
+            _frame.Height = _selection.Height + 2;
+        }
+    }
+
+    // ---- The taken part ----
+
+    private void Take(Rect part)
+    {
+        _selection = part;
+        _frame.Visibility = Visibility.Visible;
+        UpdateDim();
+        var x = (int)Math.Round(part.X * _scale);
+        var y = (int)Math.Round(part.Y * _scale);
+        var w = Math.Min((int)Math.Round(part.Width * _scale), _screen.PixelWidth - x);
+        var h = Math.Min((int)Math.Round(part.Height * _scale), _screen.PixelHeight - y);
+        if (w <= 0 || h <= 0) return;
+        var snip = new CroppedBitmap(_screen, new Int32Rect(x, y, w, h));
+        snip.Freeze();
+        _snip = snip;
+        if (TextMode)
+        {
+            _ = ReadText();
+            return;
+        }
+        CopyAgain();
+        ShowActions();
+    }
+
+    private void ShowActions()
+    {
+        _actions.Visibility = Visibility.Visible;
+        _actions.UpdateLayout();
+        var left = Math.Clamp(_selection.Right - _actions.ActualWidth, 8, _area.Width - _actions.ActualWidth - 8);
+        var below = _selection.Bottom + 10;
+        var top = below + _actions.ActualHeight < _area.Height - 8 ? below : Math.Max(8, _selection.Top - _actions.ActualHeight - 10);
+        if (top < 8) top = _selection.Bottom - _actions.ActualHeight - 10;
+        Canvas.SetLeft(_actions, left);
+        Canvas.SetTop(_actions, top);
+    }
+
+    private void CopyAgain()
+    {
+        if (_snip is null) return;
+        try
+        {
+            Clipboard.SetImage(_snip);
+            _status.Text = Strings.SnipCopied;
+        }
+        catch (System.Runtime.InteropServices.COMException ex)
+        {
+            Log.Write($"Snip: copying failed: {ex.Message}");
+            _status.Text = "";
+        }
+    }
+
+    private void SaveAs()
+    {
+        if (_snip is null) return;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = Strings.SnipSave,
+            FileName = string.Format(CultureInfo.InvariantCulture, "Screenshot {0:yyyy-MM-dd HHmmss}.png", DateTime.Now),
+            Filter = "PNG|*.png",
+            InitialDirectory = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots"),
+        };
+        Topmost = false;
+        try
+        {
+            if (dialog.ShowDialog(this) != true) return;
+            ShellScreenshot.SavePng(_snip, dialog.FileName);
+            Log.Write($"Snip: saved {dialog.FileName}");
+            Close();
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException)
+        {
+            Log.Write($"Snip: saving failed: {ex.Message}");
+            MessageBox.Show(this, ex.Message, Strings.SnipTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            if (IsLoaded) Topmost = true;
+        }
+    }
+
+    private async Task ReadText()
+    {
+        if (_snip is null) return;
+        var snip = _snip;
+        _status.Text = Strings.SnipReading;
+        if (_actions.Visibility != Visibility.Visible) ShowActions();
+        string? text;
+        try
+        {
+            text = await TextFromImage.ReadAsync(snip);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Snip: reading text failed: {ex.Message}");
+            text = null;
+        }
+        Close();
+        SnipTextWindow.Show(text);
+    }
+
+    private void OnKey(object sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Escape:
+                Close();
+                break;
+            case Key.Enter when _snip is not null:
+                Close();
+                break;
+            case Key.C when Keyboard.Modifiers == ModifierKeys.Control:
+                CopyAgain();
+                break;
+            case Key.S when Keyboard.Modifiers == ModifierKeys.Control:
+                SaveAs();
+                break;
+            case Key.T when Keyboard.Modifiers == ModifierKeys.None:
+                SetMode(!TextMode);
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
+
+    // ---- Look ----
+
+    private Border Bar(UIElement child)
+    {
+        var bar = new Border
+        {
+        Tag = "bar",
+        Background = _theme.SolidMenu,
+        BorderBrush = _theme.MenuBorder,
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(_theme.IsMaterial ? 22 : 10),
+        Padding = new Thickness(6),
+        Cursor = Cursors.Arrow,
+        FlowDirection = FlowDirection.RightToLeft,
+        Child = child,
+        Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 2, Opacity = 0.35 },
+        };
+        TextElement.SetForeground(bar, _theme.Text);
+        return bar;
+    }
+
+    private Button Tool(string glyph, string text, Action action)
+    {
+        var button = new Button { Content = Label(glyph, text), Template = FlatTemplate(), Focusable = false, Foreground = _theme.Text };
+        button.Click += (_, e) =>
+        {
+            e.Handled = true;
+            action();
+        };
+        return button;
+    }
+
+    private ToggleButton ModeButton(string glyph, string text) =>
+        new() { Content = Label(glyph, text), Template = FlatTemplate(), Focusable = false, Foreground = _theme.Text };
+
+    private static StackPanel Label(string glyph, string text)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
+        panel.Children.Add(new TextBlock { Text = text, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        return panel;
+    }
+
+    private ControlTemplate FlatTemplate()
+    {
+        var template = new ControlTemplate(typeof(ButtonBase));
+        var border = new FrameworkElementFactory(typeof(Border), "Back");
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(_theme.IsMaterial ? 16 : 6));
+        border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        border.SetValue(Border.PaddingProperty, new Thickness(10, 6, 10, 6));
+        border.SetValue(MarginProperty, new Thickness(2, 0, 2, 0));
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(content);
+        template.VisualTree = border;
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, _theme.Hover, "Back"));
+        template.Triggers.Add(hover);
+        var on = new Trigger { Property = ToggleButton.IsCheckedProperty, Value = true };
+        on.Setters.Add(new Setter(Border.BackgroundProperty, _theme.Accent, "Back"));
+        on.Setters.Add(new Setter(ForegroundProperty, _theme.OnAccent));
+        template.Triggers.Add(on);
+        return template;
+    }
+}
+
+/// <summary>The text read from a snip: already copied, shown so it can be checked, changed and copied again.</summary>
+internal sealed class SnipTextWindow : Window
+{
+    public static void Show(string? text)
+    {
+        if (text is { Length: > 0 })
+        {
+            try { Clipboard.SetText(text); }
+            catch (System.Runtime.InteropServices.COMException) { }
+        }
+        var window = new SnipTextWindow(text);
+        Popups.AllowAnyForeground();
+        window.Show();
+        window.Activate();
+    }
+
+    private SnipTextWindow(string? text)
+    {
+        var theme = Theme.Current;
+        Title = Strings.SnipTextTitle;
+        Width = 520;
+        Height = 380;
+        MinWidth = 320;
+        MinHeight = 200;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Topmost = true;
+        Background = theme.SolidMenu;
+        Foreground = theme.Text;
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        FlowDirection = FlowDirection.RightToLeft;
+
+        var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = theme.SubtleText, Margin = new Thickness(0, 0, 0, 8) };
+        var box = new TextBox
+        {
+            Text = text ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontSize = 14, Padding = new Thickness(6),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = theme.SolidMenu, Foreground = theme.Text, BorderBrush = theme.MenuBorder,
+        };
+        if (text is null)
+        {
+            note.Text = Strings.SnipNoOcr;
+            box.Visibility = Visibility.Collapsed;
+            Log.Write("Snip: Windows has no text recognition installed.");
+        }
+        else if (text.Length == 0)
+        {
+            note.Text = Strings.SnipNoText + " " + string.Format(CultureInfo.CurrentCulture, Strings.SnipLanguages, string.Join(", ", TextFromImage.Languages()));
+            box.Visibility = Visibility.Collapsed;
+        }
+        else note.Text = Strings.SnipTextCopied;
+
+        var copy = new Button { Content = Strings.SnipCopy, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0), IsEnabled = text is { Length: > 0 } };
+        copy.Click += (_, _) =>
+        {
+            try { Clipboard.SetText(box.Text); }
+            catch (System.Runtime.InteropServices.COMException) { }
+        };
+        var close = new Button { Content = Strings.SnipClose, MinWidth = 90, IsCancel = true };
+        close.Click += (_, _) => Close();
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
+        buttons.Children.Add(copy);
+        buttons.Children.Add(close);
+
+        var layout = new DockPanel { Margin = new Thickness(16) };
+        DockPanel.SetDock(note, Dock.Top);
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        layout.Children.Add(note);
+        layout.Children.Add(buttons);
+        layout.Children.Add(box);
+        Content = layout;
+    }
+}

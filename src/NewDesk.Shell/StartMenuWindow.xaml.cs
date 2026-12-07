@@ -43,11 +43,18 @@ public sealed record DrawerMetrics(double IconSize, int Columns, bool Labels)
     public CornerRadius HaloRadius => new(Theme.Current.IsMac ? Math.Round(IconSize * 0.22) + 5 : HaloSize / 2);
     /// <summary>A folder's plate: round (Android), or a rounded square like the Mac look's icons.</summary>
     public CornerRadius PlateRadius => new(Theme.Current.IsMac ? Math.Round(IconSize * 0.22) : IconSize / 2);
-    public double TileWidth => Labels ? Math.Max(88, IconSize + 30) : IconSize + 24;
+    public double TileWidth => Labels ? Math.Max(IconSize + 30, 64 + IconSize * 0.5) : IconSize + 24;
     public double TileHeight => 6 + HaloSize + (Labels ? 22 : 0) + 8;
     public double LabelWidth => TileWidth - 8;
     public double MiniIconSize => Math.Round(IconSize * 0.34);
     public Visibility LabelVisibility => Labels ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Windows' look: its pinned grid uses the same choices, with smaller icons (52 there is 32 here, as Windows has).</summary>
+    public double WinIconSize => Math.Max(18, Math.Round(IconSize * 0.62));
+    public double WinTileWidth => Labels ? Math.Max(88, WinIconSize + 52) : WinIconSize + 36;
+    public double WinTileHeight => WinIconSize + 20 + (Labels ? 36 : 0);
+    public double WinFolderSize => WinIconSize + 8;
+    public double WinFolderMini => Math.Round((WinIconSize + 8 - 8) / 2 - 2);
 
     public static DrawerMetrics FromSettings()
     {
@@ -65,7 +72,8 @@ public partial class StartMenuWindow : Window
 {
     private const double Gap = 12;
     /// <summary>Material: as wide as the drawer's columns (the user chooses how many, and the icon size).</summary>
-    private double MenuWidth => Look.UsesDrawer ? Math.Max(440, Drawer.Columns * Drawer.TileWidth + 2 * 20 + 2 + 20) : 660;
+    private double MenuWidth => Look.UsesDrawer ? Math.Max(440, Drawer.Columns * Drawer.TileWidth + 2 * 20 + 2 + 20)
+        : Math.Max(560, Drawer.Columns * Drawer.WinTileWidth + 32 + 20 + 12 + 40);
 
     public static readonly DependencyProperty DrawerProperty =
         DependencyProperty.Register(nameof(Drawer), typeof(DrawerMetrics), typeof(StartMenuWindow), new PropertyMetadata(DrawerMetrics.FromSettings()));
@@ -229,8 +237,13 @@ public partial class StartMenuWindow : Window
     {
         if (DrawerList.Parent is not Grid host || AllAppsList.Parent is not Panel page) return;
         DrawerScroll.Content = null;
-        host.HorizontalAlignment = HorizontalAlignment.Left;
+        host.HorizontalAlignment = HorizontalAlignment.Center;
         host.Margin = new Thickness(0, 8, 0, 0);
+        // The same tiles and grid as the pinned programs above (Windows' look: square highlight, its icon sizes),
+        // not the Android drawer's round ones.
+        DrawerList.Resources.Clear();
+        foreach (var key in PinnedList.Resources.Keys) DrawerList.Resources[key] = PinnedList.Resources[key];
+        DrawerList.ItemsPanel = PinnedList.ItemsPanel;
         page.Children.Insert(page.Children.IndexOf(AllAppsList), host);
         AllAppsList.Visibility = Visibility.Collapsed;
     }
@@ -616,7 +629,9 @@ public partial class StartMenuWindow : Window
                 Launch(file.File.Path);
                 break;
             case ExplorerSearchItem search:
-                Launch(FileSearch.ExplorerSearchUri(search.Text));
+                // The name index finds it at once on every drive; without it, Explorer's search.
+                if (UiSettings.Current.FileIndex) FileSearchWindow.Open(search.Text);
+                else Launch(FileSearch.ExplorerSearchUri(search.Text));
                 break;
         }
         FolderPopup.IsOpen = false;
@@ -644,6 +659,7 @@ public partial class StartMenuWindow : Window
         FolderName.Text = folder.Name;
         FolderApps.ItemTemplate = (DataTemplate)Resources[Look.UsesDrawer ? "DrawerAppTile" : "FolderAppTile"];
         FolderApps.ItemsSource = folder.Apps;
+        FolderSheet.Width = 4 * Drawer.WinTileWidth + 2 * 20 + 2;
         if (Look.UsesDrawer)
         {
             // Android: a round-cornered sheet as wide as up to four of its programs.

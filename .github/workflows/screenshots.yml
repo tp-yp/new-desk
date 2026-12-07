@@ -1,10 +1,9 @@
 name: screenshots
 
 # Pictures of every NewDesk window in every look, for checking the design without a Windows PC.
-# Runs on Claude's work branches only; the pictures go to a separate branch "shots/<branch>".
+# Started by hand only (Actions > screenshots > Run workflow), when pictures are needed; they go to a
+# separate branch "shots/<branch>".
 on:
-  push:
-    branches: ['claude/**']
   workflow_dispatch:
 
 permissions:
@@ -26,7 +25,7 @@ jobs:
       - name: Take screenshots
         run: |
           $p = Start-Process out/shell/NewDesk.Shell.exe -ArgumentList '--screenshots', "$pwd/shots" -PassThru
-          $done = $p.WaitForExit(300000)
+          $done = $p.WaitForExit(480000)
           Get-Content "$env:LOCALAPPDATA/NewDesk/logs/shell.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
           if (-not $done) { $p.Kill(); throw "screenshots timed out" }
           if ($p.ExitCode -ne 0) { throw "screenshots failed with exit code $($p.ExitCode)" }

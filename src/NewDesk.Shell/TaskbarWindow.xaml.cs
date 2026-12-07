@@ -86,6 +86,9 @@ public partial class TaskbarWindow : AppBarWindow
     /// <summary>Whether the user put Start on this bar (the Windows key opens Start from it).</summary>
     public bool ShowsStart => UiSettings.Current.Layout.Any(s => s.Item == NewDesk.Core.BarItem.Start && s.Visible && ZonesShown.Contains(s.Zone));
 
+    /// <summary>Whether this bar holds the program buttons.</summary>
+    public bool ShowsTasks => UiSettings.Current.Layout.Any(s => s.Item == NewDesk.Core.BarItem.Apps && ZonesShown.Contains(s.Zone));
+
     /// <summary>
     /// Menus open away from the screen edge: up from a bottom bar, down from a top bar, to the side from a
     /// bar at a side (whose parts are laid out left to right, so the sides are the screen's own).
@@ -157,6 +160,9 @@ public partial class TaskbarWindow : AppBarWindow
         Metrics = BarMetrics.For(theme, _height, role);
 
         InitializeComponent();
+        // The close-all picture is painted here, not bound: a bound picture was sometimes empty on the first start.
+        foreach (var shape in CloseAllIcon.Children.OfType<System.Windows.Shapes.Shape>()) shape.Stroke = TextBrush;
+        CloseAllFront.Fill = KnockoutBrush;
 
         var hides = AppBarMode == AppBarMode.AutoHide;
         if (theme.IsMac || theme.Glass || hides)
@@ -215,6 +221,9 @@ public partial class TaskbarWindow : AppBarWindow
         BuildStartMenu(StartMenu, hotkey);
         BuildStartMenu(SettingsMenu, hotkey);
         ControlCenterButton.ToolTip = Strings.ItemControlCenter;
+        CloseAllButton.ToolTip = Strings.ItemCloseAll;
+        FileSearchButton.ToolTip = Strings.FsTitle;
+        ShowDesktopButton.ToolTip = Strings.ItemShowDesktop;
         SettingsButton.ToolTip = Strings.NewDeskMenu;
 
         PreviewMouseDown += OnBarPreviewMouseDown;
@@ -237,8 +246,8 @@ public partial class TaskbarWindow : AppBarWindow
         _headlineTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
         _headlineTimer.Tick += (_, _) =>
         {
-            if (OnlineFeeds.Headlines.Count < 2) return;
-            _headlineAt = (_headlineAt + 1) % OnlineFeeds.Headlines.Count;
+            if (OnlineFeeds.ButtonHeadlines.Count < 2) return;
+            _headlineAt = (_headlineAt + 1) % OnlineFeeds.ButtonHeadlines.Count;
             ShowHeadline(animate: true);
         };
         OnlineFeeds.Changed += UpdateWidgetsInfo;
@@ -571,7 +580,7 @@ public partial class TaskbarWindow : AppBarWindow
             menu.Items.Add(MenuItem(Strings.MenuWindowsStart, Input.TapWindowsKey));
             menu.Items.Add(new Separator());
         }
-        var desktop = new MenuItem { Header = Strings.MenuNewDeskDesktop, IsCheckable = true };
+        var desktop = new MenuItem { Header = Strings.MenuNewDeskDesktop, IsCheckable = true, IsEnabled = !App.IsOnlyShell };
         desktop.Click += (_, _) => App.SetDesktopEnabled(desktop.IsChecked);
         menu.Opened += (_, _) => desktop.IsChecked = App.IsDesktopEnabled;
         menu.Items.Add(desktop);
@@ -595,6 +604,16 @@ public partial class TaskbarWindow : AppBarWindow
     // ---- The control centre and NewDesk's menu buttons ----
 
     private void OnControlCenterClick(object sender, RoutedEventArgs e) => TogglePanel(PanelKind.QuickSettings, ControlCenterButton);
+
+    private void OnShowDesktopClick(object sender, RoutedEventArgs e)
+    {
+        App.Panels.CloseAll();
+        ShellActions.ToggleDesktop();
+    }
+
+    private void OnCloseAllClick(object sender, RoutedEventArgs e) => App.CloseAllWindows();
+
+    private void OnFileSearchClick(object sender, RoutedEventArgs e) => FileSearchWindow.Toggle();
 
     private void OnSettingsButtonClick(object sender, RoutedEventArgs e)
     {
@@ -635,9 +654,50 @@ public partial class TaskbarWindow : AppBarWindow
         Toggle(group.First);
     }
 
+    /// <summary>
+    /// Win+1…9, as on Windows: the program at that place on the bar starts, comes to the front, or (already in
+    /// front) is minimized; with several windows, each press goes to the next one. With Shift, a new copy starts.
+    /// </summary>
+    public void OpenByNumber(int number, bool newCopy)
+    {
+        if (TaskList.ItemsSource is not System.Collections.IEnumerable source) return;
+        var groups = source.OfType<TaskGroup>().ToList();
+        if (number < 1 || number > groups.Count) return;
+        var group = groups[number - 1];
+        App.Previews.HidePreview();
+        if (group.Count == 0 || newCopy)
+        {
+            if (group.Pin is { } pin) WindowsPins.Launch(pin);
+            else if (group.Count > 0 && group.First.WinFileName is { Length: > 0 } exe) Launch(exe);
+            return;
+        }
+        _foregroundAtPress = Flyouts.Foreground();
+        var windows = group.Windows.ToList();
+        var at = windows.FindIndex(w => w.Handle == _foregroundAtPress);
+        if (windows.Count > 1 && at >= 0)
+        {
+            windows[(at + 1) % windows.Count].BringToFront();
+            return;
+        }
+        Toggle(at >= 0 ? windows[at] : windows[0]);
+    }
+
     /// <summary>Like Windows: the window in front gets minimized, any other comes to the front.</summary>
     private void Toggle(ApplicationWindow window)
     {
+        // NewDesk's own windows (settings, guide...): WPF's own minimize, which works for them even when
+        // pressing the bar moved the focus inside NewDesk first.
+        if (System.Windows.Interop.HwndSource.FromHwnd(window.Handle)?.RootVisual is Window own)
+        {
+            if ((_foregroundAtPress == window.Handle || own.IsActive) && own.WindowState != WindowState.Minimized && own.ResizeMode != ResizeMode.NoResize)
+                own.WindowState = WindowState.Minimized;
+            else
+            {
+                if (own.WindowState == WindowState.Minimized) own.WindowState = WindowState.Normal;
+                own.Activate();
+            }
+            return;
+        }
         if (_foregroundAtPress == window.Handle && window.CanMinimize)
             window.Minimize();
         else
@@ -839,6 +899,8 @@ public partial class TaskbarWindow : AppBarWindow
             else if (window.CanMinimize)
                 menu.Items.Add(MenuItem(Strings.WindowMinimize, window.Minimize));
             menu.Items.Add(MenuItem(Strings.WindowMaximize, window.Maximize));
+            if (App.VirtualDesktops is { } desktops)
+                foreach (var item in desktops.MenuItemsFor(window.Handle)) menu.Items.Add(item);
             menu.Items.Add(new Separator());
             menu.Items.Add(MenuItem(Strings.WindowClose, window.Close));
         }
@@ -944,8 +1006,8 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void UpdateWidgetsInfo()
     {
-        var weather = OnlineFeeds.Weather;
-        var news = OnlineFeeds.Headlines;
+        var weather = OnlineFeeds.ButtonWeather;
+        var news = OnlineFeeds.ButtonHeadlines;
         // A bar at a side: only the weather's picture and degrees; the headlines are in the tooltip.
         var any = weather is not null || (news.Count > 0 && !IsVertical);
         WidgetsInfo.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
@@ -979,8 +1041,8 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void ShowHeadline(bool animate)
     {
-        var weather = OnlineFeeds.Weather;
-        var news = OnlineFeeds.Headlines;
+        var weather = OnlineFeeds.ButtonWeather;
+        var news = OnlineFeeds.ButtonHeadlines;
         HeadlineLine.Text = news.Count > 0 ? news[_headlineAt].Title : "";
         var tip = weather is null ? "" : $"{weather.Place}: {weather.Degrees} {weather.Sky}";
         if (news.Count > 0) tip += (tip.Length > 0 ? Environment.NewLine : "") + news[_headlineAt].Title;
@@ -1169,6 +1231,7 @@ public partial class TaskbarWindow : AppBarWindow
         else ArrangeItems();
         _tooltipDay = default;
         UpdateClock();
+        UpdateWidgetsInfo();
     }
 
     /// <summary>Battery icon, or percentage instead of it (a choice in settings and in the button's right-click menu).</summary>
@@ -1230,6 +1293,9 @@ public partial class TaskbarWindow : AppBarWindow
         NewDesk.Core.BarItem.Widgets => WidgetsButton,
         NewDesk.Core.BarItem.CustomText => CustomText,
         NewDesk.Core.BarItem.Notifications => NotificationTicker,
+        NewDesk.Core.BarItem.ShowDesktop => ShowDesktopButton,
+        NewDesk.Core.BarItem.CloseAll => CloseAllButton,
+        NewDesk.Core.BarItem.FileSearch => FileSearchButton,
         _ => ClockDate,
     };
 
@@ -1258,6 +1324,8 @@ public partial class TaskbarWindow : AppBarWindow
         StartZone.Children.Clear();
         MainZone.Children.Clear();
         CornerZone.Children.Clear();
+        _segmentItems.Clear();
+        _segmentZone.Clear();
         CustomText.Text = UiSettings.Current.TaskbarText?.Trim() ?? "";
         _quickButtons.Clear();
         _clockButtons.Clear();
@@ -1270,14 +1338,17 @@ public partial class TaskbarWindow : AppBarWindow
         {
             foreach (var segment in NewDesk.Core.TaskbarLayout.Segments(layout, zone, IsAvailable))
             {
-                if (segment.IsQuickSettings) panel.Children.Add(QuickSettingsButton(segment.Items));
-                else if (segment.IsClock) panel.Children.Add(ClockButton(segment.Items));
+                FrameworkElement added;
+                if (segment.IsQuickSettings) panel.Children.Add(added = QuickSettingsButton(segment.Items));
+                else if (segment.IsClock) panel.Children.Add(added = ClockButton(segment.Items));
                 else
                 {
-                    var part = Part(segment.Items[0]);
+                    var part = added = Part(segment.Items[0]);
                     part.Margin = segment.Items[0] == NewDesk.Core.BarItem.Language ? (IsVertical ? new Thickness(0, 4, 0, 0) : new Thickness(4, 0, 0, 0)) : part.Margin;
                     panel.Children.Add(part);
                 }
+                _segmentItems[added] = [.. segment.Items];
+                _segmentZone[added] = zone;
             }
         }
 
@@ -1286,6 +1357,7 @@ public partial class TaskbarWindow : AppBarWindow
         if (IsVertical)
         {
             ArrangeDown(settings);
+            RefreshEditFrames();
             UpdateQuickSettingsTooltips();
             UpdateUnread();
             _tooltipDay = default;
@@ -1345,6 +1417,7 @@ public partial class TaskbarWindow : AppBarWindow
         UpdateQuickSettingsTooltips();
         UpdateUnread();
         _tooltipDay = default;
+        RefreshEditFrames();
     }
 
     /// <summary>
@@ -1425,8 +1498,12 @@ public partial class TaskbarWindow : AppBarWindow
             list.MaxWidth = across;
             list.HorizontalAlignment = HorizontalAlignment.Center;
         }
-        foreach (var button in new[] { StartButton, ControlCenterButton, SettingsButton, WidgetsButton })
+        foreach (var button in new[] { StartButton, ControlCenterButton, SettingsButton, WidgetsButton, CloseAllButton, FileSearchButton })
             button.Margin = new Thickness(0, 2, 0, 2);
+        // The sliver lies across a bar at the side of the screen.
+        ShowDesktopButton.Width = double.NaN;
+        ShowDesktopButton.Height = 12;
+        ShowDesktopButton.Margin = new Thickness(0, 4, 0, 0);
         CustomText.TextWrapping = TextWrapping.Wrap;
         CustomText.TextAlignment = TextAlignment.Center;
         CustomText.FontSize = 11;

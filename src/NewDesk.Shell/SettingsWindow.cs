@@ -28,8 +28,10 @@ public sealed class SettingsWindow : Window
     public SettingsWindow()
     {
         Title = Strings.NewDeskSettings;
-        Width = 940;
-        Height = 780;
+        // Never bigger than the screen's free area (a small or scaled screen had the bottom cut off).
+        var area = SystemParameters.WorkArea;
+        Width = Math.Min(940, Math.Max(560, area.Width - 40));
+        Height = Math.Min(780, Math.Max(420, area.Height - 40));
         MinWidth = 560;
         MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -84,7 +86,7 @@ public sealed class SettingsWindow : Window
         styles.Children.Add(StyleCard(ShellStyle.Windows11, Strings.SetStyleWindows, Strings.SetStyleWindowsHint, s.Style == ShellStyle.Windows11, enabled: true));
         styles.Children.Add(StyleCard(ShellStyle.Material, Strings.SetStyleMaterial, Strings.SetStyleMaterialHint, s.Style == ShellStyle.Material, enabled: true));
         styles.Children.Add(StyleCard(ShellStyle.Mac, Strings.SetStyleMac, Strings.SetStyleMacHint, s.Style == ShellStyle.Mac, enabled: true));
-        Section(Strings.SetStyle, styles);
+        Section(Strings.SetStyle, styles, "\uE771");
 
         // ---- Colours ----
         var modes = new StackPanel { Orientation = Orientation.Horizontal };
@@ -186,6 +188,20 @@ public sealed class SettingsWindow : Window
              (NewDesk.Core.BarDateMode.Hebrew, Strings.SetDateHebrew), (NewDesk.Core.BarDateMode.Both, Strings.SetDateBoth)],
             s.TaskbarDate, value => { UiSettings.Current.TaskbarDate = value; UiSettings.Save(); }));
         bar.Children.Add(new TextBlock { Text = Strings.SetDateHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+        bar.Children.Add(Toggle(Strings.SetHebrewCalendar, null, s.HebrewCalendar,
+            on => { UiSettings.Current.HebrewCalendar = on; UiSettings.Save(); }, top: 14));
+        bar.Children.Add(Toggle(Strings.SetOnlyOwnPopups, Strings.SetOnlyOwnPopupsHint, s.OnlyOwnPopups,
+            on => { UiSettings.Current.OnlyOwnPopups = on; UiSettings.Save(); App.ApplyPopupChoice(); }, top: 14));
+        bar.Children.Add(Label(Strings.SetPopupSeconds, top: 14));
+        bar.Children.Add(Choice(
+            new[] { 1, 3, 5, 6, 10, 15, 30, 60, 90, 120 }.Select(n => (n, n < 60 ? string.Format(CultureInfo.CurrentCulture, Strings.SetSecondsN, n)
+                : n == 60 ? Strings.SetOneMinute : n == 90 ? Strings.SetMinuteHalf : Strings.SetTwoMinutes)).ToArray(),
+            new[] { 1, 3, 5, 6, 10, 15, 30, 60, 90, 120 }.Contains(s.PopupSeconds) ? s.PopupSeconds : 6,
+            value => { UiSettings.Current.PopupSeconds = value; UiSettings.Save(); }));
+        bar.Children.Add(Toggle(Strings.SetCloseAllAsk, null, s.CloseAllAsk,
+            on => { UiSettings.Current.CloseAllAsk = on; UiSettings.Save(); }, top: 14));
+        bar.Children.Add(Toggle(Strings.SetBatteryPercent, null, s.BatteryPercent,
+            on => { UiSettings.Current.BatteryPercent = on; UiSettings.Save(); }, top: 12));
         Section(s.Style == ShellStyle.Mac ? Strings.SetDock : Strings.SetTaskbar, Card(bar), "\uE7C4");
 
         // ---- The widgets button ----
@@ -194,6 +210,11 @@ public sealed class SettingsWindow : Window
             on => { UiSettings.Current.WidgetsWindowsBoard = on; UiSettings.Save(); }));
         widgets.Children.Add(Toggle(Strings.SetWidgetsOnline, Strings.SetWidgetsOnlineHint, s.WidgetsOnline,
             on => { UiSettings.Current.WidgetsOnline = on; UiSettings.Save(); }, top: 12));
+        // Each place on its own: the button, the board.
+        widgets.Children.Add(Toggle(Strings.SetButtonWeather, null, s.ButtonWeather, on => { UiSettings.Current.ButtonWeather = on; UiSettings.Save(); }, top: 10));
+        widgets.Children.Add(Toggle(Strings.SetButtonNews, null, s.ButtonNews, on => { UiSettings.Current.ButtonNews = on; UiSettings.Save(); }, top: 6));
+        widgets.Children.Add(Toggle(Strings.SetBoardWeather, null, s.BoardWeather, on => { UiSettings.Current.BoardWeather = on; UiSettings.Save(); }, top: 6));
+        widgets.Children.Add(Toggle(Strings.SetBoardNews, null, s.BoardNews, on => { UiSettings.Current.BoardNews = on; UiSettings.Save(); }, top: 6));
         widgets.Children.Add(Label(Strings.SetWeatherPlace, top: 16));
         // A town from the list, or any other place typed in.
         var town = new ComboBox
@@ -316,6 +337,11 @@ public sealed class SettingsWindow : Window
 
         // ---- Desktop ----
         var desk = new StackPanel();
+        var desktopToggle = Toggle(Strings.SetDesktop, App.IsOnlyShell ? Strings.DesktopNeededMessage : Strings.SetDesktopHint,
+            ((App)Application.Current).IsDesktopEnabled, ((App)Application.Current).SetDesktopEnabled);
+        desktopToggle.IsEnabled = !App.IsOnlyShell;
+        desk.Children.Add(desktopToggle);
+        desk.Children.Add(new Border { Height = 12 });
         desk.Children.Add(Toggle(Strings.SetCheckBoxes, Strings.SetCheckBoxesHint, s.DesktopCheckBoxes,
             on => { UiSettings.Current.DesktopCheckBoxes = on; UiSettings.Save(); }));
         desk.Children.Add(Toggle(Strings.SetAlignGrid, Strings.SetAlignGridHint, s.DesktopAlignToGrid,
@@ -343,7 +369,7 @@ public sealed class SettingsWindow : Window
         drawer.Children.Add(Choice(
             UiSettings.DrawerIconSizes.Select(size => (size, size switch
             {
-                40 => $"{size} ({Strings.SetIconSmall})",
+                28 => $"{size} ({Strings.SetIconSmall})",
                 52 => $"{size} ({Strings.SetHeightNormal})",
                 68 => $"{size} ({Strings.SetIconLarge})",
                 _ => size.ToString(CultureInfo.CurrentCulture),
@@ -353,17 +379,10 @@ public sealed class SettingsWindow : Window
             on => { UiSettings.Current.DrawerLabels = on; UiSettings.Save(); }, top: 16));
         drawer.Children.Add(Toggle(Strings.SetAllAppsGrid, Strings.SetAllAppsGridHint, s.StartAllAppsGrid,
             on => { UiSettings.Current.StartAllAppsGrid = on; SaveLook(); }, top: 12));
-        Section(Strings.SetDrawer, Card(drawer), "\uE71D");
+        // Android calls it the app drawer; in the other looks it is Start.
+        Section(s.Style == ShellStyle.Material ? Strings.SetDrawer : Strings.ItemStart, Card(drawer), "\uE71D");
 
-        // ---- What used to be in right-click menus ----
         var app = (App)Application.Current;
-        var more = new StackPanel();
-        more.Children.Add(Toggle(Strings.SetDesktop, Strings.SetDesktopHint, app.IsDesktopEnabled, app.SetDesktopEnabled));
-        more.Children.Add(Toggle(Strings.SetBatteryPercent, null, s.BatteryPercent,
-            on => { UiSettings.Current.BatteryPercent = on; UiSettings.Save(); }, top: 12));
-        more.Children.Add(Toggle(Strings.SetHebrewCalendar, null, s.HebrewCalendar,
-            on => { UiSettings.Current.HebrewCalendar = on; UiSettings.Save(); }, top: 12));
-        Section(Strings.SetGeneral, Card(more), "\uE713");
 
         // ---- NewDesk as Windows' shell, and Files ----
         var shell = new StackPanel();
@@ -375,6 +394,13 @@ public sealed class SettingsWindow : Window
             : NewDesk.Core.LogonShell.IsExplorer(current) ? Strings.SetShellNowExplorer
             : Strings.SetShellOther + current;
         shell.Children.Add(new TextBlock { Text = status, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        shell.Children.Add(Label(Strings.SetShellTools, top: 14));
+        shell.Children.Add(Label(Strings.SetShellClipboard, top: 6));
+        shell.Children.Add(Choice([(true, Strings.SetShellToolNewDesk), (false, Strings.SetShellToolWindows)], s.ShellOwnClipboard,
+            own => { UiSettings.Current.ShellOwnClipboard = own; UiSettings.Save(); }));
+        shell.Children.Add(Label(Strings.SetShellSnip, top: 6));
+        shell.Children.Add(Choice([(true, Strings.SetShellToolNewDesk), (false, Strings.SetShellToolWindows)], s.ShellOwnSnip,
+            own => { UiSettings.Current.ShellOwnSnip = own; UiSettings.Save(); }));
         shell.Children.Add(new TextBlock { Text = Strings.SetShellHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10) });
         var shellButtons = new WrapPanel();
         if (!set) shellButtons.Children.Add(PlainButton(Strings.SetShellMake, MakeShell));
@@ -386,6 +412,125 @@ public sealed class SettingsWindow : Window
         filesToggle.IsEnabled = files;
         shell.Children.Add(filesToggle);
         Section(Strings.SetShell, Card(shell), "\uE756");
+
+        // ---- Clipboard history ----
+        var clip = new StackPanel();
+        clip.Children.Add(Toggle(Strings.SetClipboardOn, Strings.SetClipboardOnHint, s.ClipboardHistory,
+            on => { UiSettings.Current.ClipboardHistory = on; UiSettings.Save(); }));
+        clip.Children.Add(Label(Strings.SetClipboardDays, top: 14));
+        clip.Children.Add(Choice(
+            [(1, Strings.SetClipboardDay), (7, Strings.SetClipboardWeek), (30, Strings.SetClipboardMonth), (90, Strings.SetClipboard3Months),
+             (365, Strings.SetClipboardYear), (0, Strings.SetClipboardForever)],
+            UiSettings.ClipboardKeepChoices.Contains(s.ClipboardKeepDays) ? s.ClipboardKeepDays : 30,
+            value => { UiSettings.Current.ClipboardKeepDays = value; UiSettings.Save(); ClipboardService.Current?.CleanUp(); }));
+        clip.Children.Add(Toggle(Strings.SetClipboardImages, null, s.ClipboardImages,
+            on => { UiSettings.Current.ClipboardImages = on; UiSettings.Save(); }, top: 10));
+        clip.Children.Add(Toggle(Strings.SetClipboardScreenshots, Strings.SetClipboardScreenshotsHint, s.ClipboardScreenshotsFolder,
+            on => { UiSettings.Current.ClipboardScreenshotsFolder = on; UiSettings.Save(); }, top: 12));
+        clip.Children.Add(Toggle(Strings.SetClipboardWinV, Strings.SetClipboardWinVHint, s.ClipboardWinV,
+            on => { UiSettings.Current.ClipboardWinV = on; UiSettings.Save(); }, top: 12));
+        var clipButtons = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+        clipButtons.Children.Add(PlainButton(Strings.SetClipboardOpen, () => app.ToggleClipboard()));
+        clipButtons.Children.Add(PlainButton(Strings.SetClipboardClear, () => ClipboardService.Current?.ClearUnpinned()));
+        clip.Children.Add(clipButtons);
+        Section(Strings.SetClipboard, Card(clip), "\uE77F");
+
+        var snip = new StackPanel();
+        snip.Children.Add(Toggle(Strings.SetSnipOn, Strings.SetSnipOnHint, s.OwnSnip,
+            on => { UiSettings.Current.OwnSnip = on; UiSettings.Save(); }));
+        var snipButtons = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+        snipButtons.Children.Add(PlainButton(Strings.SnipTitle, () => SnipWindow.Start()));
+        snip.Children.Add(snipButtons);
+        Section(Strings.SetSnip, Card(snip), "\uE7C5");
+
+        // ---- File search (the name index) ----
+        var search = new StackPanel();
+        var indexCount = new TextBlock { FontSize = 12, Foreground = _theme.SubtleText, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap };
+        void ShowCount() => indexCount.Text = FileIndexService.Index is { } ix
+            ? string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.FsIndexed, ix.Count)
+              + (FileIndexService.Scanning ? "  ·  " + string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.FsScanning, FileIndexService.ScanCount) : "")
+            : FileIndexService.Scanning ? string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.FsScanningFirst, FileIndexService.ScanCount) : "";
+        search.Children.Add(Toggle(Strings.SetFileIndexOn, Strings.SetFileIndexOnHint, s.FileIndex, on =>
+        {
+            UiSettings.Current.FileIndex = on;
+            UiSettings.Save();
+            if (on) FileIndexService.Start(); else FileIndexService.Stop();
+            ShowCount();
+        }));
+        search.Children.Add(indexCount);
+        ShowCount();
+        void OnIndex() => Dispatcher.BeginInvoke(ShowCount, System.Windows.Threading.DispatcherPriority.Background);
+        FileIndexService.Changed += OnIndex;
+        Closed += (_, _) => FileIndexService.Changed -= OnIndex;
+
+        search.Children.Add(Label(Strings.SetFileSearchKey, top: 14));
+        var keyRow = new WrapPanel();
+        var keyButton = new Button { Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0), MinWidth = 140, FlowDirection = FlowDirection.LeftToRight };
+        var keyNote = new TextBlock { FontSize = 12, Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
+        var recording = false;
+        void ShowKey() => keyButton.Content = FileSearchWindow.KeyText(UiSettings.Current.FileSearchModifiers, UiSettings.Current.FileSearchKey);
+        void SetKey(uint modifiers, uint key)
+        {
+            UiSettings.Current.FileSearchModifiers = modifiers;
+            UiSettings.Current.FileSearchKey = key;
+            UiSettings.Save();
+            var ok = app.ApplyFileSearchKey();
+            keyNote.Text = Strings.SetFileSearchKeyTaken;
+            keyNote.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
+            ShowKey();
+        }
+        ShowKey();
+        keyButton.Click += (_, _) =>
+        {
+            recording = true;
+            keyButton.Content = Strings.SetFileSearchKeyPress;
+            keyButton.Focus();
+        };
+        keyButton.LostKeyboardFocus += (_, _) => { if (recording) { recording = false; ShowKey(); } };
+        keyButton.PreviewKeyDown += (_, e) =>
+        {
+            if (!recording) return;
+            e.Handled = true;
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key == Key.Escape) { recording = false; ShowKey(); return; }
+            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
+            uint modifiers = 0;
+            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) modifiers |= GlobalHotkey.Control;
+            if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0) modifiers |= GlobalHotkey.Alt;
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) modifiers |= GlobalHotkey.Shift;
+            if (Keyboard.IsKeyDown(Key.LWin) || Keyboard.IsKeyDown(Key.RWin)) modifiers |= GlobalHotkey.Win;
+            // A plain letter alone would be taken from every program: only F-keys may go without Ctrl/Alt/Win.
+            if ((modifiers & ~GlobalHotkey.Shift) == 0 && key is not (>= Key.F1 and <= Key.F24)) return;
+            recording = false;
+            SetKey(modifiers, (uint)KeyInterop.VirtualKeyFromKey(key));
+        };
+        keyRow.Children.Add(keyButton);
+        keyRow.Children.Add(PlainButton(Strings.SetFileSearchKeyClear, () => SetKey(0, 0)));
+        search.Children.Add(keyRow);
+        search.Children.Add(keyNote);
+        search.Children.Add(Toggle(Strings.SetFsFoldersFirst, null, s.FileSearchFoldersFirst,
+            on => { UiSettings.Current.FileSearchFoldersFirst = on; UiSettings.Save(); }, top: 14));
+        search.Children.Add(Toggle(Strings.SetFsSkipHidden, null, s.FileSearchSkipHidden,
+            on => { UiSettings.Current.FileSearchSkipHidden = on; UiSettings.Save(); }, top: 10));
+        search.Children.Add(FolderList(Strings.SetFsExclude, () => UiSettings.Current.FileSearchExclude, FileIndexService.Rebuild));
+        search.Children.Add(FolderList(Strings.SetFsOnly, () => UiSettings.Current.FileSearchOnly, null));
+        var searchButtons = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+        searchButtons.Children.Add(PlainButton(Strings.SetFileSearchOpen, () => FileSearchWindow.Open()));
+        searchButtons.Children.Add(PlainButton(Strings.SetFileSearchRebuild, FileIndexService.Rebuild));
+        search.Children.Add(searchButtons);
+        Section(Strings.SetFileSearch, Card(search), "\uE721");
+
+        // ---- Store apps that start with the computer ----
+        var startup = new StackPanel();
+        startup.Children.Add(Toggle(Strings.SetStartupStore, Strings.SetStartupStoreHint, s.StartStoreApps,
+            on => { UiSettings.Current.StartStoreApps = on; UiSettings.Save(); }));
+        if (!App.IsOnlyShell)
+            startup.Children.Add(new TextBlock { Text = Strings.SetStartupOnlyShell, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
+        var startupList = new StackPanel { Margin = new Thickness(24, 12, 0, 0) };
+        startupList.Children.Add(new TextBlock { Text = Strings.SetStartupLoading, Foreground = _theme.SubtleText });
+        startup.Children.Add(startupList);
+        Section(Strings.SetStartup, Card(startup), "\uE7E8");
+        _ = FillStartupList(startupList);
 
         // ---- Backup ----
         var backup = new StackPanel();
@@ -412,7 +557,7 @@ public sealed class SettingsWindow : Window
 
     private readonly StackPanel _itemRows = new() { Margin = new Thickness(0, 0, 0, 12) };
 
-    private static string ItemName(NewDesk.Core.BarItem item) => item switch
+    internal static string ItemName(NewDesk.Core.BarItem item) => item switch
     {
         NewDesk.Core.BarItem.Start => Strings.ItemStart,
         NewDesk.Core.BarItem.Apps => Strings.ItemApps,
@@ -428,6 +573,9 @@ public sealed class SettingsWindow : Window
         NewDesk.Core.BarItem.Widgets => Strings.ItemWidgets,
         NewDesk.Core.BarItem.CustomText => Strings.ItemCustomText,
         NewDesk.Core.BarItem.Notifications => Strings.ItemNotifications,
+        NewDesk.Core.BarItem.ShowDesktop => Strings.ItemShowDesktop,
+        NewDesk.Core.BarItem.CloseAll => Strings.ItemCloseAll,
+        NewDesk.Core.BarItem.FileSearch => Strings.FsTitle,
         _ => Strings.ItemDate,
     };
 
@@ -721,13 +869,6 @@ public sealed class SettingsWindow : Window
     private void Section(string title, UIElement content, string glyph = "\uE713")
     {
         var heading = new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 8) };
-        if (title == Strings.SetStyle)
-        {
-            heading.Margin = new Thickness(2, 0, 0, 8);
-            _page.Children.Add(heading);
-            _page.Children.Add(content);
-            return;
-        }
         var page = new StackPanel { Margin = new Thickness(0, 0, 4, 24) };
         page.Children.Add(heading);
         page.Children.Add(content);
@@ -812,8 +953,9 @@ public sealed class SettingsWindow : Window
     private UIElement StyleCard(ShellStyle style, string title, string hint, bool selected, bool enabled)
     {
         var content = new StackPanel();
-        content.Children.Add(Preview(style));
-        content.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2) });
+        // The picture shrinks with the card when the window is narrow (it was cut off before).
+        content.Children.Add(new Viewbox { Child = Preview(style), Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly });
+        content.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2), TextWrapping = TextWrapping.Wrap });
         content.Children.Add(new TextBlock { Text = hint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap });
         var card = new Border
         {
@@ -944,6 +1086,40 @@ public sealed class SettingsWindow : Window
         catch { return Color.FromRgb(0x00, 0x67, 0xC0); }
     }
 
+    /// <summary>The Store apps with a startup task, each with its own on/off (read in the background).</summary>
+    private async Task FillStartupList(StackPanel list)
+    {
+        List<StoreStartupEntry> entries;
+        try { entries = await Task.Run(StoreStartupApps.Find); }
+        catch (Exception ex)
+        {
+            Log.Write($"Settings: Store startup apps could not be read: {ex.Message}");
+            entries = [];
+        }
+        list.Children.Clear();
+        if (entries.Count == 0)
+        {
+            list.Children.Add(new TextBlock { Text = Strings.SetStartupNone, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap });
+            return;
+        }
+        foreach (var entry in entries)
+        {
+            var hint = entry.ByPolicy ? Strings.SetStartupPolicy : entry.OnInWindows ? Strings.SetStartupWindowsOn : Strings.SetStartupWindowsOff;
+            var toggle = Toggle(entry.Name, hint, entry.WillStart, on =>
+            {
+                // Back to "as Windows says" when the choice matches it, so a later change in Windows counts again.
+                if (on == entry.OnInWindows) UiSettings.Current.StoreStartup.Remove(entry.Task.Key);
+                else UiSettings.Current.StoreStartup[entry.Task.Key] = on;
+                UiSettings.Save();
+            }, top: 8);
+            toggle.IsEnabled = !entry.ByPolicy;
+            list.Children.Add(toggle);
+        }
+    }
+
+    /// <summary>The next time the settings open, they open at this tab.</summary>
+    internal static void OpenNextAt(string title) => _lastSection = title;
+
     private UIElement Toggle(string text, string? hint, bool on, Action<bool> changed, double top = 0)
     {
         var box = new CheckBox { IsChecked = on, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, top, 0, 0) };
@@ -997,6 +1173,42 @@ public sealed class SettingsWindow : Window
             MessageBox.Show(this, Strings.ShellUninstallFailed, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
         else MessageBox.Show(this, Strings.SetShellBackDone, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
         Rebuild();
+    }
+
+    /// <summary>A list of folders the user picks (add with Windows' folder box, remove with a button).</summary>
+    private UIElement FolderList(string title, Func<List<string>> list, Action? changed)
+    {
+        var panel = new StackPanel();
+        void Fill()
+        {
+            panel.Children.Clear();
+            panel.Children.Add(Label(title, top: 16));
+            foreach (var folder in list().ToList())
+            {
+                var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+                var remove = new Button { Content = Strings.SetFsRemove, Padding = new Thickness(10, 2, 10, 2) };
+                remove.Click += (_, _) => { list().Remove(folder); UiSettings.Save(); changed?.Invoke(); Fill(); };
+                DockPanel.SetDock(remove, Dock.Right);
+                row.Children.Add(remove);
+                row.Children.Add(new TextBlock { Text = folder, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FlowDirection = FlowDirection.LeftToRight, TextAlignment = TextAlignment.Right });
+                panel.Children.Add(row);
+            }
+            var add = PlainButton(Strings.SetFsAddFolder, () =>
+            {
+                var dialog = new Microsoft.Win32.OpenFolderDialog { Multiselect = true };
+                if (dialog.ShowDialog(this) != true) return;
+                foreach (var folder in dialog.FolderNames)
+                    if (!list().Contains(folder, StringComparer.OrdinalIgnoreCase)) list().Add(folder);
+                UiSettings.Save();
+                changed?.Invoke();
+                Fill();
+            });
+            add.HorizontalAlignment = HorizontalAlignment.Left;
+            add.Margin = new Thickness(0, 4, 0, 0);
+            panel.Children.Add(add);
+        }
+        Fill();
+        return panel;
     }
 
     private static Button PlainButton(string text, Action click)

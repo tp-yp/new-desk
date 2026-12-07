@@ -22,6 +22,11 @@ public sealed class GestureTracker
     private DateTimeOffset _since;
     private bool _done;
     private double _moved;
+    private int _lastCount;
+    private DateTimeOffset _quietUntil;
+
+    /// <summary>After a swipe, how long new touches are ignored: lifting the fingers one by one can look like a short swipe back.</summary>
+    private static readonly TimeSpan AfterSwipe = TimeSpan.FromMilliseconds(700);
 
     /// <param name="swipeShare">How far the fingers must travel, as a share of the pad's size.</param>
     public GestureTracker(double swipeShare = 0.18, TimeSpan? tapTime = null)
@@ -47,17 +52,25 @@ public sealed class GestureTracker
             _done = false;
             _fingers = 0;
             _moved = 0;
+            _lastCount = 0;
             return tap; // reported as the fingers lift
         }
 
         var x = fingers.Average(f => f.X);
         var y = fingers.Average(f => f.Y);
-        if (_start is null || count > _fingers)
+        if (_start is null || count != _lastCount)
         {
-            // A new touch, or another finger joined: start measuring from here.
-            if (_start is null) _since = now;
+            // A new touch, or a finger joined or lifted (the middle of a different set of fingers jumps):
+            // start measuring from here.
+            if (_start is null)
+            {
+                _since = now;
+                // Right after a swipe: the rest of that touch, not a new gesture.
+                if (now < _quietUntil) _done = true;
+            }
             _start = (x, y);
             _fingers = Math.Max(_fingers, count);
+            _lastCount = count;
             return null;
         }
         if (_done) return null;
@@ -67,6 +80,7 @@ public sealed class GestureTracker
         _moved = Math.Max(_moved, Math.Sqrt(dx * dx + dy * dy));
         if (Math.Max(Math.Abs(dx), Math.Abs(dy)) < _swipeShare) return null;
         _done = true;
+        _quietUntil = now + AfterSwipe;
         var direction = Math.Abs(dx) >= Math.Abs(dy)
             ? dx > 0 ? SwipeDirection.Right : SwipeDirection.Left
             : dy > 0 ? SwipeDirection.Down : SwipeDirection.Up;

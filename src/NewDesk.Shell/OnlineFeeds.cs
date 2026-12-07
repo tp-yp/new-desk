@@ -84,6 +84,14 @@ internal static class OnlineFeeds
     /// <summary>Raised on the UI thread when the weather or the headlines changed.</summary>
     public static event Action? Changed;
 
+    /// <summary>What the widgets button shows (each can be turned off on its own).</summary>
+    public static WeatherNow? ButtonWeather => UiSettings.Current.ButtonWeather ? Weather : null;
+    public static IReadOnlyList<Headline> ButtonHeadlines => UiSettings.Current.ButtonNews ? Headlines : [];
+
+    /// <summary>What the widgets board shows.</summary>
+    public static WeatherNow? BoardWeather => UiSettings.Current.BoardWeather ? Weather : null;
+    public static IReadOnlyList<Headline> BoardHeadlines => UiSettings.Current.BoardNews ? Headlines : [];
+
     /// <summary>Whether the user wants anything fetched at all.</summary>
     public static bool Enabled => UiSettings.Current.WidgetsOnline;
 

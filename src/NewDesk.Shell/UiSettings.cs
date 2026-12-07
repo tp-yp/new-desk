@@ -111,6 +111,18 @@ internal sealed class UiSettings
     /// <summary>The widgets button shows the weather and news headlines, read from the internet.</summary>
     public bool WidgetsOnline { get; set; } = true;
 
+    /// <summary>The widgets button shows the weather.</summary>
+    public bool ButtonWeather { get; set; } = true;
+
+    /// <summary>The widgets button shows the headlines in turn.</summary>
+    public bool ButtonNews { get; set; } = true;
+
+    /// <summary>The widgets board shows the weather.</summary>
+    public bool BoardWeather { get; set; } = true;
+
+    /// <summary>The widgets board shows the headlines.</summary>
+    public bool BoardNews { get; set; } = true;
+
     /// <summary>The place for the weather, as the user typed it (a city).</summary>
     public string? WeatherPlace { get; set; } = "ירושלים";
 
@@ -148,8 +160,23 @@ internal sealed class UiSettings
     /// <summary>Parts of the widgets board the user took off it ("Today", "Headlines", "Computer", "Notifications", "Notes").</summary>
     public List<string> WidgetsHidden { get; set; } = [];
 
+    /// <summary>The order of the widgets board's rows (keys); rows not named keep their place after these.</summary>
+    public List<string> WidgetsOrder { get; set; } = [];
+
+    /// <summary>Rows of two widgets whose two sides were swapped.</summary>
+    public List<string> WidgetsSwapped { get; set; } = [];
+
     /// <summary>Older versions' on/off for programs close together; read once into <see cref="TaskbarSpacing"/>.</summary>
     public bool TaskbarCompact { get; set; }
+
+    /// <summary>The "close all windows" button asks first (else it closes them at once).</summary>
+    public bool CloseAllAsk { get; set; } = true;
+
+    /// <summary>Only NewDesk's notification pop-ups: Windows' own are turned off while NewDesk runs.</summary>
+    public bool OnlyOwnPopups { get; set; } = true;
+
+    /// <summary>How long a notification pop-up stays (seconds, 1 to 120).</summary>
+    public int PopupSeconds { get; set; } = 6;
 
     /// <summary>How close together the program buttons are: 0 as Windows, 1 a little closer, 2 as close as they go.</summary>
     public int TaskbarSpacing { get; set; }
@@ -176,6 +203,59 @@ internal sealed class UiSettings
 
     /// <summary>Folders NewDesk opens go to Files when it is installed.</summary>
     public bool OpenFoldersInFiles { get; set; } = true;
+
+    /// <summary>While NewDesk is the shell: start the Store apps that start with the computer.</summary>
+    public bool StartStoreApps { get; set; } = true;
+
+    /// <summary>The user's own on/off for single Store apps' startup tasks (by "family/task"); missing: as Windows says.</summary>
+    public Dictionary<string, bool> StoreStartup { get; set; } = [];
+
+    /// <summary>NewDesk keeps a history of what is copied.</summary>
+    public bool ClipboardHistory { get; set; } = true;
+
+    /// <summary>Days an unpinned item stays in the clipboard history (0: no time limit).</summary>
+    public int ClipboardKeepDays { get; set; } = 30;
+
+    public static readonly int[] ClipboardKeepChoices = [1, 7, 30, 90, 365, 0];
+
+    /// <summary>Pictures (and screenshots) go into the history too.</summary>
+    public bool ClipboardImages { get; set; } = true;
+
+    /// <summary>New pictures in the Screenshots folder go into the history (also screenshots that were only saved).</summary>
+    public bool ClipboardScreenshotsFolder { get; set; } = true;
+
+    /// <summary>Win+V opens NewDesk's clipboard also while Explorer runs (while NewDesk is the shell it always does).</summary>
+    public bool ClipboardWinV { get; set; } = true;
+
+    /// <summary>Win+Shift+S and PrintScreen open NewDesk's snipping tool also while Explorer runs (while NewDesk is the shell they always do).</summary>
+    public bool OwnSnip { get; set; } = true;
+
+    /// <summary>While NewDesk is the only shell: Win+V opens NewDesk's clipboard history (off: Windows' own).</summary>
+    public bool ShellOwnClipboard { get; set; } = true;
+
+    /// <summary>While NewDesk is the only shell: Win+Shift+S and PrintScreen open NewDesk's snipping tool (off: Windows').</summary>
+    public bool ShellOwnSnip { get; set; } = true;
+
+    /// <summary>File search: every file name of the computer's drives kept in an index, so a search answers at once.</summary>
+    public bool FileIndex { get; set; } = true;
+
+    /// <summary>The keys that open file search (modifiers as RegisterHotKey takes them, and a virtual-key code; 0 = none).</summary>
+    public uint FileSearchModifiers { get; set; } = 0x2 | 0x1; // Ctrl+Alt
+
+    public uint FileSearchKey { get; set; } = 0x46; // F
+
+    /// <summary>File search: folders before files in the results.</summary>
+    public bool FileSearchFoldersFirst { get; set; } = true;
+
+    /// <summary>File search: hidden and system items (and the Windows folder) are left out.</summary>
+    public bool FileSearchSkipHidden { get; set; } = true;
+
+    /// <summary>File search: folders left out of the index.</summary>
+    public List<string> FileSearchExclude { get; set; } = [];
+
+    /// <summary>File search: when not empty, only these folders are searched.</summary>
+    public List<string> FileSearchOnly { get; set; } = [];
+
 
     /// <summary>Desktop icons snap to the grid. Off: they stay exactly where they are dropped.</summary>
     public bool DesktopAlignToGrid { get; set; } = true;
@@ -204,7 +284,7 @@ internal sealed class UiSettings
 
     /// <summary>Choices offered for the drawer's grid and icons.</summary>
     public static readonly int[] DrawerColumnChoices = [4, 5, 6, 7, 8];
-    public static readonly int[] DrawerIconSizes = [40, 46, 52, 60, 68];
+    public static readonly int[] DrawerIconSizes = [28, 34, 40, 46, 52, 60, 68];
 
     [System.Text.Json.Serialization.JsonIgnore]
     public int DrawerColumnsValid => DrawerColumnChoices.Contains(DrawerColumns) ? DrawerColumns : 5;
@@ -249,9 +329,14 @@ internal sealed class UiSettings
                     .Select(f => OnlineFeeds.NewsSites.FirstOrDefault(k => k.Name == f.Trim()).Url ?? (f.Trim() == "https://hm-news.co.il/feed/" ? "https://hm-news.co.il/feed" : f))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 loaded.WidgetsHidden ??= [];
+                loaded.WidgetsOrder ??= [];
+                loaded.FileSearchExclude ??= [];
+                loaded.FileSearchOnly ??= [];
+                loaded.WidgetsSwapped ??= [];
                 loaded.MoreNewsFeeds ??= [];
                 loaded.GlassByLook ??= [];
                 loaded.SavedTexts ??= [];
+                loaded.StoreStartup ??= [];
                 loaded.AppIcons = new Dictionary<string, string>(loaded.AppIcons ?? [], StringComparer.OrdinalIgnoreCase);
                 // "Programs close together" was on or off; now there is a middle step.
                 if (loaded.TaskbarCompact)

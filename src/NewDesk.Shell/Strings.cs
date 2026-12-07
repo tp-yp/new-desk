@@ -1,7 +1,7 @@
 namespace NewDesk.Shell;
 
 /// <summary>User-facing text (Hebrew). Kept in one place for later localization.</summary>
-internal static class Strings
+internal static partial class Strings
 {
     public const string AppName = "NewDesk";
     public const string MenuTaskManager = "מנהל המשימות";
@@ -169,7 +169,11 @@ internal static class Strings
     public const string SetWidgets = "לוח הווידג'טים";
     public const string SetWidgetsWindows = "הלחצן פותח את לוח הווידג'טים של Windows";
     public const string SetWidgetsWindowsHint = "כשאקספלורר לא רץ (החלפה מלאה), או כשהאפשרות כבויה, נפתח הלוח של NewDesk.";
-    public const string SetWidgetsOnline = "מזג אוויר וכותרות על הלחצן";
+    public const string SetWidgetsOnline = "להביא מזג אוויר וכותרות מהאינטרנט";
+    public const string SetButtonWeather = "מזג אוויר על הלחצן";
+    public const string SetButtonNews = "כותרות חדשות על הלחצן";
+    public const string SetBoardWeather = "מזג אוויר בלוח הווידג'טים";
+    public const string SetBoardNews = "כותרות חדשות בלוח הווידג'טים";
     public const string SetWidgetsOnlineHint = "NewDesk מביא אותם מהאינטרנט כל רבע שעה: מזג האוויר מ-Open-Meteo (חינמי, בלי חשבון, נשלח רק שם העיר), הכותרות מאתר החדשות שבחרתם.";
     public const string SetWeatherPlace = "עיר למזג האוויר";
     public const string SetNewsSite = "אתרי החדשות"; // several can be chosen
@@ -179,7 +183,11 @@ internal static class Strings
     public const string SetNewsMinutesHint = "כל מספר, גם חלקי (למשל 0.5 לחצי דקה). לכל הפחות פעם ב-5 שניות.";
     public const string WidgetsEdit = "עריכה";
     public const string WidgetsEditDone = "סיום";
-    public const string WidgetsEditHint = "לחצו על העין כדי להסתיר חלק או להחזיר אותו.";
+    public const string WidgetsEditHint = "העין מסתירה חלק או מחזירה אותו. החצים מעל כל שורה משנים את הסדר, ואפשר גם לגרור את השורה בידית.";
+    public const string WidgetsMoveUp = "הזז למעלה";
+    public const string WidgetsMoveDown = "הזז למטה";
+    public const string WidgetsSwap = "החלף צדדים";
+    public const string WidgetsDragRow = "גרור כדי להזיז";
     public const string WidgetsToday = "היום";
     public const string WidgetsHide = "הסתר";
     public const string WidgetsShow = "הצג";

@@ -35,7 +35,8 @@ internal static partial class WidgetViews
     public static readonly WidgetKind[] Offered =
     [
         WidgetKind.Clock, WidgetKind.Today, WidgetKind.Zmanim, WidgetKind.Reminders, WidgetKind.Timer, WidgetKind.Weather,
-        WidgetKind.Headlines, WidgetKind.Pictures, WidgetKind.Computer, WidgetKind.Notifications, WidgetKind.Notes,
+        WidgetKind.Headlines, WidgetKind.Pictures, WidgetKind.Media, WidgetKind.Battery, WidgetKind.Computer,
+        WidgetKind.Notifications, WidgetKind.Notes,
     ];
 
     public static string NameOf(WidgetKind kind) => kind switch
@@ -51,6 +52,8 @@ internal static partial class WidgetViews
         WidgetKind.Timer => Strings.WidgetTimer,
         WidgetKind.Zmanim => Strings.WidgetZmanim,
         WidgetKind.Pictures => Strings.WidgetPictures,
+        WidgetKind.Media => Strings.WidgetMedia,
+        WidgetKind.Battery => Strings.WidgetBattery,
         _ => kind.ToString(),
     };
 
@@ -67,6 +70,8 @@ internal static partial class WidgetViews
         WidgetKind.Timer => "",
         WidgetKind.Zmanim => "\uE706",
         WidgetKind.Pictures => "\uE91B",
+        WidgetKind.Media => "\uE8D6",
+        WidgetKind.Battery => "\uE83F",
         _ => "",
     };
 
@@ -87,6 +92,8 @@ internal static partial class WidgetViews
             WidgetKind.Timer => new TimerView(small),
             WidgetKind.Zmanim => ZmanimView(small),
             WidgetKind.Pictures => new PicturesView(widget, small, changed),
+            WidgetKind.Media => MediaView(small),
+            WidgetKind.Battery => BatteryView(small),
             _ => new TextBlock { Text = widget.Kind.ToString() },
         };
     }

@@ -30,6 +30,12 @@ public enum BarItem
     CustomText,
     /// <summary>The newest notifications in short, one after the other when there are several.</summary>
     Notifications,
+    /// <summary>A thin button at the very end of the bar that shows the desktop (and brings the windows back), as in Windows.</summary>
+    ShowDesktop,
+    /// <summary>A button that closes every open program window (after asking).</summary>
+    CloseAll,
+    /// <summary>A button with a magnifying glass that opens NewDesk's file search.</summary>
+    FileSearch,
 }
 
 /// <summary>
@@ -97,6 +103,7 @@ public static class TaskbarLayout
         new(BarItem.Widgets, BarZone.Start, true),
         new(BarItem.CustomText, BarZone.Start, false),
         new(BarItem.Start, BarZone.Main, true),
+        new(BarItem.FileSearch, BarZone.Main, false),
         new(BarItem.Apps, BarZone.Main, true),
         new(BarItem.Notifications, BarZone.Corner, true),
         new(BarItem.TrayArrow, BarZone.Corner, true),
@@ -109,6 +116,8 @@ public static class TaskbarLayout
         new(BarItem.Date, BarZone.Corner, true),
         new(BarItem.ControlCenter, BarZone.Corner, false),
         new(BarItem.Settings, BarZone.Corner, false),
+        new(BarItem.CloseAll, BarZone.Corner, false),
+        new(BarItem.ShowDesktop, BarZone.Corner, false),
     ];
 
     /// <summary>
@@ -128,8 +137,11 @@ public static class TaskbarLayout
         new(BarItem.Language, BarZone.TopLeft, true),
         new(BarItem.TrayIcons, BarZone.TopLeft, true),
         new(BarItem.TrayArrow, BarZone.TopLeft, true),
+        new(BarItem.CloseAll, BarZone.TopLeft, false),
+        new(BarItem.FileSearch, BarZone.TopLeft, false),
         new(BarItem.Date, BarZone.TopRight, true),
         new(BarItem.Time, BarZone.TopRight, true),
+        new(BarItem.ShowDesktop, BarZone.TopRight, false),
         new(BarItem.CustomText, BarZone.TopCenter, false),
         new(BarItem.Notifications, BarZone.TopCenter, true),
     ];
@@ -206,6 +218,25 @@ public static class TaskbarLayout
         list.RemoveAt(at);
         var end = list.FindLastIndex(s => s.Zone == slot.Zone);
         list.Insert(end + 1, slot);
+        return list;
+    }
+
+    /// <summary>
+    /// Moves items (kept together, in their order) into a part of the bar, just before another item of that
+    /// part, or to its end when <paramref name="before"/> is null. The program buttons stay in the main part.
+    /// </summary>
+    public static List<BarSlot> MoveBefore(IReadOnlyList<BarSlot> layout, IReadOnlyList<BarItem> items, BarZone zone, BarItem? before)
+    {
+        var list = layout.ToList();
+        if (items.Contains(BarItem.Apps) && list.FirstOrDefault(s => s.Item == BarItem.Apps) is { } apps && apps.Zone != zone) return list;
+        if (before is { } b && items.Contains(b)) return list;
+        var moving = items.Select(i => list.FirstOrDefault(s => s.Item == i)).Where(s => s is not null).Select(s => s! with { Zone = zone }).ToList();
+        if (moving.Count == 0) return list;
+        list.RemoveAll(s => items.Contains(s.Item));
+        var at = before is { } target ? list.FindIndex(s => s.Item == target && s.Zone == zone) : -1;
+        if (at < 0) at = list.FindLastIndex(s => s.Zone == zone) + 1;
+        if (at <= 0 && list.Count > 0 && list.FindLastIndex(s => s.Zone == zone) < 0) at = list.Count;
+        list.InsertRange(at, moving);
         return list;
     }
 

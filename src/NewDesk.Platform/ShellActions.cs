@@ -82,6 +82,14 @@ public static partial class ShellActions
         return GetClassName(hwnd, name, name.Capacity) > 0 && name.ToString() is not ("Progman" or "WorkerW" or "Shell_TrayWnd");
     }
 
+    /// <summary>A window's class name, for the log.</summary>
+    public static string ClassOf(nint hwnd)
+    {
+        if (hwnd == 0) return "(none)";
+        var name = new StringBuilder(64);
+        return GetClassName(hwnd, name, name.Capacity) > 0 ? name.ToString() : "?";
+    }
+
     private delegate bool EnumProc(nint hwnd, nint data);
 
 #pragma warning disable SYSLIB1054 // classic marshalling for the callback and the string builder

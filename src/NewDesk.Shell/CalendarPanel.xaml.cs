@@ -84,7 +84,6 @@ internal static class NotificationCenter
 
     private static readonly List<NotificationEntry> Balloons = [];
     private static readonly Dictionary<string, (string Name, ImageSource? Icon)> Apps = new(StringComparer.OrdinalIgnoreCase);
-    private static List<long> _inStore = [];
     private static bool _storeReadable;
     private static DateTime _lastOpened = DateTime.Now;
     private static DispatcherTimer? _debounce;
@@ -155,7 +154,8 @@ internal static class NotificationCenter
                     Publish(Balloons);
                     return;
                 }
-                _inStore = toasts.Select(x => x.Id).ToList();
+                // A read that started before a dismiss still holds that toast: leave it out.
+                toasts = toasts.Where(x => !WindowsNotifications.IsDismissed(x.Id)).ToList();
                 if (toasts.Any(x => x.Arrived > _lastOpened)) HasUnread = true;
                 var entries = toasts.Select(x =>
                 {
@@ -222,7 +222,7 @@ internal static class NotificationCenter
 
     public static void Remove(NotificationEntry entry)
     {
-        if (entry.StoreId is { } id) WindowsNotifications.Dismiss([id], _inStore);
+        if (entry.StoreId is { } id) WindowsNotifications.Dismiss([id]);
         Balloons.Remove(entry);
         Entries.Remove(entry);
         Changed?.Invoke();
@@ -230,7 +230,7 @@ internal static class NotificationCenter
 
     public static void Clear()
     {
-        WindowsNotifications.Dismiss(Entries.Where(e => e.StoreId is not null).Select(e => e.StoreId!.Value).ToList(), _inStore);
+        WindowsNotifications.Dismiss(Entries.Where(e => e.StoreId is not null).Select(e => e.StoreId!.Value).ToList());
         Balloons.Clear();
         Entries.Clear();
         HasUnread = false;

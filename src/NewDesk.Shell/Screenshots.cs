@@ -80,6 +80,7 @@ internal static class Screenshots
                 }
                 DesktopExtras(Path.Combine(folder, $"{tag}-desktop-widgets.png"), picture);
                 Switcher(Path.Combine(folder, $"{tag}-alttab.png"), picture);
+                ShellGaps(folder, tag, picture);
                 if (style != ShellStyle.Mac)
                 {
 
@@ -413,6 +414,73 @@ internal static class Screenshots
         window.Show();
         Save(window, file);
         window.Close();
+    }
+
+    /// <summary>The clipboard history (both tabs), the volume and brightness indicator, and the virtual desktops' row and indicator.</summary>
+    private static void ShellGaps(string folder, string tag, Brush picture)
+    {
+        var history = new NewDesk.Core.ClipHistory();
+        var now = DateTimeOffset.Now;
+        NewDesk.Core.ClipItem Text(string text, int minutesAgo) => new()
+        {
+            Kind = NewDesk.Core.ClipKind.Text, Text = text, Hash = NewDesk.Core.ClipHistory.HashOf(text), Copied = now.AddMinutes(-minutesAgo),
+        };
+        var address = history.Add(Text("רחוב הרב קוק 12, ירושלים", 60 * 30)).Top;
+        var phone = history.Add(Text("052-1234567", 60 * 26)).Top;
+        history.Add(new NewDesk.Core.ClipItem
+        {
+            Kind = NewDesk.Core.ClipKind.Files, Text = @"C:\Users\me\Documents\דוח שנתי.docx" + "\n" + @"C:\Users\me\Pictures\תמונה.jpg",
+            Hash = "files-sample", Copied = now.AddMinutes(-90),
+        });
+        var gradient = new RenderTargetBitmap(320, 180, 96, 96, PixelFormats.Pbgra32);
+        var drawing = new DrawingVisual();
+        using (var dc = drawing.RenderOpen()) dc.DrawRectangle(picture, null, new Rect(0, 0, 320, 180));
+        gradient.Render(drawing);
+        if (ClipboardService.SaveImage(gradient, now.AddMinutes(-12), "screenshot") is { } shot) history.Add(shot);
+        history.Add(Text("NewDesk keeps what you copy, also after a restart.", 3));
+        history.Add(Text("שלום! זה טקסט שהועתק עכשיו.", 0));
+        history.SetPinned(address.Id, true);
+        history.SetPinned(phone.Id, true);
+
+        var service = new ClipboardService(Dispatcher.CurrentDispatcher, history);
+        foreach (var pinned in new[] { false, true })
+        {
+            var panel = new ClipboardPanel(service);
+            panel.ShowForScreenshot(pinned);
+            Save(panel, Path.Combine(folder, $"{tag}-clipboard{(pinned ? "-pinned" : "")}.png"));
+            panel.Close();
+        }
+        service.Dispose();
+
+        var level = new LevelPopup();
+        level.ShowLevel(0.64f, false);
+        level.Left = 0;
+        level.Top = 0;
+        Save(level, Path.Combine(folder, $"{tag}-osd-volume.png"));
+        level.ShowBrightness(40);
+        level.Left = 0;
+        level.Top = 0;
+        Save(level, Path.Combine(folder, $"{tag}-osd-brightness.png"));
+        level.Close();
+
+        var desktops = new VirtualDesktops(() => []);
+        while (desktops.Count < 3) desktops.Add();
+        var strip = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false,
+            Left = 0, Top = 0, SizeToContent = SizeToContent.WidthAndHeight, Background = picture, FlowDirection = FlowDirection.RightToLeft,
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
+            Content = new Border { Padding = new Thickness(40), Child = WindowSwitcher.BuildPanel(desktops.BuildStrip(() => { })) },
+        };
+        strip.Show();
+        Save(strip, Path.Combine(folder, $"{tag}-virtual-desktops.png"));
+        strip.Close();
+        var indicator = new DesktopPopup();
+        indicator.ShowDesktop(desktops.NameOf(1), 1, desktops.Count);
+        indicator.Left = 0;
+        indicator.Top = 0;
+        Save(indicator, Path.Combine(folder, $"{tag}-desktop-indicator.png"));
+        indicator.Close();
     }
 
     private static void Save(Window window, string file)

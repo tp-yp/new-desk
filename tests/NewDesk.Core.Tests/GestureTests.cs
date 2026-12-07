@@ -64,4 +64,30 @@ public class GestureTests
         var g = t.Frame(Fingers(4, 0.8, 0.5), T0.AddMilliseconds(100));
         Assert.Equal(new TouchGesture(4, SwipeDirection.Right), g);
     }
+
+    [Fact]
+    public void Lifting_after_a_swipe_up_does_not_make_a_swipe_back()
+    {
+        var t = new GestureTracker();
+        t.Frame(Fingers(3, 0.4, 0.6), T0);
+        Assert.Equal(new TouchGesture(3, SwipeDirection.Up), t.Frame(Fingers(3, 0.4, 0.3), T0.AddMilliseconds(80)));
+        // Fingers lift one by one, and the pad briefly reports three again somewhere else.
+        Assert.Null(t.Frame(Fingers(2, 0.4, 0.3), T0.AddMilliseconds(120)));
+        Assert.Null(t.Frame(Fingers(3, 0.4, 0.2), T0.AddMilliseconds(140)));
+        Assert.Null(t.Frame(Fingers(3, 0.4, 0.6), T0.AddMilliseconds(160)));
+        Assert.Null(t.Frame([], T0.AddMilliseconds(200)));
+        // A real new gesture later still works.
+        t.Frame(Fingers(3, 0.4, 0.3), T0.AddSeconds(2));
+        Assert.Equal(new TouchGesture(3, SwipeDirection.Down), t.Frame(Fingers(3, 0.4, 0.6), T0.AddSeconds(2.1)));
+    }
+
+    [Fact]
+    public void A_finger_lifting_in_the_middle_is_not_a_swipe()
+    {
+        var t = new GestureTracker();
+        t.Frame(Fingers(4, 0.3, 0.5), T0);
+        // The fourth finger lifts: the middle of the remaining three jumps, but they did not move.
+        Assert.Null(t.Frame(Fingers(3, 0.1, 0.5), T0.AddMilliseconds(50)));
+        Assert.Null(t.Frame(Fingers(3, 0.1, 0.5), T0.AddMilliseconds(100)));
+    }
 }

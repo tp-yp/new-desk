@@ -21,6 +21,7 @@ internal static class FileSearch
 
     public static List<FoundFile> Find(string text, int limit, CancellationToken cancel)
     {
+        FileIndexService.Wake();
         var words = Words(text);
         if (words.Count == 0) return [];
 
@@ -32,6 +33,17 @@ internal static class FileSearch
             found = QueryIndex(string.Join(" AND ", words.Select(w => $"System.ItemNameDisplay LIKE '%{w}%'")), limit, cancel);
         if (found is { Count: > 0 }) return found;
         if (cancel.IsCancellationRequested) return [];
+        // NewDesk's own name index covers every drive at once.
+        if (FileIndexService.Index is { } index)
+        {
+            try
+            {
+                var hits = index.Search(string.Join(' ', words), limit, cancel: cancel, filter: FileIndexService.Filter(index)).Hits;
+                if (hits.Count > 0)
+                    return hits.Select(h => new FoundFile(index.PathOf(h.Entry), h.Name, h.IsFolder)).ToList();
+            }
+            catch (OperationCanceledException) { return []; }
+        }
         return ScanUserFolders(words, limit, cancel);
     }
 

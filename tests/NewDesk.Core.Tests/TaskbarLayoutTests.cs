@@ -44,7 +44,7 @@ public class TaskbarLayoutTests
         var layout = TaskbarLayout.Normalize(null, mac: true);
         Assert.Equal(TaskbarLayout.MacDefault, layout);
         Assert.Equal([BarItem.Start, BarItem.Apps], TaskbarLayout.InZone(layout, BarZone.Main).Select(s => s.Item));
-        Assert.Equal([BarItem.Date, BarItem.Time], TaskbarLayout.InZone(layout, BarZone.TopRight).Select(s => s.Item));
+        Assert.Equal([BarItem.Date, BarItem.Time, BarItem.ShowDesktop], TaskbarLayout.InZone(layout, BarZone.TopRight).Select(s => s.Item));
         Assert.Equal(BarItem.Settings, TaskbarLayout.InZone(layout, BarZone.TopLeft)[0].Item);
         Assert.Empty(TaskbarLayout.InZone(layout, BarZone.Corner));
         Assert.Equal(Enum.GetValues<BarItem>().Length, layout.Count);
@@ -73,7 +73,7 @@ public class TaskbarLayoutTests
     {
         var moved = TaskbarLayout.MoveToZone(TaskbarLayout.MacDefault, BarItem.Time, BarZone.TopLeft);
         Assert.Equal(BarItem.Time, TaskbarLayout.InZone(moved, BarZone.TopLeft).Last().Item);
-        Assert.Equal([BarItem.Date], TaskbarLayout.InZone(moved, BarZone.TopRight).Select(s => s.Item));
+        Assert.Equal([BarItem.Date, BarItem.ShowDesktop], TaskbarLayout.InZone(moved, BarZone.TopRight).Select(s => s.Item));
         moved = TaskbarLayout.MoveToZone(moved, BarItem.Language, BarZone.Main);
         Assert.Equal(BarItem.Language, TaskbarLayout.InZone(moved, BarZone.Main).Last().Item);
         Assert.Equal(TaskbarLayout.MacDefault, TaskbarLayout.MoveToZone(TaskbarLayout.MacDefault, BarItem.Apps, BarZone.TopLeft));
@@ -209,5 +209,35 @@ public class TaskbarLayoutTests
         var text = BarDate.Format(new DateTime(2026, 11, 29), BarDateMode.Both, true, culture, longStyle: false);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, "כסלו"));
         Assert.Matches(@"29[./]11$", text);
+    }
+}
+
+public class BarEditTests
+{
+    private static readonly List<BarSlot> Layout =
+    [
+        new(BarItem.Widgets, BarZone.Start, true),
+        new(BarItem.Start, BarZone.Main, true),
+        new(BarItem.Apps, BarZone.Main, true),
+        new(BarItem.Network, BarZone.Corner, true),
+        new(BarItem.Time, BarZone.Corner, true),
+    ];
+
+    [Fact]
+    public void An_item_moves_before_another_in_another_part()
+    {
+        var moved = TaskbarLayout.MoveBefore(Layout, [BarItem.Time], BarZone.Main, BarItem.Apps);
+        Assert.Equal([BarItem.Widgets, BarItem.Start, BarItem.Time, BarItem.Apps, BarItem.Network], moved.Select(s => s.Item));
+        Assert.Equal(BarZone.Main, moved.Single(s => s.Item == BarItem.Time).Zone);
+    }
+
+    [Fact]
+    public void Items_go_to_the_end_of_a_part_and_programs_stay_in_the_main_part()
+    {
+        var moved = TaskbarLayout.MoveBefore(Layout, [BarItem.Start], BarZone.Start, null);
+        Assert.Equal([BarItem.Widgets, BarItem.Start], moved.Where(s => s.Zone == BarZone.Start).Select(s => s.Item));
+        Assert.Equal(Layout, TaskbarLayout.MoveBefore(Layout, [BarItem.Apps], BarZone.Corner, null));
+        var reordered = TaskbarLayout.MoveBefore(Layout, [BarItem.Apps], BarZone.Main, BarItem.Start);
+        Assert.Equal([BarItem.Widgets, BarItem.Apps, BarItem.Start, BarItem.Network, BarItem.Time], reordered.Select(s => s.Item));
     }
 }
