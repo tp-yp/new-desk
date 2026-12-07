@@ -69,6 +69,16 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # Hebrew and English for reading text in snips (Tesseract's language data).
+      - name: Text recognition data
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force src/NewDesk.Shell/tessdata | Out-Null
+          foreach ($l in 'heb', 'eng') {
+            Invoke-WebRequest "https://github.com/tesseract-ocr/tessdata_best/raw/main/$l.traineddata" -OutFile "src/NewDesk.Shell/tessdata/$l.traineddata"
+          }
+          Get-ChildItem src/NewDesk.Shell/tessdata
+
       - name: Build
         run: dotnet build NewDesk.sln -c Release
 

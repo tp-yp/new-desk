@@ -20,6 +20,10 @@
     <!-- Newer native SQLite than Microsoft.Data.Sqlite pulls in (security fix). -->
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
     <PackageReference Include="Zmanim" Version="1.5.0" />
+    <!-- Reads Hebrew text in pictures (Windows' own text recognition has no Hebrew). The language data is
+         downloaded by CI into tessdata\ (see build.yml). -->
+    <PackageReference Include="Tesseract" Version="5.2.0" />
+    <Content Include="tessdata\*.traineddata" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="..\NewDesk.Platform\NewDesk.Platform.csproj" />
     <!-- The shell refuses to hide anything unless the watchdog sits next to it, so ship them together. -->
     <ProjectReference Include="..\NewDesk.Watchdog\NewDesk.Watchdog.csproj" />

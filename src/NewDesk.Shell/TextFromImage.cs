@@ -27,6 +27,8 @@ internal static class TextFromImage
     /// </summary>
     public static async Task<string?> ReadAsync(BitmapSource picture)
     {
+        // Hebrew: Windows' own recognition has none, so NewDesk's own (Tesseract, shipped with NewDesk) reads it.
+        if (await Task.Run(() => ReadWithTesseract(picture)) is { } own) return own;
         var engine = Engine();
         if (engine is null) return null;
 
@@ -52,6 +54,46 @@ internal static class TextFromImage
         using var bitmap = SoftwareBitmap.CreateCopyFromBuffer(pixels.AsBuffer(), BitmapPixelFormat.Bgra8, width, height, BitmapAlphaMode.Premultiplied);
         var result = await engine.RecognizeAsync(bitmap);
         return string.Join(Environment.NewLine, result.Lines.Select(l => l.Text)).Trim();
+    }
+
+    private static readonly string DataFolder = System.IO.Path.Combine(AppContext.BaseDirectory, "tessdata");
+    private static bool _tesseractFailed;
+
+    /// <summary>Hebrew and English with Tesseract; null when its data or its native parts are missing.</summary>
+    private static string? ReadWithTesseract(BitmapSource picture)
+    {
+        if (_tesseractFailed || !System.IO.File.Exists(System.IO.Path.Combine(DataFolder, "heb.traineddata"))) return null;
+        try
+        {
+            // Small pictures a little bigger; Tesseract reads best around 30-pixel letters.
+            var source = picture;
+            var shortest = Math.Min(picture.PixelWidth, picture.PixelHeight);
+            if (shortest < 400)
+            {
+                var factor = Math.Min(3.0, 400.0 / Math.Max(1, shortest));
+                source = new TransformedBitmap(picture, new ScaleTransform(factor, factor));
+            }
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(source));
+            using var memory = new System.IO.MemoryStream();
+            encoder.Save(memory);
+            var languages = System.IO.File.Exists(System.IO.Path.Combine(DataFolder, "eng.traineddata")) ? "heb+eng" : "heb";
+            using var engine = new Tesseract.TesseractEngine(DataFolder, languages, Tesseract.EngineMode.LstmOnly);
+            using var image = Tesseract.Pix.LoadFromMemory(memory.ToArray());
+            using var page = engine.Process(image, Tesseract.PageSegMode.Auto);
+            var text = page.GetText() ?? "";
+            // Tesseract ends paragraphs with blank lines; keep the lines, drop the extra space.
+            var lines = text.Replace("\r", "").Split('\n').Select(l => l.TrimEnd()).ToList();
+            while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
+            return string.Join(Environment.NewLine, lines).Trim();
+        }
+        catch (Exception ex)
+        {
+            // Missing native parts (an ARM computer, no Visual C++ runtime): Windows' own recognition from now on.
+            _tesseractFailed = true;
+            Log.Write($"Text recognition (Hebrew) failed: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
     }
 
     private static OcrEngine? Engine()
