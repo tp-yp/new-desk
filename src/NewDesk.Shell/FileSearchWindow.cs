@@ -38,6 +38,20 @@ internal sealed class FileSearchWindow : Window
     private static FileSearchWindow? _current;
 
     private readonly TextBox _box;
+    private readonly ComboBox _kind;
+
+    /// <summary>The kinds of items to show: all, folders, or files of some types.</summary>
+    private static readonly (string Name, bool? Folders, string[]? Extensions)[] Kinds =
+    [
+        (Strings.FsKindAll, null, null),
+        (Strings.FsKindFolders, true, null),
+        (Strings.FsKindDocuments, false, ["pdf", "doc", "docx", "rtf", "txt", "odt", "xls", "xlsx", "csv", "ppt", "pptx", "md", "htm", "html", "epub"]),
+        (Strings.FsKindPictures, false, ["jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "tif", "tiff", "svg", "ico"]),
+        (Strings.FsKindAudio, false, ["mp3", "wav", "flac", "m4a", "aac", "ogg", "wma", "opus"]),
+        (Strings.FsKindVideo, false, ["mp4", "mkv", "avi", "mov", "wmv", "webm", "m4v", "mpg", "mpeg"]),
+        (Strings.FsKindArchives, false, ["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso"]),
+        (Strings.FsKindPrograms, false, ["exe", "msi", "lnk", "bat", "cmd", "ps1", "appref-ms"]),
+    ];
     private readonly TextBlock _placeholder;
     private readonly ListView _list;
     private readonly TextBlock _status;
@@ -104,10 +118,31 @@ internal sealed class FileSearchWindow : Window
             Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 15,
             Foreground = _theme.SubtleText, IsHitTestVisible = false, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
         };
-        var boxArea = new Grid { Margin = new Thickness(12, 12, 12, 8) };
-        boxArea.Children.Add(_box);
-        boxArea.Children.Add(glass);
-        boxArea.Children.Add(_placeholder);
+        var boxGrid = new Grid();
+        boxGrid.Children.Add(_box);
+        boxGrid.Children.Add(glass);
+        boxGrid.Children.Add(_placeholder);
+        // Beside the box: what kind of items, and the search's own settings.
+        _kind = new ComboBox { MinWidth = 120, Margin = new Thickness(8, 0, 0, 0), VerticalContentAlignment = VerticalAlignment.Center };
+        foreach (var (name, _, _) in Kinds) _kind.Items.Add(name);
+        _kind.SelectedIndex = 0;
+        _kind.SelectionChanged += (_, _) => Refresh();
+        var settings = new Button
+        {
+            Content = new TextBlock { Text = "\uE713", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 15 },
+            Width = 38, Margin = new Thickness(8, 0, 0, 0), ToolTip = Strings.FsSettings,
+        };
+        settings.Click += (_, _) =>
+        {
+            SettingsWindow.OpenNextAt(Strings.SetFileSearch);
+            ((App)Application.Current).OpenSettings();
+        };
+        var boxArea = new DockPanel { Margin = new Thickness(12, 12, 12, 8) };
+        DockPanel.SetDock(settings, Dock.Right);
+        DockPanel.SetDock(_kind, Dock.Right);
+        boxArea.Children.Add(settings);
+        boxArea.Children.Add(_kind);
+        boxArea.Children.Add(boxGrid);
 
         // ---- The list ----
         _grid = new GridView { AllowsColumnReorder = true, ColumnHeaderContainerStyle = HeaderStyle() };
@@ -190,7 +225,7 @@ internal sealed class FileSearchWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             if (!IsVisible) return;
-            if (_list.Items.Count == 0 && FileIndexService.Index is not null && _box.Text.Trim().Length > 0) Refresh();
+            if (_list.Items.Count == 0 && FileIndexService.Index is not null) Refresh();
             else ShowStatus(null);
         }, DispatcherPriority.Background);
     }
@@ -199,7 +234,8 @@ internal sealed class FileSearchWindow : Window
     {
         _search?.Cancel();
         var text = _box.Text.Trim();
-        if (text.Length == 0 || FileIndexService.Index is not { } index)
+        // An empty box shows everything; typing narrows it.
+        if (FileIndexService.Index is not { } index)
         {
             _list.ItemsSource = null;
             ShowStatus(null);
@@ -207,9 +243,11 @@ internal sealed class FileSearchWindow : Window
         }
         var cancel = _search = new CancellationTokenSource();
         var (sort, descending) = (_sort, _descending);
+        var kind = Kinds[Math.Max(0, _kind.SelectedIndex)];
+        var filter = FileIndexService.Filter(index, kind.Extensions, kind.Folders);
         Task.Run(() =>
         {
-            var results = index.Search(text, Shown, sort, descending, cancel.Token);
+            var results = index.Search(text, Shown, sort, descending, cancel.Token, filter);
             var rows = results.Hits.Select(h => (Hit: h, Path: index.PathOf(h.Entry))).ToList();
             return (results.Total, rows);
         }, cancel.Token).ContinueWith(t =>
@@ -229,9 +267,8 @@ internal sealed class FileSearchWindow : Window
         string text;
         if (!UiSettings.Current.FileIndex) text = Strings.FsOff;
         else if (index is null) text = string.Format(culture, Strings.FsScanningFirst, FileIndexService.ScanCount);
-        else if (found is { } f && _box.Text.Trim().Length > 0)
+        else if (found is { } f)
             text = f.Total > f.Shown ? string.Format(culture, Strings.FsResultsShown, f.Total, f.Shown) : string.Format(culture, Strings.FsResults, f.Total);
-        else if (_box.Text.Trim().Length > 0 && _list.ItemsSource is not null) text = string.Format(culture, Strings.FsResults, _list.Items.Count);
         else text = string.Format(culture, Strings.FsIndexed, index.Count) + "   ·   " + Strings.FsTips;
         if (FileIndexService.Scanning && index is not null) text += "   ·   " + string.Format(culture, Strings.FsScanning, FileIndexService.ScanCount);
         _status.Text = text;

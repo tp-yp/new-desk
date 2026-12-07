@@ -222,6 +222,7 @@ public partial class TaskbarWindow : AppBarWindow
         BuildStartMenu(SettingsMenu, hotkey);
         ControlCenterButton.ToolTip = Strings.ItemControlCenter;
         CloseAllButton.ToolTip = Strings.ItemCloseAll;
+        FileSearchButton.ToolTip = Strings.FsTitle;
         ShowDesktopButton.ToolTip = Strings.ItemShowDesktop;
         SettingsButton.ToolTip = Strings.NewDeskMenu;
 
@@ -611,6 +612,8 @@ public partial class TaskbarWindow : AppBarWindow
     }
 
     private void OnCloseAllClick(object sender, RoutedEventArgs e) => App.CloseAllWindows();
+
+    private void OnFileSearchClick(object sender, RoutedEventArgs e) => FileSearchWindow.Toggle();
 
     private void OnSettingsButtonClick(object sender, RoutedEventArgs e)
     {
@@ -1292,6 +1295,7 @@ public partial class TaskbarWindow : AppBarWindow
         NewDesk.Core.BarItem.Notifications => NotificationTicker,
         NewDesk.Core.BarItem.ShowDesktop => ShowDesktopButton,
         NewDesk.Core.BarItem.CloseAll => CloseAllButton,
+        NewDesk.Core.BarItem.FileSearch => FileSearchButton,
         _ => ClockDate,
     };
 
@@ -1494,7 +1498,7 @@ public partial class TaskbarWindow : AppBarWindow
             list.MaxWidth = across;
             list.HorizontalAlignment = HorizontalAlignment.Center;
         }
-        foreach (var button in new[] { StartButton, ControlCenterButton, SettingsButton, WidgetsButton, CloseAllButton })
+        foreach (var button in new[] { StartButton, ControlCenterButton, SettingsButton, WidgetsButton, CloseAllButton, FileSearchButton })
             button.Margin = new Thickness(0, 2, 0, 2);
         // The sliver lies across a bar at the side of the screen.
         ShowDesktopButton.Width = double.NaN;

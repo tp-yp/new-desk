@@ -8,6 +8,23 @@ public enum NameSort { Best, Name, Path, Size, Modified }
 /// <summary>One search hit: the entry, and its name, folder flag, size and time for showing it.</summary>
 public readonly record struct NameHit(int Entry, string Name, bool IsFolder, long Size, DateTime ModifiedUtc);
 
+/// <summary>
+/// Narrows a search beyond its words: kinds of files (by extension), only folders or only files, folders
+/// listed first, hidden and system items left out, whole folders left out or the only ones searched.
+/// </summary>
+public sealed record SearchFilter
+{
+    public IReadOnlyCollection<string>? Extensions { get; init; }
+    /// <summary>True: only folders; false: only files; null: both.</summary>
+    public bool? Folders { get; init; }
+    public bool FoldersFirst { get; init; } = true;
+    public bool SkipHidden { get; init; }
+    /// <summary>Entries whose contents (and themselves) are left out.</summary>
+    public IReadOnlyCollection<int>? Excluded { get; init; }
+    /// <summary>When set, only what is inside these entries.</summary>
+    public IReadOnlyCollection<int>? OnlyUnder { get; init; }
+}
+
 /// <summary>Search results: the first hits in order, and how many matched in all.</summary>
 public sealed record NameResults(IReadOnlyList<NameHit> Hits, int Total);
 
@@ -19,7 +36,7 @@ public sealed record NameResults(IReadOnlyList<NameHit> Hits, int Total);
 /// </summary>
 public sealed class NameIndex
 {
-    private const byte Folder = 1, Deleted = 2;
+    private const byte Folder = 1, Deleted = 2, Hidden = 4;
     private static readonly char Separator = Path.DirectorySeparatorChar;
 
     private int _count;
@@ -55,28 +72,28 @@ public sealed class NameIndex
     }
 
     /// <summary>Adds an item to a folder of the index; returns its entry.</summary>
-    public int Add(int parent, string name, bool folder, long size, DateTime modifiedUtc)
+    public int Add(int parent, string name, bool folder, long size, DateTime modifiedUtc, bool hidden = false)
     {
         _gate.EnterWriteLock();
-        try { return AddLocked(parent, name, folder, size, modifiedUtc.Ticks); }
+        try { return AddLocked(parent, name, folder, size, modifiedUtc.Ticks, hidden); }
         finally { _gate.ExitWriteLock(); }
     }
 
     /// <summary>Adds the contents of one folder at once (faster than one by one); returns their entries.</summary>
-    public int[] AddMany(int parent, IReadOnlyList<(string Name, bool Folder, long Size, DateTime ModifiedUtc)> items)
+    public int[] AddMany(int parent, IReadOnlyList<(string Name, bool Folder, long Size, DateTime ModifiedUtc, bool Hidden)> items)
     {
         var entries = new int[items.Count];
         _gate.EnterWriteLock();
         try
         {
             for (var i = 0; i < items.Count; i++)
-                entries[i] = AddLocked(parent, items[i].Name, items[i].Folder, items[i].Size, items[i].ModifiedUtc.Ticks);
+                entries[i] = AddLocked(parent, items[i].Name, items[i].Folder, items[i].Size, items[i].ModifiedUtc.Ticks, items[i].Hidden);
         }
         finally { _gate.ExitWriteLock(); }
         return entries;
     }
 
-    private int AddLocked(int parent, string name, bool folder, long size, long modified)
+    private int AddLocked(int parent, string name, bool folder, long size, long modified, bool hidden = false)
     {
         if (name.Length > ushort.MaxValue) name = name[..ushort.MaxValue];
         if (_count == _parent.Length) Grow();
@@ -88,7 +105,7 @@ public sealed class NameIndex
         _nameStart[i] = _charCount;
         _nameLength[i] = (ushort)name.Length;
         _charCount += name.Length;
-        _flags[i] = folder ? Folder : (byte)0;
+        _flags[i] = (byte)((folder ? Folder : 0) | (hidden ? Hidden : 0));
         _size[i] = size;
         _modified[i] = modified;
         _firstChild[i] = -1;
@@ -257,10 +274,10 @@ public sealed class NameIndex
     /// Also understood: * and ? as wildcards over the whole name, a word with \ that the path must contain,
     /// ext:pdf;docx for file types, file: or folder: for only files or only folders, and "quoted words".
     /// </summary>
-    public NameResults Search(string query, int limit, NameSort sort = NameSort.Best, bool descending = false, CancellationToken cancel = default)
+    public NameResults Search(string query, int limit, NameSort sort = NameSort.Best, bool descending = false, CancellationToken cancel = default, SearchFilter? filter = null)
     {
         var terms = Terms.Parse(query);
-        if (terms.IsEmpty) return new([], 0);
+        if (filter is not null) terms.Apply(filter);
         _gate.EnterReadLock();
         try
         {
@@ -321,6 +338,28 @@ public sealed class NameIndex
             if (name.IndexOf(word, StringComparison.OrdinalIgnoreCase) < 0) return false;
         foreach (var pattern in terms.Wildcards)
             if (!Wildcard(name, pattern)) return false;
+        if (terms.SkipHidden && (flags & Hidden) != 0) return false;
+        if (terms.NeedsAncestors)
+        {
+            // One walk up: hidden folders, left-out folders, the only folders searched, the folder words.
+            var under = terms.OnlyUnder is null;
+            var folderWordsFound = terms.FolderWords.Count == 0 ? null : new bool[terms.FolderWords.Count];
+            for (var e = i; e >= 0; e = _parent[e])
+            {
+                if (terms.Excluded is { } excluded && excluded.Contains(e)) return false;
+                if (!under && terms.OnlyUnder!.Contains(e)) under = true;
+                if (e == i) continue;
+                if (terms.SkipHidden && (_flags[e] & Hidden) != 0) return false;
+                if (folderWordsFound is not null)
+                {
+                    var folderName = Name(e);
+                    for (var w = 0; w < folderWordsFound.Length; w++)
+                        if (!folderWordsFound[w] && folderName.IndexOf(terms.FolderWords[w], StringComparison.OrdinalIgnoreCase) >= 0) folderWordsFound[w] = true;
+                }
+            }
+            if (!under) return false;
+            if (folderWordsFound is not null && folderWordsFound.Any(f => !f)) return false;
+        }
         if (terms.PathWords.Count > 0)
         {
             var path = PathLocked(i);
@@ -341,10 +380,18 @@ public sealed class NameIndex
             NameSort.Modified => (a, b) => _modified[a].CompareTo(_modified[b]),
             _ => (a, b) => Rank(a, terms).CompareTo(Rank(b, terms)),
         };
-        // Equal ones in a steady order.
-        return descending
-            ? (a, b) => compare(b, a) is var d && d != 0 ? d : a.CompareTo(b)
-            : (a, b) => compare(a, b) is var d && d != 0 ? d : a.CompareTo(b);
+        // Equal ones in a steady order; folders first (whichever way the rest goes) when asked.
+        var foldersFirst = terms.FoldersFirst;
+        return (a, b) =>
+        {
+            if (foldersFirst)
+            {
+                var fa = (_flags[a] & Folder) != 0;
+                if (fa != ((_flags[b] & Folder) != 0)) return fa ? -1 : 1;
+            }
+            var d = descending ? compare(b, a) : compare(a, b);
+            return d != 0 ? d : a.CompareTo(b);
+        };
     }
 
     /// <summary>Smaller is better: the name is the word itself, then starts with it, then has it; shorter names first.</summary>
@@ -392,7 +439,23 @@ public sealed class NameIndex
         public List<string> Extensions { get; } = [];
         public bool OnlyFiles { get; private set; }
         public bool OnlyFolders { get; private set; }
-        public bool IsEmpty => Words.Count + Wildcards.Count + PathWords.Count + Extensions.Count == 0 && !OnlyFiles && !OnlyFolders;
+        public List<string> FolderWords { get; } = [];
+        public bool FoldersFirst { get; private set; }
+        public bool SkipHidden { get; private set; }
+        public HashSet<int>? Excluded { get; private set; }
+        public HashSet<int>? OnlyUnder { get; private set; }
+        public bool NeedsAncestors => SkipHidden || Excluded is { Count: > 0 } || OnlyUnder is not null || FolderWords.Count > 0;
+
+        public void Apply(SearchFilter filter)
+        {
+            if (filter.Extensions is { Count: > 0 } extensions) Extensions.AddRange(extensions);
+            if (filter.Folders == true) OnlyFolders = true;
+            if (filter.Folders == false) OnlyFiles = true;
+            FoldersFirst = filter.FoldersFirst;
+            SkipHidden = filter.SkipHidden;
+            Excluded = filter.Excluded is { Count: > 0 } e ? [.. e] : null;
+            OnlyUnder = filter.OnlyUnder is { } o ? [.. o] : null;
+        }
 
         public static Terms Parse(string query)
         {
@@ -407,6 +470,14 @@ public sealed class NameIndex
                 }
                 if (word.Equals("file:", StringComparison.OrdinalIgnoreCase) || word.Equals("files:", StringComparison.OrdinalIgnoreCase)) { terms.OnlyFiles = true; continue; }
                 if (word.Equals("folder:", StringComparison.OrdinalIgnoreCase) || word.Equals("folders:", StringComparison.OrdinalIgnoreCase)) { terms.OnlyFolders = true; continue; }
+                // "ספרים:משנה ברורה": in folders whose name has "ספרים" (not a drive like C:).
+                var colon = word.IndexOf(':');
+                if (colon > 1 && !word.StartsWith("ext:", StringComparison.OrdinalIgnoreCase) && !word.Contains('\\') && !word.Contains('/'))
+                {
+                    terms.FolderWords.Add(word[..colon]);
+                    word = word[(colon + 1)..];
+                    if (word.Length == 0) continue;
+                }
                 if (word.Contains('\\') || word.Contains('/'))
                 {
                     terms.PathWords.Add(word.Replace('/', '\\').Replace('\\', Separator));

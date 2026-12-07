@@ -35,9 +35,33 @@ internal static class FileIndexService
     /// <summary>Raised (on any thread) when the index is ready, replaced, or the reading moved on.</summary>
     public static event Action? Changed;
 
+    /// <summary>What the user's settings narrow every search to.</summary>
+    public static SearchFilter Filter(NameIndex index, IReadOnlyCollection<string>? extensions = null, bool? folders = null)
+    {
+        var s = UiSettings.Current;
+        var excluded = new HashSet<int>();
+        foreach (var path in s.FileSearchExclude)
+            if (index.Find(path) is var e and >= 0) excluded.Add(e);
+        if (s.FileSearchSkipHidden && index.Find(Environment.GetFolderPath(Environment.SpecialFolder.Windows)) is var windows and >= 0)
+            excluded.Add(windows);
+        HashSet<int>? only = null;
+        if (s.FileSearchOnly.Count > 0)
+        {
+            only = [];
+            foreach (var path in s.FileSearchOnly)
+                if (index.Find(path) is var o and >= 0) only.Add(o);
+        }
+        return new SearchFilter
+        {
+            Extensions = extensions, Folders = folders, FoldersFirst = s.FileSearchFoldersFirst,
+            SkipHidden = s.FileSearchSkipHidden, Excluded = excluded, OnlyUnder = only,
+        };
+    }
+
     public static void Start()
     {
         if (_stop is not null || !UiSettings.Current.FileIndex) return;
+        NameIndexScanner.Skip = [.. UiSettings.Current.FileSearchExclude];
         var stop = _stop = new CancellationTokenSource();
         var thread = new Thread(() => Run(stop.Token)) { IsBackground = true, Name = "NewDesk file index", Priority = ThreadPriority.BelowNormal };
         thread.Start();
@@ -60,6 +84,7 @@ internal static class FileIndexService
     public static void Rebuild()
     {
         if (_stop is not { } stop || Scanning) return;
+        NameIndexScanner.Skip = [.. UiSettings.Current.FileSearchExclude];
         ThreadPool.QueueUserWorkItem(_ => Scan(stop.Token));
     }
 
@@ -251,17 +276,19 @@ internal static class FileIndexService
 
     private static void Add(NameIndex index, string path)
     {
-        if (index.Find(path) >= 0 || Path.GetDirectoryName(path) is not { } folder) return;
+        if (index.Find(path) >= 0 || Path.GetDirectoryName(path) is not { } folder || NameIndexScanner.Skipped(path)) return;
         var parent = index.Find(folder);
         if (parent < 0) return;
         if (Directory.Exists(path))
         {
             var info = new DirectoryInfo(path);
-            var entry = index.Add(parent, info.Name, folder: true, 0, info.LastWriteTimeUtc);
+            var entry = index.Add(parent, info.Name, folder: true, 0, info.LastWriteTimeUtc, IsHidden(info.Attributes));
             // A folder moved or copied in brings what it holds.
             if ((info.Attributes & FileAttributes.ReparsePoint) == 0) NameIndexScanner.ScanInto(index, entry, path);
         }
         else if (new FileInfo(path) is { Exists: true } file)
-            index.Add(parent, file.Name, folder: false, file.Length, file.LastWriteTimeUtc);
+            index.Add(parent, file.Name, folder: false, file.Length, file.LastWriteTimeUtc, IsHidden(file.Attributes));
     }
+
+    private static bool IsHidden(FileAttributes attributes) => (attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0;
 }

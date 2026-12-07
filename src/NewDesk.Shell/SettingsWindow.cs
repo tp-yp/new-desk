@@ -498,6 +498,12 @@ public sealed class SettingsWindow : Window
         keyRow.Children.Add(PlainButton(Strings.SetFileSearchKeyClear, () => SetKey(0, 0)));
         search.Children.Add(keyRow);
         search.Children.Add(keyNote);
+        search.Children.Add(Toggle(Strings.SetFsFoldersFirst, null, s.FileSearchFoldersFirst,
+            on => { UiSettings.Current.FileSearchFoldersFirst = on; UiSettings.Save(); }, top: 14));
+        search.Children.Add(Toggle(Strings.SetFsSkipHidden, null, s.FileSearchSkipHidden,
+            on => { UiSettings.Current.FileSearchSkipHidden = on; UiSettings.Save(); }, top: 10));
+        search.Children.Add(FolderList(Strings.SetFsExclude, () => UiSettings.Current.FileSearchExclude, FileIndexService.Rebuild));
+        search.Children.Add(FolderList(Strings.SetFsOnly, () => UiSettings.Current.FileSearchOnly, null));
         var searchButtons = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
         searchButtons.Children.Add(PlainButton(Strings.SetFileSearchOpen, () => FileSearchWindow.Open()));
         searchButtons.Children.Add(PlainButton(Strings.SetFileSearchRebuild, FileIndexService.Rebuild));
@@ -559,6 +565,7 @@ public sealed class SettingsWindow : Window
         NewDesk.Core.BarItem.Notifications => Strings.ItemNotifications,
         NewDesk.Core.BarItem.ShowDesktop => Strings.ItemShowDesktop,
         NewDesk.Core.BarItem.CloseAll => Strings.ItemCloseAll,
+        NewDesk.Core.BarItem.FileSearch => Strings.FsTitle,
         _ => Strings.ItemDate,
     };
 
@@ -1155,6 +1162,42 @@ public sealed class SettingsWindow : Window
             MessageBox.Show(this, Strings.ShellUninstallFailed, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
         else MessageBox.Show(this, Strings.SetShellBackDone, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
         Rebuild();
+    }
+
+    /// <summary>A list of folders the user picks (add with Windows' folder box, remove with a button).</summary>
+    private UIElement FolderList(string title, Func<List<string>> list, Action? changed)
+    {
+        var panel = new StackPanel();
+        void Fill()
+        {
+            panel.Children.Clear();
+            panel.Children.Add(Label(title, top: 16));
+            foreach (var folder in list().ToList())
+            {
+                var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+                var remove = new Button { Content = Strings.SetFsRemove, Padding = new Thickness(10, 2, 10, 2) };
+                remove.Click += (_, _) => { list().Remove(folder); UiSettings.Save(); changed?.Invoke(); Fill(); };
+                DockPanel.SetDock(remove, Dock.Right);
+                row.Children.Add(remove);
+                row.Children.Add(new TextBlock { Text = folder, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FlowDirection = FlowDirection.LeftToRight, TextAlignment = TextAlignment.Right });
+                panel.Children.Add(row);
+            }
+            var add = PlainButton(Strings.SetFsAddFolder, () =>
+            {
+                var dialog = new Microsoft.Win32.OpenFolderDialog { Multiselect = true };
+                if (dialog.ShowDialog(this) != true) return;
+                foreach (var folder in dialog.FolderNames)
+                    if (!list().Contains(folder, StringComparer.OrdinalIgnoreCase)) list().Add(folder);
+                UiSettings.Save();
+                changed?.Invoke();
+                Fill();
+            });
+            add.HorizontalAlignment = HorizontalAlignment.Left;
+            add.Margin = new Thickness(0, 4, 0, 0);
+            panel.Children.Add(add);
+        }
+        Fill();
+        return panel;
     }
 
     private static Button PlainButton(string text, Action click)

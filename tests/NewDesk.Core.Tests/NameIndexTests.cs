@@ -133,3 +133,48 @@ public class NameIndexTests
         finally { Directory.Delete(root, recursive: true); }
     }
 }
+
+public class NameIndexFilterTests
+{
+    private static readonly char S = Path.DirectorySeparatorChar;
+
+    private static (NameIndex Index, int Books, int Secret) Sample()
+    {
+        var index = new NameIndex();
+        var root = index.AddRoot($"{S}r");
+        var books = index.Add(root, "ספרים", folder: true, 0, DateTime.UnixEpoch);
+        index.Add(books, "משנה ברורה.pdf", folder: false, 10, DateTime.UnixEpoch);
+        var other = index.Add(root, "הורדות", folder: true, 0, DateTime.UnixEpoch);
+        index.Add(other, "משנה ברורה עותק.pdf", folder: false, 10, DateTime.UnixEpoch);
+        index.Add(other, "משנה", folder: true, 0, DateTime.UnixEpoch);
+        var secret = index.Add(root, "סודי", folder: true, 0, DateTime.UnixEpoch, hidden: true);
+        index.Add(secret, "משנה.txt", folder: false, 1, DateTime.UnixEpoch);
+        return (index, books, secret);
+    }
+
+    [Fact]
+    public void A_word_before_a_colon_is_a_folder_the_item_is_in()
+    {
+        var (index, _, _) = Sample();
+        Assert.Equal(["משנה ברורה.pdf"], index.Search("ספרים:משנה ברורה", 10).Hits.Select(h => h.Name));
+    }
+
+    [Fact]
+    public void Folders_come_first_and_an_empty_search_shows_everything()
+    {
+        var (index, _, _) = Sample();
+        var hits = index.Search("משנה", 10, filter: new SearchFilter()).Hits;
+        Assert.True(hits[0].IsFolder);
+        Assert.Equal(index.Count - 1, index.Search("", 100).Total);
+    }
+
+    [Fact]
+    public void Hidden_left_out_and_only_chosen_folders()
+    {
+        var (index, books, secret) = Sample();
+        Assert.DoesNotContain("משנה.txt", index.Search("משנה", 10, filter: new SearchFilter { SkipHidden = true }).Hits.Select(h => h.Name));
+        Assert.Equal(["משנה ברורה.pdf"], index.Search("משנה", 10, filter: new SearchFilter { OnlyUnder = [books] }).Hits.Select(h => h.Name));
+        Assert.DoesNotContain("משנה.txt", index.Search("משנה", 10, filter: new SearchFilter { Excluded = [secret] }).Hits.Select(h => h.Name));
+        Assert.All(index.Search("", 10, filter: new SearchFilter { Extensions = ["pdf"] }).Hits, h => Assert.EndsWith(".pdf", h.Name));
+    }
+}

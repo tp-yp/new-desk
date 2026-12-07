@@ -37,7 +37,7 @@ internal static class FileSearch
         {
             try
             {
-                var hits = index.Search(string.Join(' ', words), limit, cancel: cancel).Hits;
+                var hits = index.Search(string.Join(' ', words), limit, cancel: cancel, filter: FileIndexService.Filter(index)).Hits;
                 if (hits.Count > 0)
                     return hits.Select(h => new FoundFile(index.PathOf(h.Entry), h.Name, h.IsFolder)).ToList();
             }

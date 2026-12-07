@@ -20,6 +20,9 @@ public static class NameIndexScanner
     };
 
     /// <summary>Reads everything under <paramref name="roots"/> into a new index.</summary>
+    /// <summary>Folders (full paths) that are not read, with all they hold.</summary>
+    public static IReadOnlyCollection<string> Skip { get; set; } = [];
+
     public static NameIndex Scan(IEnumerable<string> roots, Action<int>? progress = null, CancellationToken cancel = default)
     {
         var index = new NameIndex();
@@ -58,12 +61,14 @@ public static class NameIndexScanner
                 try
                 {
                     var items = Read(folder.Path);
-                    var entries = index.AddMany(folder.Entry, items.Select(i => (i.Name, i.Folder, i.Size, i.Modified)).ToList());
+                    var entries = index.AddMany(folder.Entry, items.Select(i => (i.Name, i.Folder, i.Size, i.Modified, i.Hidden)).ToList());
                     for (var k = 0; k < items.Count; k++)
                     {
                         if (!items[k].Folder || items[k].Link) continue;
+                        var sub = Path.Combine(folder.Path, items[k].Name);
+                        if (Skipped(sub)) continue;
                         Interlocked.Increment(ref pending);
-                        work.Enqueue((entries[k], Path.Combine(folder.Path, items[k].Name)));
+                        work.Enqueue((entries[k], sub));
                     }
                     var total = Interlocked.Add(ref done, items.Count);
                     if (progress is not null && total / 20000 != (total - items.Count) / 20000) progress(total);
@@ -76,7 +81,21 @@ public static class NameIndexScanner
         cancel.ThrowIfCancellationRequested();
     }
 
-    private readonly record struct Item(string Name, bool Folder, bool Link, long Size, DateTime Modified);
+    public static bool Skipped(string path)
+    {
+        var skip = Skip;
+        if (skip.Count == 0) return false;
+        foreach (var folder in skip)
+        {
+            var f = folder.TrimEnd(Path.DirectorySeparatorChar);
+            if (path.Equals(f, StringComparison.OrdinalIgnoreCase)
+                || (path.StartsWith(f, StringComparison.OrdinalIgnoreCase) && path.Length > f.Length && path[f.Length] == Path.DirectorySeparatorChar))
+                return true;
+        }
+        return false;
+    }
+
+    private readonly record struct Item(string Name, bool Folder, bool Link, long Size, DateTime Modified, bool Hidden);
 
     private static List<Item> Read(string path)
     {
@@ -84,7 +103,8 @@ public static class NameIndexScanner
         {
             var enumerable = new FileSystemEnumerable<Item>(path, (ref FileSystemEntry e) => new Item(
                 e.FileName.ToString(), e.IsDirectory, (e.Attributes & FileAttributes.ReparsePoint) != 0,
-                e.IsDirectory ? 0 : e.Length, e.LastWriteTimeUtc.UtcDateTime), Options);
+                e.IsDirectory ? 0 : e.Length, e.LastWriteTimeUtc.UtcDateTime,
+                (e.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0), Options);
             return [.. enumerable];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)

@@ -235,6 +235,18 @@ internal sealed class UiSettings
 
     public uint FileSearchKey { get; set; } = 0x46; // F
 
+    /// <summary>File search: folders before files in the results.</summary>
+    public bool FileSearchFoldersFirst { get; set; } = true;
+
+    /// <summary>File search: hidden and system items (and the Windows folder) are left out.</summary>
+    public bool FileSearchSkipHidden { get; set; } = true;
+
+    /// <summary>File search: folders left out of the index.</summary>
+    public List<string> FileSearchExclude { get; set; } = [];
+
+    /// <summary>File search: when not empty, only these folders are searched.</summary>
+    public List<string> FileSearchOnly { get; set; } = [];
+
 
     /// <summary>Desktop icons snap to the grid. Off: they stay exactly where they are dropped.</summary>
     public bool DesktopAlignToGrid { get; set; } = true;
@@ -309,6 +321,8 @@ internal sealed class UiSettings
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 loaded.WidgetsHidden ??= [];
                 loaded.WidgetsOrder ??= [];
+                loaded.FileSearchExclude ??= [];
+                loaded.FileSearchOnly ??= [];
                 loaded.WidgetsSwapped ??= [];
                 loaded.MoreNewsFeeds ??= [];
                 loaded.GlassByLook ??= [];

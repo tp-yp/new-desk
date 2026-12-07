@@ -34,6 +34,8 @@ public enum BarItem
     ShowDesktop,
     /// <summary>A button that closes every open program window (after asking).</summary>
     CloseAll,
+    /// <summary>A button with a magnifying glass that opens NewDesk's file search.</summary>
+    FileSearch,
 }
 
 /// <summary>
@@ -101,6 +103,7 @@ public static class TaskbarLayout
         new(BarItem.Widgets, BarZone.Start, true),
         new(BarItem.CustomText, BarZone.Start, false),
         new(BarItem.Start, BarZone.Main, true),
+        new(BarItem.FileSearch, BarZone.Main, false),
         new(BarItem.Apps, BarZone.Main, true),
         new(BarItem.Notifications, BarZone.Corner, true),
         new(BarItem.TrayArrow, BarZone.Corner, true),
@@ -135,6 +138,7 @@ public static class TaskbarLayout
         new(BarItem.TrayIcons, BarZone.TopLeft, true),
         new(BarItem.TrayArrow, BarZone.TopLeft, true),
         new(BarItem.CloseAll, BarZone.TopLeft, false),
+        new(BarItem.FileSearch, BarZone.TopLeft, false),
         new(BarItem.Date, BarZone.TopRight, true),
         new(BarItem.Time, BarZone.TopRight, true),
         new(BarItem.ShowDesktop, BarZone.TopRight, false),

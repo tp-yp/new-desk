@@ -176,6 +176,12 @@
                 </Canvas>
             </Button>
 
+            <!-- Opens NewDesk's file search. -->
+            <Button x:Name="FileSearchButton" Style="{StaticResource BarButton}" Click="OnFileSearchClick" Padding="8,0">
+                <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center"
+                           Foreground="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+            </Button>
+
             <!-- Closes every open program window (after asking). -->
             <Button x:Name="CloseAllButton" Style="{StaticResource BarButton}" Click="OnCloseAllClick" Padding="8,0">
                 <Canvas x:Name="CloseAllIcon" Width="16" Height="16">

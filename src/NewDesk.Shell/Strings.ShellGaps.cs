@@ -138,7 +138,7 @@ internal static partial class Strings
     public const string FsScanning = "בונה את האינדקס… {0:N0} פריטים עד עכשיו";
     public const string FsScanningFirst = "בונה את האינדקס בפעם הראשונה ({0:N0} פריטים עד עכשיו). החיפוש יעבוד מיד כשיסתיים.";
     public const string FsOff = "האינדקס כבוי. אפשר להפעיל אותו בהגדרות, בלשונית חיפוש קבצים.";
-    public const string FsTips = "טיפים: כמה מילים = כולן בשם · *.pdf · ext:jpg;png · folder: או file: · מילה עם \\ מחפשת בנתיב";
+    public const string FsTips = "טיפים: כמה מילים = כולן בשם · ספרים:משנה = \"משנה\" בתוך תיקייה ששמה כולל \"ספרים\" · *.pdf · ext:jpg;png";
     public const string FsOpenLocation = "פתח את מיקום הקובץ";
     public const string FsCopyName = "העתק את השם";
     public const string FsDeleteForever = "מחק לצמיתות";
@@ -167,4 +167,19 @@ internal static partial class Strings
     public const string BarEditSide = "בצד";
     public const string BarEditHeight = "גובה השורה:";
     public const string QsDarkMode = "מצב כהה";
+    public const string FsSettings = "הגדרות החיפוש";
+    public const string FsKindAll = "הכל";
+    public const string FsKindFolders = "תיקיות";
+    public const string FsKindDocuments = "מסמכים";
+    public const string FsKindPictures = "תמונות";
+    public const string FsKindAudio = "שמע";
+    public const string FsKindVideo = "וידאו";
+    public const string FsKindArchives = "קבצים דחוסים";
+    public const string FsKindPrograms = "תוכנות";
+    public const string SetFsFoldersFirst = "תיקיות למעלה ברשימה";
+    public const string SetFsSkipHidden = "הסתר קבצים מוסתרים, קבצי מערכת ותיקיית Windows";
+    public const string SetFsExclude = "תיקיות שלא ייכנסו לאינדקס";
+    public const string SetFsOnly = "לחפש רק בתיקיות האלה (ריק: בכל המחשב)";
+    public const string SetFsAddFolder = "הוסף תיקייה…";
+    public const string SetFsRemove = "הסר";
 }
