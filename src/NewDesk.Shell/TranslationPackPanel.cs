@@ -19,7 +19,7 @@ internal sealed class TranslationPackPanel : StackPanel
     public static readonly Uri PackAddress = new("https://github.com/tp-yp/new-desk/releases/download/translation-pack/newdesk-translation-pack.zip");
 
     /// <summary>About how big the download is, in MB (both directions).</summary>
-    public const int DownloadMb = 220;
+    public const int DownloadMb = 190;
 
     private readonly TextBlock _state = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ProgressBar _progress = new() { Height = 4, Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed, Minimum = 0, Maximum = 1 };
