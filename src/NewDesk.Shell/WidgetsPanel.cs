@@ -252,6 +252,7 @@ internal sealed class WidgetsPanel : PanelWindow
             bar.Children.Add(Small("\uE8AB", Strings.WidgetsSwap, () =>
             {
                 Swap();
+                ApplyHidden();
                 var swapped = UiSettings.Current.WidgetsSwapped;
                 if (!swapped.Remove(key)) swapped.Add(key);
                 UiSettings.Save();
@@ -457,6 +458,15 @@ internal sealed class WidgetsPanel : PanelWindow
             ((TextBlock)eye.Content).Text = off ? "\uED1A" : "\uE7B3";
         }
         foreach (var (_, row, bar) in _rows) bar.Visibility = _editing && Shown(row) ? Visibility.Visible : Visibility.Collapsed;
+        // Two side by side with one of them hidden: the other takes the whole width (no empty half).
+        foreach (var pair in _parts.Select(p => p.Part.Parent).OfType<Grid>().Where(g => g.ColumnDefinitions.Count == 3).Distinct())
+        {
+            bool On(int column) => pair.Children.OfType<UIElement>().Any(c => Grid.GetColumn(c) == column && c.Visibility == Visibility.Visible);
+            var (left, right) = (On(0), On(2));
+            pair.ColumnDefinitions[0].Width = left ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            pair.ColumnDefinitions[1].Width = left && right ? new GridLength(8) : new GridLength(0);
+            pair.ColumnDefinitions[2].Width = right ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        }
     }
 
     protected override void OnOpening()

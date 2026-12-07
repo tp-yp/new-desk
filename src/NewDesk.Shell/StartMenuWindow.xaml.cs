@@ -237,8 +237,13 @@ public partial class StartMenuWindow : Window
     {
         if (DrawerList.Parent is not Grid host || AllAppsList.Parent is not Panel page) return;
         DrawerScroll.Content = null;
-        host.HorizontalAlignment = HorizontalAlignment.Left;
+        host.HorizontalAlignment = HorizontalAlignment.Center;
         host.Margin = new Thickness(0, 8, 0, 0);
+        // The same tiles and grid as the pinned programs above (Windows' look: square highlight, its icon sizes),
+        // not the Android drawer's round ones.
+        DrawerList.Resources.Clear();
+        foreach (var key in PinnedList.Resources.Keys) DrawerList.Resources[key] = PinnedList.Resources[key];
+        DrawerList.ItemsPanel = PinnedList.ItemsPanel;
         page.Children.Insert(page.Children.IndexOf(AllAppsList), host);
         AllAppsList.Visibility = Visibility.Collapsed;
     }
@@ -654,6 +659,7 @@ public partial class StartMenuWindow : Window
         FolderName.Text = folder.Name;
         FolderApps.ItemTemplate = (DataTemplate)Resources[Look.UsesDrawer ? "DrawerAppTile" : "FolderAppTile"];
         FolderApps.ItemsSource = folder.Apps;
+        FolderSheet.Width = 4 * Drawer.WinTileWidth + 2 * 20 + 2;
         if (Look.UsesDrawer)
         {
             // Android: a round-cornered sheet as wide as up to four of its programs.

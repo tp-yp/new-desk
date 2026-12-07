@@ -169,6 +169,15 @@ internal sealed class UiSettings
     /// <summary>Older versions' on/off for programs close together; read once into <see cref="TaskbarSpacing"/>.</summary>
     public bool TaskbarCompact { get; set; }
 
+    /// <summary>The "close all windows" button asks first (else it closes them at once).</summary>
+    public bool CloseAllAsk { get; set; } = true;
+
+    /// <summary>Only NewDesk's notification pop-ups: Windows' own are turned off while NewDesk runs.</summary>
+    public bool OnlyOwnPopups { get; set; } = true;
+
+    /// <summary>How long a notification pop-up stays (seconds, 1 to 120).</summary>
+    public int PopupSeconds { get; set; } = 6;
+
     /// <summary>How close together the program buttons are: 0 as Windows, 1 a little closer, 2 as close as they go.</summary>
     public int TaskbarSpacing { get; set; }
 

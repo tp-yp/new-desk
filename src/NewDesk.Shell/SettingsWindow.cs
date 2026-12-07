@@ -190,6 +190,16 @@ public sealed class SettingsWindow : Window
         bar.Children.Add(new TextBlock { Text = Strings.SetDateHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
         bar.Children.Add(Toggle(Strings.SetHebrewCalendar, null, s.HebrewCalendar,
             on => { UiSettings.Current.HebrewCalendar = on; UiSettings.Save(); }, top: 14));
+        bar.Children.Add(Toggle(Strings.SetOnlyOwnPopups, Strings.SetOnlyOwnPopupsHint, s.OnlyOwnPopups,
+            on => { UiSettings.Current.OnlyOwnPopups = on; UiSettings.Save(); App.ApplyPopupChoice(); }, top: 14));
+        bar.Children.Add(Label(Strings.SetPopupSeconds, top: 14));
+        bar.Children.Add(Choice(
+            new[] { 1, 3, 5, 6, 10, 15, 30, 60, 90, 120 }.Select(n => (n, n < 60 ? string.Format(CultureInfo.CurrentCulture, Strings.SetSecondsN, n)
+                : n == 60 ? Strings.SetOneMinute : n == 90 ? Strings.SetMinuteHalf : Strings.SetTwoMinutes)).ToArray(),
+            new[] { 1, 3, 5, 6, 10, 15, 30, 60, 90, 120 }.Contains(s.PopupSeconds) ? s.PopupSeconds : 6,
+            value => { UiSettings.Current.PopupSeconds = value; UiSettings.Save(); }));
+        bar.Children.Add(Toggle(Strings.SetCloseAllAsk, null, s.CloseAllAsk,
+            on => { UiSettings.Current.CloseAllAsk = on; UiSettings.Save(); }, top: 14));
         bar.Children.Add(Toggle(Strings.SetBatteryPercent, null, s.BatteryPercent,
             on => { UiSettings.Current.BatteryPercent = on; UiSettings.Save(); }, top: 12));
         Section(s.Style == ShellStyle.Mac ? Strings.SetDock : Strings.SetTaskbar, Card(bar), "\uE7C4");
@@ -943,8 +953,9 @@ public sealed class SettingsWindow : Window
     private UIElement StyleCard(ShellStyle style, string title, string hint, bool selected, bool enabled)
     {
         var content = new StackPanel();
-        content.Children.Add(Preview(style));
-        content.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2) });
+        // The picture shrinks with the card when the window is narrow (it was cut off before).
+        content.Children.Add(new Viewbox { Child = Preview(style), Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly });
+        content.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 2), TextWrapping = TextWrapping.Wrap });
         content.Children.Add(new TextBlock { Text = hint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap });
         var card = new Border
         {

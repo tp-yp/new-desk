@@ -215,12 +215,12 @@
 
         <!-- A program inside one of the user's folders (Windows 11 look). -->
         <DataTemplate x:Key="FolderAppTile">
-            <Button Style="{StaticResource FlatButton}" Width="96" Height="88" Padding="4" Click="OnItemClick"
+            <Button Style="{StaticResource FlatButton}" Width="{Binding Drawer.WinTileWidth, RelativeSource={RelativeSource AncestorType=Window}}" Height="{Binding Drawer.WinTileHeight, RelativeSource={RelativeSource AncestorType=Window}}" Padding="4" Click="OnItemClick"
                     MouseRightButtonUp="OnItemRightClick" ToolTip="{Binding Name}">
                 <StackPanel>
-                    <Image Source="{Binding Icon}" Width="32" Height="32" Margin="0,4,0,6" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <Image Source="{Binding Icon}" Width="{Binding Drawer.WinIconSize, RelativeSource={RelativeSource AncestorType=Window}}" Height="{Binding Drawer.WinIconSize, RelativeSource={RelativeSource AncestorType=Window}}" Margin="0,4,0,6" RenderOptions.BitmapScalingMode="HighQuality" />
                     <TextBlock Text="{Binding Name}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"
-                               TextTrimming="CharacterEllipsis" MaxHeight="32" />
+                               TextTrimming="CharacterEllipsis" MaxHeight="32" Visibility="{Binding Drawer.LabelVisibility, RelativeSource={RelativeSource AncestorType=Window}}" />
                 </StackPanel>
             </Button>
         </DataTemplate>

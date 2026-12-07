@@ -177,6 +177,7 @@ public class PanelWindow : Window
             // The room between the bar and the far edge of the work area: the panel never goes past it.
             var room = ((_side is Popups.BarSide.Left or Popups.BarSide.Right ? work.Height - 2 * gap
                 : _below ? work.Bottom - 4 - _topPx : _bottomPx - work.Top - 4) / scale) - 2;
+            _roomDip = room;
             if (room > 100) FitHeight(room);
             if (Content is FrameworkElement content)
             {
@@ -223,6 +224,9 @@ public class PanelWindow : Window
     /// <summary>Called once the panel is visible and active (to set keyboard focus).</summary>
     protected virtual void OnOpened() { }
 
+    private double _roomDip;
+    private bool _refitting;
+
     private void Place(int width, int height, Popups.PixelRect work)
     {
         int x, top;
@@ -251,6 +255,24 @@ public class PanelWindow : Window
         var width = (int)Math.Round(ActualWidth * scale);
         var height = (int)Math.Round(ActualHeight * scale);
         if (width <= 0 || height <= 0) return;
+        // Grown past the room it has (more notifications came in while open): fit again, so its end does
+        // not go past the bar and the bottom of the screen.
+        if (_roomDip > 100 && ActualHeight > _roomDip + 2 && !_refitting)
+        {
+            _refitting = true;
+            try
+            {
+                FitHeight(_roomDip);
+                if (Content is FrameworkElement content)
+                {
+                    content.Measure(new Size(ActualWidth, double.PositiveInfinity));
+                    if (content.DesiredSize.Height > _roomDip + 2) MaxHeight = _roomDip;
+                }
+            }
+            finally { _refitting = false; }
+            Dispatcher.BeginInvoke(KeepAnchored, System.Windows.Threading.DispatcherPriority.Loaded);
+            return;
+        }
         Place(width, height, Popups.WorkAreaOf(_handle));
     }
 

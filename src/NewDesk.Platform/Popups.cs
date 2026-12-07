@@ -107,6 +107,10 @@ public static partial class Popups
         const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         var none = 1; // DWMWCP_DONOTROUND
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref none, sizeof(int));
+        // Nor its thin border (with "accent colour on borders" it showed as a dark frame around the rounded sheet).
+        const int DWMWA_BORDER_COLOR = 34;
+        var noBorder = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref noBorder, sizeof(int));
     }
 
     /// <summary>A dark (or light) title bar for an ordinary window, to match NewDesk's colours.</summary>

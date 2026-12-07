@@ -157,6 +157,7 @@ internal static class FileIndexService
             QuietThread.Begin();
             WaitHandle.WaitAny([cancel.WaitHandle, Wanted.WaitHandle], TimeSpan.FromSeconds(75));
             if (cancel.IsCancellationRequested) return;
+            var incomplete = false;
             if (File.Exists(IndexFile))
             {
                 var started = DateTime.Now;
@@ -165,6 +166,13 @@ internal static class FileIndexService
                 if (_index is not null)
                 {
                     Log.Write($"File index: {_index.Count:N0} items read in {(DateTime.Now - started).TotalMilliseconds:N0} ms.");
+                    // A drive missing from it (a new drive, or an index from before the fix above): read the drives now.
+                    var missing = Drives().Where(d => _index.Find(d) < 0).ToList();
+                    if (missing.Count > 0)
+                    {
+                        Log.Write($"File index: {string.Join(", ", missing)} not in the index; reading the drives again.");
+                        incomplete = true;
+                    }
                     _index.Search("warm up", 1); // the first search should be as quick as the rest
                     Changed?.Invoke();
                 }
@@ -172,8 +180,8 @@ internal static class FileIndexService
             Watch();
             _saveTimer = new Timer(_ => { if (_dirty && !Scanning) Save(); }, null, TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(10));
             // With an index from before: catch up later, quietly. Without: read the drives now.
-            if (_index is not null && !cancel.WaitHandle.WaitOne(TimeSpan.FromMinutes(3))) Scan(cancel, quiet: true);
-            else if (_index is null) Scan(cancel, quiet: false);
+            if (_index is null || incomplete) Scan(cancel, quiet: false);
+            else if (!cancel.WaitHandle.WaitOne(TimeSpan.FromMinutes(3))) Scan(cancel, quiet: true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -339,6 +347,13 @@ internal static class FileIndexService
 
     private static void Apply(NameIndex index, WatcherChangeTypes kind, string path, string? old)
     {
+        // Windows sometimes reports a change with no name, which reads as the drive itself: never take a whole
+        // drive out (that once left drive C out of the index until it was built again by hand).
+        if (Path.GetDirectoryName(path.TrimEnd(Path.DirectorySeparatorChar)) is null || (old is not null && Path.GetDirectoryName(old.TrimEnd(Path.DirectorySeparatorChar)) is null))
+        {
+            Log.Write($"File index: ignored a change reported for a whole drive ({kind} {path}).");
+            return;
+        }
         switch (kind)
         {
             case WatcherChangeTypes.Created:

@@ -63,6 +63,9 @@ internal class ShellPopup : Window
         _hide.Stop();
         _hide.Start();
     }
+
+    /// <summary>How long the pop-up stays from now on.</summary>
+    protected void ShownFor(TimeSpan time) => _hide.Interval = time;
 }
 
 /// <summary>
@@ -217,6 +220,7 @@ internal sealed class NotificationPopup : ShellPopup
         _text.Text = entry.Text;
         _title.Visibility = string.IsNullOrWhiteSpace(entry.Title) ? Visibility.Collapsed : Visibility.Visible;
         _text.Visibility = string.IsNullOrWhiteSpace(entry.Text) ? Visibility.Collapsed : Visibility.Visible;
+        ShownFor(TimeSpan.FromSeconds(Math.Clamp(UiSettings.Current.PopupSeconds, 1, 120)));
         // Hebrew: the right corner, where the clock is.
         ShowFor((area, size) => new Point(area.Right - size.Width - 4, area.Bottom - size.Height - 4));
     }

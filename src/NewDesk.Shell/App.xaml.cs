@@ -436,8 +436,11 @@ public partial class App : Application
         try { _volumeKeys = new VolumeKeys(); }
         catch (Exception ex) { Log.Write($"Volume keys failed: {ex.Message}"); }
 
+        ApplyPopupChoice();
         NotificationCenter.Arrived += entry => Dispatcher.BeginInvoke(() =>
         {
+            // An app that showed its first notification since: its Windows pop-up goes off too.
+            if (UiSettings.Current.OnlyOwnPopups) ThreadPool.QueueUserWorkItem(_ => WindowsBanners.Hide());
             if (IsExiting || Panels.OpenKind == PanelKind.Calendar) return;
             try
             {
@@ -523,7 +526,7 @@ public partial class App : Application
             return;
         }
         var question = string.Format(System.Globalization.CultureInfo.CurrentCulture, Strings.CloseAllConfirm, windows.Count);
-        if (MessageBox.Show(question, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No,
+        if (UiSettings.Current.CloseAllAsk && MessageBox.Show(question, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No,
                 MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) != MessageBoxResult.Yes) return;
         Log.Write($"Closing all {windows.Count} window(s) (taskbar button).");
         foreach (var window in windows)
@@ -1197,10 +1200,31 @@ public partial class App : Application
         }
     }
 
+    /// <summary>Windows' own notification pop-ups off (NewDesk shows its own), or back on, as chosen in settings.</summary>
+    public static void ApplyPopupChoice()
+    {
+        var only = UiSettings.Current.OnlyOwnPopups;
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                var count = only ? WindowsBanners.Hide() : WindowsBanners.Restore();
+                if (count > 0) Log.Write($"Notifications: Windows' own pop-ups {(only ? "turned off" : "back on")} for {count} app(s).");
+            }
+            catch (Exception ex) { Log.Write($"Notifications: could not change Windows' pop-ups: {ex.Message}"); }
+        });
+    }
+
     private void RestoreWindows(string reason)
     {
         if (_restored) return;
         _restored = true;
+        try
+        {
+            var back = WindowsBanners.Restore();
+            if (back > 0) Log.Write($"Notifications: Windows' own pop-ups back on for {back} app(s).");
+        }
+        catch (Exception ex) { Log.Write($"Notifications: could not give Windows' pop-ups back: {ex.Message}"); }
         // From here on closing bars must not move the work area again (Windows gets its own back).
         TaskbarWindow.ManagesWorkArea = false;
         Log.Write($"Restoring Windows ({reason}).");

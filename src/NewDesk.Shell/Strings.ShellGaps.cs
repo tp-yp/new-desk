@@ -168,6 +168,14 @@ internal static partial class Strings
     public const string BarEditHeight = "גובה השורה:";
     public const string QsDarkMode = "מצב כהה";
     public const string FsSettings = "הגדרות החיפוש";
+    public const string SetOnlyOwnPopups = "חלונות התראה של NewDesk בלבד";
+    public const string SetOnlyOwnPopupsHint = "חלונות ההתראה של Windows לא יקפצו (ההתראות עדיין נשמרות ברשימה). כשסוגרים את NewDesk הם חוזרים.";
+    public const string SetPopupSeconds = "כמה זמן מוצג חלון התראה";
+    public const string SetSecondsN = "{0} שניות";
+    public const string SetOneMinute = "דקה";
+    public const string SetMinuteHalf = "דקה וחצי";
+    public const string SetTwoMinutes = "2 דקות";
+    public const string SetCloseAllAsk = "הלחצן \"סגור את כל החלונות\" שואל לפני שהוא סוגר";
     public const string FsKind = "איזה סוג פריטים להציג";
     public const string FsKindAll = "הכל";
     public const string FsKindFolders = "תיקיות";

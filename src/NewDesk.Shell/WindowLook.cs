@@ -65,7 +65,7 @@ internal static class WindowLook
             var scale = HwndSource.FromHwnd(handle)?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
             size = new Size(place.Width / scale, place.Height / scale);
         }
-        surface.Background = Glass.Frosted(place, size, tint) ?? tint;
+        surface.Background = Glass.Frosted(place, size, tint, surface.FlowDirection == FlowDirection.RightToLeft) ?? tint;
     }
 
     /// <summary>A rounded clip for a panel of the given radius (used for Start's own root).</summary>

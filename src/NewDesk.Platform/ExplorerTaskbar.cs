@@ -88,6 +88,9 @@ public static class ExplorerTaskbar
     /// </summary>
     public static int Restore()
     {
+        // Windows' own notification pop-ups too (NewDesk turns them off while it shows its own).
+        try { WindowsBanners.Restore(); }
+        catch (Exception) { }
         var count = 0;
         foreach (var hwnd in FindAll())
         {

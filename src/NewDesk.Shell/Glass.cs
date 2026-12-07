@@ -129,6 +129,7 @@ internal static class Glass
             Math.Round(element.ActualWidth), Math.Round(element.ActualHeight));
         if (Strip(new Size(screen.Width / scale, screen.Height / scale), part) is not { } strip) return null;
         var brush = new ImageBrush(strip) { Stretch = Stretch.Fill };
+        if (element.FlowDirection == FlowDirection.RightToLeft) brush.RelativeTransform = new ScaleTransform(-1, 1, 0.5, 0.5);
         brush.Freeze();
         return brush;
     }
@@ -138,7 +139,7 @@ internal static class Glass
     /// just before it shows, blurred, with the look's tint over it. <paramref name="pixels"/> is where the
     /// pop-up will be; <paramref name="size"/> its size in device-independent pixels. Null if it failed.
     /// </summary>
-    public static Brush? Frosted(Platform.Popups.PixelRect pixels, Size size, Brush tint)
+    public static Brush? Frosted(Platform.Popups.PixelRect pixels, Size size, Brush tint, bool mirrored = false)
     {
         if (pixels.Width <= 0 || pixels.Height <= 0 || size.Width < 1 || size.Height < 1) return null;
         var handle = Platform.ScreenCapture.Capture(pixels.Left, pixels.Top, pixels.Width, pixels.Height);
@@ -173,6 +174,8 @@ internal static class Glass
             layers.Children.Add(new GeometryDrawing(tint, null, new RectangleGeometry(new Rect(size))));
             layers.Freeze();
             var brush = new DrawingBrush(layers) { Stretch = Stretch.Fill };
+            // A right-to-left window draws its background mirrored: mirror the picture back, so it matches what is behind.
+            if (mirrored) brush.RelativeTransform = new ScaleTransform(-1, 1, 0.5, 0.5);
             brush.Freeze();
             return brush;
         }
