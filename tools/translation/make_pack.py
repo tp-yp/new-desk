@@ -17,7 +17,7 @@ from optimum.exporters.onnx import main_export
 from transformers import AutoConfig
 
 DIRECTIONS = {
-    "he-en": "Helsinki-NLP/opus-mt-he-en",
+    "he-en": "tiedeman/opus-mt-he-en",  # Helsinki-NLP has no base he-en; same author (Tiedemann), Apache-2.0
     "en-he": "Helsinki-NLP/opus-mt-en-he",
 }
 

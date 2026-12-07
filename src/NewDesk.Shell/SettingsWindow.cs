@@ -441,6 +441,8 @@ public sealed class SettingsWindow : Window
         var snipButtons = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
         snipButtons.Children.Add(PlainButton(Strings.SnipTitle, () => SnipWindow.Start()));
         snip.Children.Add(snipButtons);
+        snip.Children.Add(Label(Strings.TrSection, top: 16));
+        snip.Children.Add(new TranslationPackPanel());
         Section(Strings.SetSnip, Card(snip), "\uE7C5");
 
         // ---- File search (the name index) ----
