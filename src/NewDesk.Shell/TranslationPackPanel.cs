@@ -18,6 +18,12 @@ internal sealed class TranslationPackPanel : StackPanel
     /// <summary>Where NewDesk downloads the pack from (built by the translation-pack workflow).</summary>
     public static readonly Uri PackAddress = new("https://github.com/tp-yp/new-desk/releases/download/translation-pack/newdesk-translation-pack.zip");
 
+    /// <summary>
+    /// Whether the pack is published at <see cref="PackAddress"/> yet. Off for now (the owner chose loading from a
+    /// file, 2026-12-08): the download button stays hidden until a pack is published there.
+    /// </summary>
+    public const bool CanDownload = false;
+
     /// <summary>About how big the download is, in MB (both directions).</summary>
     public const int DownloadMb = 190;
 
@@ -59,8 +65,8 @@ internal sealed class TranslationPackPanel : StackPanel
         var installed = OfflineTranslator.IsInstalled;
         _state.Text = message ?? (installed
             ? string.Format(CultureInfo.CurrentCulture, Strings.TrInstalled, OfflineTranslator.SizeOnDisk() / (1024 * 1024))
-            : string.Format(CultureInfo.CurrentCulture, Strings.TrNotInstalled, DownloadMb));
-        _download.Visibility = installed ? Visibility.Collapsed : Visibility.Visible;
+            : CanDownload ? string.Format(CultureInfo.CurrentCulture, Strings.TrNotInstalled, DownloadMb) : Strings.TrNotInstalledFile);
+        _download.Visibility = installed || !CanDownload ? Visibility.Collapsed : Visibility.Visible;
         _remove.Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
         _download.IsEnabled = _load.IsEnabled = _remove.IsEnabled = _work is null;
     }

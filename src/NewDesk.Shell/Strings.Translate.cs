@@ -15,6 +15,7 @@ internal static partial class Strings
 
     public const string TrSection = "תרגום עברית ↔ אנגלית בלי אינטרנט";
     public const string TrNotInstalled = "חבילת התרגום עוד לא מותקנת. מורידים אותה פעם אחת (כ-{0} מ\"ב), ואחר כך התרגום עובד בלי אינטרנט.";
+    public const string TrNotInstalledFile = "חבילת התרגום עוד לא מותקנת. טוענים אותה פעם אחת מקובץ (newdesk-translation-pack.zip), ואחר כך התרגום עובד בלי אינטרנט.";
     public const string TrInstalled = "חבילת התרגום מותקנת ({0} מ\"ב). המודל נטען רק בזמן תרגום ומשתחרר מהזיכרון אחרי כמה דקות בלי שימוש.";
     public const string TrDownload = "הורד את חבילת התרגום";
     public const string TrLoadFile = "טען חבילה מקובץ...";
