@@ -13,6 +13,14 @@ internal static partial class Strings
     public const string TrNothing = "אין טקסט לתרגם.";
     public const string TrNote = "תרגום על המחשב, בלי אינטרנט. טוב לטקסט רגיל, פחות מתרגום מקוון.";
 
+    public const string TrReadingTranslating = "קורא ומתרגם...";
+    public const string TrOnScreenCopied = "התרגום מוצג במקום הטקסט, והועתק";
+    public const string TrShowOriginal = "הצג מקור";
+    public const string TrShowTranslation = "הצג תרגום";
+    public const string TrInWindow = "בחלון טקסט";
+    public const string TrOnScreenSetting = "הצג את התרגום על המסך, במקום הטקסט המקורי";
+    public const string TrOnScreenSettingHint = "כבוי: התרגום מוצג בחלון טקסט מתחת למקור.";
+
     public const string TrSection = "תרגום עברית ↔ אנגלית בלי אינטרנט";
     public const string TrNotInstalled = "חבילת התרגום עוד לא מותקנת. מורידים אותה פעם אחת (כ-{0} מ\"ב), ואחר כך התרגום עובד בלי אינטרנט.";
     public const string TrNotInstalledFile = "חבילת התרגום עוד לא מותקנת. טוענים אותה פעם אחת מקובץ (newdesk-translation-pack.zip), ואחר כך התרגום עובד בלי אינטרנט.";

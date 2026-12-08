@@ -230,6 +230,9 @@ internal sealed class UiSettings
     /// <summary>Win+Shift+S and PrintScreen open NewDesk's snipping tool also while Explorer runs (while NewDesk is the shell they always do).</summary>
     public bool OwnSnip { get; set; } = true;
 
+    /// <summary>Snip "translate": the translation is drawn over the picture, in place of the original text (off: in a text window).</summary>
+    public bool SnipTranslateOnScreen { get; set; } = true;
+
     /// <summary>While NewDesk is the only shell: Win+V opens NewDesk's clipboard history (off: Windows' own).</summary>
     public bool ShellOwnClipboard { get; set; } = true;
 

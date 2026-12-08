@@ -22,7 +22,7 @@ internal sealed class TranslationPackPanel : StackPanel
     /// Whether the pack is published at <see cref="PackAddress"/> yet. Off for now (the owner chose loading from a
     /// file, 2026-12-08): the download button stays hidden until a pack is published there.
     /// </summary>
-    public static readonly bool CanDownload;
+    public static bool CanDownload => false;
 
     /// <summary>About how big the download is, in MB (both directions).</summary>
     public const int DownloadMb = 190;

@@ -443,6 +443,8 @@ public sealed class SettingsWindow : Window
         snip.Children.Add(snipButtons);
         snip.Children.Add(Label(Strings.TrSection, top: 16));
         snip.Children.Add(new TranslationPackPanel());
+        snip.Children.Add(Toggle(Strings.TrOnScreenSetting, Strings.TrOnScreenSettingHint, s.SnipTranslateOnScreen,
+            on => { UiSettings.Current.SnipTranslateOnScreen = on; UiSettings.Save(); }, top: 10));
         Section(Strings.SetSnip, Card(snip), "\uE7C5");
 
         // ---- File search (the name index) ----
