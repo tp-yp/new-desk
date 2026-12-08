@@ -43,6 +43,17 @@ internal static partial class OfflineTranslator
         return hebrew >= latin ? HebrewToEnglish : EnglishToHebrew;
     }
 
+    /// <summary>How many letters of the direction's source language the text has.</summary>
+    public static int SourceLetters(string text, string direction)
+    {
+        var count = 0;
+        foreach (var c in text)
+        {
+            if (direction == HebrewToEnglish ? c is >= '\u05D0' and <= '\u05EA' : c is >= 'a' and <= 'z' or >= 'A' and <= 'Z') count++;
+        }
+        return count;
+    }
+
     /// <summary>Translates text (one direction or the other, by its letters). Runs on a background thread.</summary>
     public static async Task<(string Text, string Direction)> TranslateAsync(string text, string? direction = null, CancellationToken cancel = default)
     {

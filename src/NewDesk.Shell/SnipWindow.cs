@@ -326,14 +326,30 @@ internal sealed class SnipWindow : Window
             return true;
         }
 
+        // One direction for the whole snip (by all its letters), so only one model is loaded; paragraphs without
+        // letters of that language (numbers, icons read as letters) keep their original.
+        var direction = OfflineTranslator.DirectionFor(string.Join(" ", areas.Select(a => a.Text)));
+        var worth = areas.Where(a => OfflineTranslator.SourceLetters(a.Text, direction) >= 2).ToList();
+        var pixels = Pixels(snip, out var stride);
+        _overlay = new Canvas { IsHitTestVisible = false };
+        Canvas.SetLeft(_overlay, _selection.X);
+        Canvas.SetTop(_overlay, _selection.Y);
+        _canvas.Children.Insert(_canvas.Children.IndexOf(_frame) + 1, _overlay);
+        var overlay = _overlay;
+
         var translated = new List<(TextFromImage.Area Area, string Text, string Direction)>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            foreach (var area in areas)
+            foreach (var area in worth)
             {
-                var (text, direction) = await OfflineTranslator.TranslateAsync(area.Text);
-                if (!ReferenceEquals(snip, _snip)) return true;
-                if (text.Length > 0) translated.Add((area, text, direction));
+                _status.Text = string.Format(CultureInfo.CurrentCulture, Strings.TrProgress, translated.Count + 1, worth.Count);
+                var (text, _) = await OfflineTranslator.TranslateAsync(area.Text, direction);
+                if (!ReferenceEquals(snip, _snip) || overlay != _overlay) return true;
+                if (text.Length == 0) continue;
+                translated.Add((area, text, direction));
+                // Each paragraph shows as soon as it is translated.
+                overlay.Children.Add(Patch(area, text, direction, pixels, stride, snip.PixelWidth, snip.PixelHeight));
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -342,19 +358,11 @@ internal sealed class SnipWindow : Window
             _status.Text = string.Format(CultureInfo.CurrentCulture, Strings.TrFailed, ex.Message);
             return true;
         }
-
-        var pixels = Pixels(snip, out var stride);
-        _overlay = new Canvas { IsHitTestVisible = false };
-        foreach (var (area, text, direction) in translated)
-            _overlay.Children.Add(Patch(area, text, direction, pixels, stride, snip.PixelWidth, snip.PixelHeight));
-        Canvas.SetLeft(_overlay, _selection.X);
-        Canvas.SetTop(_overlay, _selection.Y);
-        _canvas.Children.Insert(_canvas.Children.IndexOf(_frame) + 1, _overlay);
+        Log.Write($"Snip: {areas.Count} paragraphs read, {worth.Count} translated ({direction}) in {clock.ElapsedMilliseconds} ms.");
 
         _translation = string.Join(Environment.NewLine, translated.Select(t => t.Text));
         try { Clipboard.SetText(_translation); }
         catch (System.Runtime.InteropServices.COMException) { }
-        Log.Write($"Snip: translated {translated.Count} paragraphs on screen.");
 
         // The bar now works on the translation.
         _status.Text = Strings.TrOnScreenCopied;

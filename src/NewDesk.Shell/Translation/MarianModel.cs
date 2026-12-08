@@ -81,7 +81,8 @@ internal sealed class MarianModel : IDisposable
 
         var output = new List<int>();
         var tokens = new List<int> { _info.DecoderStartTokenId };
-        var maxSteps = Math.Min(_info.MaxLength, input.Length * 3 + 16);
+        // A translation is seldom more than twice as many pieces; a model going round in circles is cut there.
+        var maxSteps = Math.Min(_info.MaxLength, input.Length * 2 + 10);
         try
         {
             for (var step = 0; step < maxSteps; step++)

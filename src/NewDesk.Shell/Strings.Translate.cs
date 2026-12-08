@@ -15,6 +15,7 @@ internal static partial class Strings
 
     public const string TrReadingTranslating = "קורא ומתרגם...";
     public const string TrOnScreenCopied = "התרגום מוצג במקום הטקסט, והועתק";
+    public const string TrProgress = "מתרגם {0} מתוך {1}...";
     public const string TrShowOriginal = "הצג מקור";
     public const string TrShowTranslation = "הצג תרגום";
     public const string TrInWindow = "בחלון טקסט";
