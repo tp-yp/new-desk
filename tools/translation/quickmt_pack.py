@@ -51,7 +51,8 @@ class QuickMT(torch.nn.Module):
         self.eps = 1e-6
         self.act = torch.relu if activation == "relu" else torch.nn.functional.gelu
         for k, v in self.w.items():
-            self.register_buffer(k.replace(".", "_"), v, persistent=False)
+            # As parameters, so the export writes them as stored weights (initializers), which the 8-bit step needs.
+            self.register_parameter(k.replace(".", "_"), torch.nn.Parameter(v, requires_grad=False))
 
     def p(self, name):
         return getattr(self, name.replace(".", "_"))
