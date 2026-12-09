@@ -53,7 +53,8 @@ internal sealed class WidgetFit : Decorator
     protected override Size MeasureOverride(Size available)
     {
         if (Child is not UIElement child) return default;
-        var fixedHeight = !double.IsInfinity(available.Height);
+        // Only a card the user gave a height fixes the height; a panel's room (a wrap panel's) does not.
+        var fixedHeight = !double.IsInfinity(available.Height) && HeightIsSet();
         var grower = fixedHeight ? Grower() : null;
         _growing = grower is not null;
         if (grower is not null)
@@ -86,6 +87,15 @@ internal sealed class WidgetFit : Decorator
         return new Size(
             double.IsInfinity(width) ? desired.Width * scale : width,
             fixedHeight ? available.Height : desired.Height * scale);
+    }
+
+    /// <summary>Whether this holder or the card around it (a few levels up) has a height of its own.</summary>
+    private bool HeightIsSet()
+    {
+        FrameworkElement? element = this;
+        for (var i = 0; i < 4 && element is not null; i++, element = element.Parent as FrameworkElement)
+            if (!double.IsNaN(element.Height)) return true;
+        return false;
     }
 
     protected override Size ArrangeOverride(Size final)
