@@ -8,8 +8,8 @@ using System.Text.RegularExpressions;
 namespace NewDesk.Shell.Translation;
 
 /// <summary>
-/// Hebrew &lt;-&gt; English translation on the computer, with no internet: the translation pack (two Opus-MT models,
-/// about 220 MB) is downloaded once into %LOCALAPPDATA%\NewDesk\translation. A model is loaded only when text is
+/// Hebrew &lt;-&gt; English translation on the computer, with no internet: the translation pack (two QuickMT models, or Opus-MT in older packs,
+/// about 470 MB on disk) is installed once into %LOCALAPPDATA%\NewDesk\translation. A model is loaded only when text is
 /// translated, and let go again after a few idle minutes, so it costs no memory the rest of the time.
 /// </summary>
 internal static partial class OfflineTranslator
