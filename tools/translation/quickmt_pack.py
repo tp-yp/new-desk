@@ -38,7 +38,10 @@ SAMPLES = {
 class QuickMT(torch.nn.Module):
     def __init__(self, w, cfg, activation):
         super().__init__()
-        self.w = {k: v.float() for k, v in w.items()}
+        # Linear weights are kept already turned ([in, out]) so each MatMul reads a stored weight directly, which
+        # is what the 8-bit step needs to find them; the output layer gets its own turned copy of the embeddings.
+        self.w = {k: (v.float().t().contiguous() if v.dim() == 2 and "embeddings" not in k else v.float()) for k, v in w.items()}
+        self.w["generator.weight_t"] = w["tgt_emb.embeddings.weight"].float().t().contiguous()
         m = cfg["model"]
         self.d = m["hidden_size"]
         self.heads = m["heads"]
@@ -62,10 +65,10 @@ class QuickMT(torch.nn.Module):
     def attend(self, q, k, v, name):
         scores = torch.matmul(q / math.sqrt(self.dk), k.transpose(2, 3))
         out = torch.matmul(torch.softmax(scores, dim=-1), v).transpose(1, 2).reshape(1, -1, self.d)
-        return torch.matmul(out, self.p(name + ".final_linear.weight").t())
+        return torch.matmul(out, self.p(name + ".final_linear.weight"))
 
     def lin(self, x, name):
-        return torch.matmul(x, self.p(name).t())
+        return torch.matmul(x, self.p(name))
 
     def mlp(self, x, name):
         return self.lin(self.act(self.lin(x, name + ".gate_up_proj.weight")), name + ".down_proj.weight")
@@ -112,7 +115,7 @@ class QuickMT(torch.nn.Module):
             x = x + self.attend(q, cross[2 * i], cross[2 * i + 1], n + ".context_attn")
             x = x + self.mlp(self.ln(x, n + ".post_attention_layernorm"), n + ".mlp")
         x = self.ln(x, "decoder.layer_norm")
-        logits = torch.matmul(x[:, -1, :], self.p("tgt_emb.embeddings.weight").t()) + self.p("generator.bias")
+        logits = torch.matmul(x[:, -1, :], self.p("generator.weight_t")) + self.p("generator.bias")
         return (logits, *grown)
 
     def greedy(self, ids, start, eos, max_steps):
