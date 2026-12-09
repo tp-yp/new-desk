@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using NewDesk.Platform;
+using NewDesk.Shell.Translation;
 
 namespace NewDesk.Shell;
 
@@ -37,6 +38,10 @@ internal sealed class SnipWindow : Window
     private Rect _selection = Rect.Empty;
     private bool _dragging;
     private BitmapSource? _snip;
+    private readonly StackPanel _actionItems = new() { Orientation = Orientation.Horizontal };
+    private UIElement[] _snipActions = [];
+    private Canvas? _overlay;
+    private string _translation = "";
 
     /// <summary>Opens the snipping tool (again in front when it is already open). Text mode starts in text mode.</summary>
     public static void Start(bool textMode = false)
@@ -104,12 +109,14 @@ internal sealed class SnipWindow : Window
         };
 
         // The bar under a taken part: save, read its text, close.
-        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        var actions = _actionItems;
         actions.Children.Add(_status);
         actions.Children.Add(Tool("", Strings.SnipCopy, CopyAgain));
         actions.Children.Add(Tool("", Strings.SnipSave, SaveAs));
         actions.Children.Add(Tool("", Strings.SnipReadText, () => _ = ReadText()));
+        actions.Children.Add(Tool("\uF2B7", Strings.TrButton, () => _ = ReadText(translate: true)));
         actions.Children.Add(Tool("", Strings.SnipDone, Close));
+        _snipActions = [.. actions.Children.Cast<UIElement>()];
         _actions = Bar(actions);
         _actions.Visibility = Visibility.Collapsed;
         _canvas.Children.Add(_actions);
@@ -142,6 +149,7 @@ internal sealed class SnipWindow : Window
         _start = e.GetPosition(_canvas);
         _dragging = true;
         _snip = null;
+        RemoveOverlay();
         _actions.Visibility = Visibility.Collapsed;
         _selection = new Rect(_start, _start);
         _frame.Visibility = Visibility.Visible;
@@ -272,10 +280,11 @@ internal sealed class SnipWindow : Window
         }
     }
 
-    private async Task ReadText()
+    private async Task ReadText(bool translate = false)
     {
         if (_snip is null) return;
         var snip = _snip;
+        if (translate && UiSettings.Current.SnipTranslateOnScreen && OfflineTranslator.IsInstalled && await TranslateOnScreen(snip)) return;
         _status.Text = Strings.SnipReading;
         if (_actions.Visibility != Visibility.Visible) ShowActions();
         string? text;
@@ -289,7 +298,176 @@ internal sealed class SnipWindow : Window
             text = null;
         }
         Close();
-        SnipTextWindow.Show(text);
+        SnipTextWindow.Show(text, translate);
+    }
+
+    // ---- Translation drawn over the picture ----
+
+    /// <summary>
+    /// Reads the paragraphs of the snip with where each one is, translates them, and covers each original with its
+    /// translation, on a patch of the background's color. False when the text's places cannot be read here.
+    /// </summary>
+    private async Task<bool> TranslateOnScreen(BitmapSource snip)
+    {
+        _status.Text = Strings.TrReadingTranslating;
+        if (_actions.Visibility != Visibility.Visible) ShowActions();
+        List<TextFromImage.Area>? areas;
+        try { areas = await TextFromImage.ReadAreasAsync(snip); }
+        catch (Exception ex)
+        {
+            Log.Write($"Snip: reading text with places failed: {ex.Message}");
+            areas = null;
+        }
+        if (areas is null) return false; // no Tesseract here: the text window shows the translation instead
+        if (!ReferenceEquals(snip, _snip)) return true; // another part was taken meanwhile
+        if (areas.Count == 0)
+        {
+            _status.Text = Strings.SnipNoText;
+            return true;
+        }
+
+        // One direction for the whole snip (by all its letters), so only one model is loaded; paragraphs without
+        // letters of that language (numbers, icons read as letters) keep their original.
+        var direction = OfflineTranslator.DirectionFor(string.Join(" ", areas.Select(a => a.Text)));
+        var worth = areas.Where(a => OfflineTranslator.SourceLetters(a.Text, direction) >= 2).ToList();
+        var pixels = Pixels(snip, out var stride);
+        _overlay = new Canvas { IsHitTestVisible = false };
+        Canvas.SetLeft(_overlay, _selection.X);
+        Canvas.SetTop(_overlay, _selection.Y);
+        _canvas.Children.Insert(_canvas.Children.IndexOf(_frame) + 1, _overlay);
+        var overlay = _overlay;
+
+        var translated = new List<(TextFromImage.Area Area, string Text, string Direction)>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            foreach (var area in worth)
+            {
+                _status.Text = string.Format(CultureInfo.CurrentCulture, Strings.TrProgress, translated.Count + 1, worth.Count);
+                var (text, _) = await OfflineTranslator.TranslateAsync(area.Text, direction);
+                if (!ReferenceEquals(snip, _snip) || overlay != _overlay) return true;
+                if (text.Length == 0) continue;
+                translated.Add((area, text, direction));
+                // Each paragraph shows as soon as it is translated.
+                overlay.Children.Add(Patch(area, text, direction, pixels, stride, snip.PixelWidth, snip.PixelHeight));
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Write($"Snip: translating on screen failed: {ex}");
+            _status.Text = string.Format(CultureInfo.CurrentCulture, Strings.TrFailed, ex.Message);
+            return true;
+        }
+        Log.Write($"Snip: {areas.Count} paragraphs read, {worth.Count} translated ({direction}) in {clock.ElapsedMilliseconds} ms.");
+
+        _translation = string.Join(Environment.NewLine, translated.Select(t => t.Text));
+        try { Clipboard.SetText(_translation); }
+        catch (System.Runtime.InteropServices.COMException) { }
+
+        // The bar now works on the translation.
+        _status.Text = Strings.TrOnScreenCopied;
+        _actionItems.Children.Clear();
+        _actionItems.Children.Add(_status);
+        Button? toggle = null;
+        toggle = Tool("\uE7B3", Strings.TrShowOriginal, () =>
+        {
+            if (_overlay is null) return;
+            var showing = _overlay.Visibility == Visibility.Visible;
+            _overlay.Visibility = showing ? Visibility.Collapsed : Visibility.Visible;
+            toggle!.Content = Label("\uE7B3", showing ? Strings.TrShowTranslation : Strings.TrShowOriginal);
+        });
+        _actionItems.Children.Add(toggle);
+        _actionItems.Children.Add(Tool("\uE8C8", Strings.TrCopy, () =>
+        {
+            try { Clipboard.SetText(_translation); _status.Text = Strings.TrOnScreenCopied; }
+            catch (System.Runtime.InteropServices.COMException) { }
+        }));
+        _actionItems.Children.Add(Tool("\uE8A7", Strings.TrInWindow, () =>
+        {
+            var original = string.Join(Environment.NewLine + Environment.NewLine, areas.Select(a => a.Text));
+            Close();
+            SnipTextWindow.Show(original, translate: true);
+        }));
+        _actionItems.Children.Add(Tool("\uE8FB", Strings.SnipDone, Close));
+        ShowActions();
+        return true;
+    }
+
+    private void RemoveOverlay()
+    {
+        if (_overlay is not null) _canvas.Children.Remove(_overlay);
+        _overlay = null;
+        _translation = "";
+        if (_snipActions.Length == 0 || _actionItems.Children.Count == _snipActions.Length && _actionItems.Children[0] == _snipActions[0]) return;
+        _actionItems.Children.Clear();
+        foreach (var item in _snipActions) _actionItems.Children.Add(item);
+    }
+
+    private static byte[] Pixels(BitmapSource picture, out int stride)
+    {
+        var bgra = picture.Format == PixelFormats.Bgra32 ? picture : new FormatConvertedBitmap(picture, PixelFormats.Bgra32, null, 0);
+        stride = bgra.PixelWidth * 4;
+        var pixels = new byte[stride * bgra.PixelHeight];
+        bgra.CopyPixels(pixels, stride, 0);
+        return pixels;
+    }
+
+    /// <summary>One translated paragraph: a patch of the background's color over the original, with the translation fitted in.</summary>
+    private Border Patch(TextFromImage.Area area, string text, string direction, byte[] pixels, int stride, int width, int height)
+    {
+        // The background: the most common color along the paragraph's edge (a little outside it).
+        var box = area.Box;
+        var counts = new Dictionary<int, int>();
+        void Sample(int x, int y)
+        {
+            x = Math.Clamp(x, 0, width - 1);
+            y = Math.Clamp(y, 0, height - 1);
+            var i = y * stride + x * 4;
+            var key = (pixels[i + 2] & 0xF8) << 16 | (pixels[i + 1] & 0xF8) << 8 | (pixels[i] & 0xF8);
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+        }
+        for (var x = box.X - 2; x <= box.X + box.Width + 2; x += 2) { Sample(x, box.Y - 2); Sample(x, box.Y + box.Height + 1); }
+        for (var y = box.Y - 2; y <= box.Y + box.Height + 2; y += 2) { Sample(box.X - 2, y); Sample(box.X + box.Width + 1, y); }
+        var common = counts.Count == 0 ? 0xF8F8F8 : counts.MaxBy(kv => kv.Value).Key;
+        var back = Color.FromRgb((byte)((common >> 16) | 4), (byte)(((common >> 8) & 0xFF) | 4), (byte)((common & 0xFF) | 4));
+        var light = 0.299 * back.R + 0.587 * back.G + 0.114 * back.B > 140;
+
+        // In the screen's units (the snip is in the screen's pixels).
+        var left = box.X / _scale - 2;
+        var top = box.Y / _scale - 1;
+        var boxWidth = box.Width / _scale + 4;
+        var boxHeight = box.Height / _scale + 2;
+        var hebrew = direction == OfflineTranslator.EnglishToHebrew;
+        var block = new TextBlock
+        {
+            Text = text,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = light ? Brushes.Black : Brushes.White,
+            FlowDirection = hebrew ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
+            TextAlignment = TextAlignment.Left,
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
+        };
+        // The biggest letters that fit the original's place, starting from about the original's own size.
+        var size = Math.Clamp(boxHeight / area.Lines * 0.72, 8, 40);
+        for (; size > 8; size -= 0.5)
+        {
+            block.FontSize = size;
+            block.Measure(new Size(boxWidth - 4, double.PositiveInfinity));
+            if (block.DesiredSize.Height <= boxHeight) break;
+        }
+        block.FontSize = size;
+        block.Measure(new Size(boxWidth - 4, double.PositiveInfinity));
+        var patch = new Border
+        {
+            Background = new SolidColorBrush(back),
+            Padding = new Thickness(2, 0, 2, 0),
+            Width = boxWidth,
+            MinHeight = boxHeight,
+            Child = block,
+        };
+        Canvas.SetLeft(patch, left);
+        Canvas.SetTop(patch, top);
+        return patch;
     }
 
     private void OnKey(object sender, KeyEventArgs e)
@@ -383,30 +561,47 @@ internal sealed class SnipWindow : Window
     }
 }
 
-/// <summary>The text read from a snip: already copied, shown so it can be checked, changed and copied again.</summary>
+/// <summary>
+/// The text read from a snip: already copied, shown so it can be checked, changed and copied again, and translated
+/// (Hebrew &lt;-&gt; English, on the computer) into a second box under it.
+/// </summary>
 internal sealed class SnipTextWindow : Window
 {
-    public static void Show(string? text)
+    private readonly ShellTheme _theme = Theme.Current;
+    private readonly TextBox _box;
+    private readonly TextBox _translation;
+    private readonly TextBlock _translationNote;
+    private readonly Border _translationArea;
+    private readonly StackPanel _translationHead;
+    private readonly ContentControl _packHolder = new();
+    private readonly Button _translate;
+    private readonly Button _swap;
+    private readonly Button _copyTranslation;
+    private string? _direction;
+    private CancellationTokenSource? _running;
+
+    public static void Show(string? text, bool translate = false)
     {
-        if (text is { Length: > 0 })
+        if (text is { Length: > 0 } && !translate)
         {
             try { Clipboard.SetText(text); }
             catch (System.Runtime.InteropServices.COMException) { }
         }
-        var window = new SnipTextWindow(text);
+        var window = new SnipTextWindow(text, translate);
         Popups.AllowAnyForeground();
         window.Show();
         window.Activate();
+        if (translate && text is { Length: > 0 }) _ = window.Translate();
     }
 
-    private SnipTextWindow(string? text)
+    private SnipTextWindow(string? text, bool translate)
     {
-        var theme = Theme.Current;
+        var theme = _theme;
         Title = Strings.SnipTextTitle;
-        Width = 520;
-        Height = 380;
-        MinWidth = 320;
-        MinHeight = 200;
+        Width = 560;
+        Height = translate ? 560 : 380;
+        MinWidth = 340;
+        MinHeight = 220;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Topmost = true;
         Background = theme.SolidMenu;
@@ -415,42 +610,168 @@ internal sealed class SnipTextWindow : Window
         FlowDirection = FlowDirection.RightToLeft;
 
         var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = theme.SubtleText, Margin = new Thickness(0, 0, 0, 8) };
-        var box = new TextBox
-        {
-            Text = text ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontSize = 14, Padding = new Thickness(6),
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = theme.SolidMenu, Foreground = theme.Text, BorderBrush = theme.MenuBorder,
-        };
+        _box = TextArea(text ?? "");
         if (text is null)
         {
             note.Text = Strings.SnipNoOcr;
-            box.Visibility = Visibility.Collapsed;
+            _box.Visibility = Visibility.Collapsed;
             Log.Write("Snip: Windows has no text recognition installed.");
         }
         else if (text.Length == 0)
         {
             note.Text = Strings.SnipNoText + " " + string.Format(CultureInfo.CurrentCulture, Strings.SnipLanguages, string.Join(", ", TextFromImage.Languages()));
-            box.Visibility = Visibility.Collapsed;
+            _box.Visibility = Visibility.Collapsed;
         }
-        else note.Text = Strings.SnipTextCopied;
+        else note.Text = translate ? Strings.TrNote : Strings.SnipTextCopied;
+        _box.TextChanged += (_, _) => FitDirection(_box);
+        FitDirection(_box);
+
+        // The translation: a second box under the text, shown once "translate" is pressed.
+        _translation = TextArea("");
+        _translation.IsReadOnly = true;
+        _translationNote = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = theme.SubtleText, VerticalAlignment = VerticalAlignment.Center };
+        _swap = SmallButton(Strings.TrSwap, () =>
+        {
+            _direction = _direction == OfflineTranslator.HebrewToEnglish ? OfflineTranslator.EnglishToHebrew : OfflineTranslator.HebrewToEnglish;
+            _ = Translate(_direction);
+        });
+        _copyTranslation = SmallButton(Strings.TrCopy, () =>
+        {
+            try { Clipboard.SetText(_translation.Text); }
+            catch (System.Runtime.InteropServices.COMException) { }
+        });
+        _translationHead = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        _translationHead.Children.Add(_translationNote);
+        _translationHead.Children.Add(_swap);
+        _translationHead.Children.Add(_copyTranslation);
+        var translationLayout = new DockPanel();
+        DockPanel.SetDock(_translationHead, Dock.Top);
+        DockPanel.SetDock(_packHolder, Dock.Top);
+        translationLayout.Children.Add(_translationHead);
+        translationLayout.Children.Add(_packHolder);
+        translationLayout.Children.Add(_translation);
+        _translationArea = new Border { Child = translationLayout, Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
 
         var copy = new Button { Content = Strings.SnipCopy, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0), IsEnabled = text is { Length: > 0 } };
         copy.Click += (_, _) =>
         {
-            try { Clipboard.SetText(box.Text); }
+            try { Clipboard.SetText(_box.Text); }
             catch (System.Runtime.InteropServices.COMException) { }
         };
+        _translate = new Button { Content = Strings.TrButton, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0), IsEnabled = text is { Length: > 0 } };
+        _translate.Click += (_, _) => _ = Translate();
         var close = new Button { Content = Strings.SnipClose, MinWidth = 90, IsCancel = true };
         close.Click += (_, _) => Close();
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
         buttons.Children.Add(copy);
+        buttons.Children.Add(_translate);
         buttons.Children.Add(close);
+
+        // Text and translation share the room evenly once both are shown.
+        var boxes = new Grid();
+        boxes.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        boxes.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(_translationArea, 1);
+        boxes.Children.Add(_box);
+        boxes.Children.Add(_translationArea);
+        _translationArea.IsVisibleChanged += (_, _) =>
+            boxes.RowDefinitions[1].Height = _translationArea.IsVisible ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
 
         var layout = new DockPanel { Margin = new Thickness(16) };
         DockPanel.SetDock(note, Dock.Top);
         DockPanel.SetDock(buttons, Dock.Bottom);
         layout.Children.Add(note);
         layout.Children.Add(buttons);
-        layout.Children.Add(box);
+        layout.Children.Add(boxes);
         Content = layout;
+        Closed += (_, _) => _running?.Cancel();
+    }
+
+    private TextBox TextArea(string text) => new()
+    {
+        Text = text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontSize = 14, Padding = new Thickness(6),
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = _theme.SolidMenu, Foreground = _theme.Text, BorderBrush = _theme.MenuBorder,
+    };
+
+    private Button SmallButton(string text, Action click)
+    {
+        var button = new Button { Content = text, Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed };
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    /// <summary>English text reads left to right, Hebrew right to left.</summary>
+    private static void FitDirection(TextBox box) =>
+        box.FlowDirection = OfflineTranslator.DirectionFor(box.Text) == OfflineTranslator.EnglishToHebrew
+            ? FlowDirection.LeftToRight : FlowDirection.RightToLeft;
+
+    private async Task Translate(string? direction = null)
+    {
+        var text = _box.Text;
+        _translationArea.Visibility = Visibility.Visible;
+        if (Height < 480) Height = 560;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            _translationNote.Text = Strings.TrNothing;
+            return;
+        }
+        if (!OfflineTranslator.IsInstalled)
+        {
+            // No pack yet: offer it right here; translate as soon as it is in.
+            _translationNote.Text = "";
+            _translation.Visibility = Visibility.Collapsed;
+            if (_packHolder.Content is null)
+            {
+                var pack = new TranslationPackPanel { Margin = new Thickness(0, 0, 0, 6) };
+                pack.Installed += () =>
+                {
+                    _packHolder.Content = null;
+                    _translation.Visibility = Visibility.Visible;
+                    _ = Translate(direction);
+                };
+                _packHolder.Content = pack;
+            }
+            return;
+        }
+
+        _running?.Cancel();
+        var running = _running = new CancellationTokenSource();
+        direction ??= OfflineTranslator.DirectionFor(text);
+        _direction = direction;
+        _translate.IsEnabled = false;
+        _swap.Visibility = _copyTranslation.Visibility = Visibility.Collapsed;
+        _translationNote.Text = Strings.TrTranslating;
+        _translation.Text = "";
+        _translation.FlowDirection = direction == OfflineTranslator.HebrewToEnglish ? FlowDirection.LeftToRight : FlowDirection.RightToLeft;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var (translated, _) = await OfflineTranslator.TranslateAsync(text, direction, running.Token);
+            if (running.IsCancellationRequested) return;
+            _translation.Text = translated;
+            _translationNote.Text = direction == OfflineTranslator.HebrewToEnglish ? Strings.TrToEnglish : Strings.TrToHebrew;
+            _swap.Visibility = _copyTranslation.Visibility = Visibility.Visible;
+            Log.Write($"Translation: {direction}, {text.Length} letters in {clock.ElapsedMilliseconds} ms.");
+            try { Clipboard.SetText(translated); }
+            catch (System.Runtime.InteropServices.COMException) { }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is DllNotFoundException or TypeInitializationException or BadImageFormatException)
+        {
+            Log.Write($"Translation: the ONNX runtime could not load: {ex}");
+            _translationNote.Text = Strings.TrNoNative;
+        }
+        catch (Exception ex)
+        {
+            // A broken pack, too little memory, a model error: say so instead of closing the window.
+            Log.Write($"Translation failed: {ex}");
+            _translationNote.Text = string.Format(CultureInfo.CurrentCulture, Strings.TrFailed, ex.Message);
+        }
+        finally
+        {
+            if (_running == running) _running = null;
+            running.Dispose();
+            _translate.IsEnabled = true;
+        }
     }
 }

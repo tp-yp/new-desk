@@ -96,6 +96,61 @@ internal static class TextFromImage
         }
     }
 
+    /// <summary>A paragraph of text found in a picture: where it is (in the picture's pixels) and what it says.</summary>
+    public sealed record Area(System.Windows.Int32Rect Box, string Text, int Lines);
+
+    /// <summary>
+    /// The paragraphs in a picture with where each one is, for showing a translation in place of the original.
+    /// Null when NewDesk's own text recognition (Tesseract) is not available here.
+    /// </summary>
+    public static Task<List<Area>?> ReadAreasAsync(BitmapSource picture) => Task.Run(() => ReadAreasWithTesseract(picture));
+
+    private static List<Area>? ReadAreasWithTesseract(BitmapSource picture)
+    {
+        if (_tesseractFailed || !System.IO.File.Exists(System.IO.Path.Combine(DataFolder, "heb.traineddata"))) return null;
+        try
+        {
+            var factor = 1.0;
+            var source = picture;
+            var shortest = Math.Min(picture.PixelWidth, picture.PixelHeight);
+            if (shortest < 400)
+            {
+                factor = Math.Min(3.0, 400.0 / Math.Max(1, shortest));
+                source = new TransformedBitmap(picture, new ScaleTransform(factor, factor));
+            }
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(source));
+            using var memory = new System.IO.MemoryStream();
+            encoder.Save(memory);
+            var languages = System.IO.File.Exists(System.IO.Path.Combine(DataFolder, "eng.traineddata")) ? "heb+eng" : "heb";
+            using var engine = new Tesseract.TesseractEngine(DataFolder, languages, Tesseract.EngineMode.LstmOnly);
+            using var image = Tesseract.Pix.LoadFromMemory(memory.ToArray());
+            using var page = engine.Process(image, Tesseract.PageSegMode.Auto);
+            var areas = new List<Area>();
+            using var iterator = page.GetIterator();
+            iterator.Begin();
+            do
+            {
+                var text = (iterator.GetText(Tesseract.PageIteratorLevel.Para) ?? "").Replace("\r", "").Trim();
+                if (text.Length == 0 || !iterator.TryGetBoundingBox(Tesseract.PageIteratorLevel.Para, out var box)) continue;
+                var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length;
+                var x = (int)Math.Floor(box.X1 / factor);
+                var y = (int)Math.Floor(box.Y1 / factor);
+                var w = Math.Min((int)Math.Ceiling(box.Width / factor), picture.PixelWidth - x);
+                var h = Math.Min((int)Math.Ceiling(box.Height / factor), picture.PixelHeight - y);
+                if (w > 2 && h > 2) areas.Add(new Area(new System.Windows.Int32Rect(x, y, w, h), text, Math.Max(1, lines)));
+            }
+            while (iterator.Next(Tesseract.PageIteratorLevel.Para));
+            return areas;
+        }
+        catch (Exception ex)
+        {
+            _tesseractFailed = true;
+            Log.Write($"Text recognition with positions failed: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
     private static OcrEngine? Engine()
     {
         try

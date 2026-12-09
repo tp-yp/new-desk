@@ -118,8 +118,17 @@ public sealed class SystemStatus : INotifyPropertyChanged, IDisposable
         Changed(nameof(HasBattery), nameof(BatteryPercent), nameof(Charging), nameof(BatterySaver), nameof(BatteryText), nameof(BatteryTooltip), nameof(BatteryColor), nameof(BatteryTextBrush));
     }
 
-    private void OnPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e) =>
+    private void OnPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        Log.Write($"Power: {e.Mode}.");
         _power.Dispatcher.BeginInvoke(RefreshPower);
+        if (e.Mode != Microsoft.Win32.PowerModes.Resume) return;
+        // After waking, the log notes which windows are where the clicks go (the taskbar and the desktop
+        // sometimes stopped answering clicks after the computer woke).
+        foreach (var seconds in new[] { 2, 10, 60 })
+            _ = Task.Delay(TimeSpan.FromSeconds(seconds)).ContinueWith(_ => InputDiagnostics.LogScreen($"{seconds}s after waking"), TaskScheduler.Default);
+        _power.Dispatcher.BeginInvoke(() => Log.Write("Power: the taskbar's thread answers after waking."), DispatcherPriority.Input);
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

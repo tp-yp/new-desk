@@ -1,0 +1,50 @@
+name: translation-pack
+
+# Builds the offline translation pack (Hebrew <-> English, QuickMT in ONNX with 8-bit weights) and checks it with
+# NewDesk's own translation code. The pack is uploaded as a run artifact: it is installed in NewDesk from
+# Settings > Snipping tool > Translation ("load from file"), or published for NewDesk to download.
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths:
+      - 'tools/translation/**'
+      - 'src/NewDesk.Shell/Translation/**'
+      - '.github/workflows/translation-pack.yml'
+  workflow_dispatch:
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Tools
+        run: |
+          pip install --quiet --extra-index-url https://download.pytorch.org/whl/cpu "torch==2.5.1+cpu" "optimum[exporters]==1.24.0" "transformers==4.48.3" "numpy<2.3" sentencepiece sacremoses onnx "onnxruntime==1.20.1" ctranslate2 safetensors huggingface_hub
+          python -c "import torch, transformers, optimum; print(torch.__version__, transformers.__version__)"
+
+      # QuickMT (better than Opus-MT for Hebrew), checked against CTranslate2 running the original model.
+      - name: Build the pack (QuickMT) and check it against the original
+        working-directory: tools/translation
+        run: python quickmt_pack.py ../../out/pack ../../out/pieces.json
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: NewDesk's own translation code on the pack
+        run: dotnet run -c Release --project tools/translation/Smoke -- out/pack out/pieces.json
+
+      - name: Sizes
+        run: du -ah out/pack
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: newdesk-translation-pack
+          path: out/pack
+          retention-days: 7
