@@ -368,6 +368,15 @@ internal static class Screenshots
             card.VerticalAlignment = VerticalAlignment.Top;
             wrap.Children.Add(card);
         }
+        // Cards resized by dragging: a clock in one cell, a timer in 2×1, headlines and a note made tall.
+        foreach (var (kind, w, h) in new[] { (NewDesk.Core.WidgetKind.Clock, 96.0, 96.0), (NewDesk.Core.WidgetKind.Timer, 204.0, 96.0),
+            (NewDesk.Core.WidgetKind.Headlines, 312.0, 420.0), (NewDesk.Core.WidgetKind.Notes, 204.0, 312.0), (NewDesk.Core.WidgetKind.Weather, 204.0, 204.0) })
+        {
+            var card = DesktopWindow.WidgetCard(new NewDesk.Core.PlacedWidget { Kind = kind, Width = w, Height = h }, () => { }, rtl);
+            card.Margin = gap;
+            card.VerticalAlignment = VerticalAlignment.Top;
+            wrap.Children.Add(card);
+        }
         // A folder tile made of Windows' stock icons (program icons arrive later than a screenshot waits).
         var stock = new[] { System.Drawing.SystemIcons.Application, System.Drawing.SystemIcons.Information, System.Drawing.SystemIcons.Shield, System.Drawing.SystemIcons.Warning }
             .Select(i => (ImageSource)System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(i.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions())).ToList();

@@ -1,3 +1,4 @@
+using NewDesk.Core;
 using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
@@ -411,7 +412,7 @@ internal static class OnlineFeeds
     {
         try
         {
-            if (await FindFeed(url) is not { } doc) return [];
+            if (await FindFeed(url) is not { } doc) return await ReadPage(url);
             var site = Clean(doc.Root?.Descendants().FirstOrDefault(e => e.Name.LocalName == "title")?.Value);
             return doc.Descendants().Where(e => e.Name.LocalName is "item" or "entry")
                 .Select(e => new Headline(
@@ -431,6 +432,21 @@ internal static class OnlineFeeds
             Log.Write($"Widgets: could not read the news feed: {ex.Message}");
             return [];
         }
+    }
+
+    /// <summary>
+    /// A site with no feed: the headlines are read off its home page (links that read like headlines and
+    /// lead to its articles). Pages that build themselves with script after loading show none this way.
+    /// </summary>
+    private static async Task<List<Headline>> ReadPage(string url)
+    {
+        if (!url.Contains("://", StringComparison.Ordinal)) url = "https://" + url;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var page)) return [];
+        var html = await GetText(page.AbsoluteUri);
+        var site = PageHeadlines.SiteName(html) ?? page.Host;
+        var found = PageHeadlines.Extract(html, page, 50);
+        Log.Write($"Widgets: {page.Host} has no feed; {found.Count} headlines read off its page.");
+        return found.Select(h => new Headline(h.Title, h.Link, h.Image, site)).ToList();
     }
 
     /// <summary>Several sites' headlines in one list: newest first, sites taking turns when the dates are missing.</summary>

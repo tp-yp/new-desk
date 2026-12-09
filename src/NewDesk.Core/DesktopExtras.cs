@@ -131,6 +131,8 @@ public enum WidgetKind
     Pictures,
     Media,
     Battery,
+    Web,
+    Mail,
 }
 
 public enum WidgetSize
@@ -171,6 +173,15 @@ public sealed class PlacedWidget
 
     /// <summary>The pictures widget: how long each picture stays, in seconds.</summary>
     public int Seconds { get; set; } = 10;
+
+    /// <summary>The website widget: the address it shows.</summary>
+    public string? Url { get; set; }
+
+    /// <summary>The website widget: its zoom (1 = 100%).</summary>
+    public double Zoom { get; set; } = 1;
+
+    /// <summary>The website widget: asks sites for their phone layout, which fits a small card.</summary>
+    public bool Mobile { get; set; } = true;
 }
 
 /// <summary>Everything NewDesk keeps about the desktop besides icon places: virtual folders and widgets.</summary>

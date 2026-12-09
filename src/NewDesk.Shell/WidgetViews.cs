@@ -36,7 +36,7 @@ internal static partial class WidgetViews
     [
         WidgetKind.Clock, WidgetKind.Today, WidgetKind.Zmanim, WidgetKind.Reminders, WidgetKind.Timer, WidgetKind.Weather,
         WidgetKind.Headlines, WidgetKind.Pictures, WidgetKind.Media, WidgetKind.Battery, WidgetKind.Computer,
-        WidgetKind.Notifications, WidgetKind.Notes,
+        WidgetKind.Notifications, WidgetKind.Notes, WidgetKind.Web, WidgetKind.Mail,
     ];
 
     public static string NameOf(WidgetKind kind) => kind switch
@@ -54,6 +54,8 @@ internal static partial class WidgetViews
         WidgetKind.Pictures => Strings.WidgetPictures,
         WidgetKind.Media => Strings.WidgetMedia,
         WidgetKind.Battery => Strings.WidgetBattery,
+        WidgetKind.Web => Strings.WidgetWeb,
+        WidgetKind.Mail => Strings.WidgetMail,
         _ => kind.ToString(),
     };
 
@@ -72,6 +74,8 @@ internal static partial class WidgetViews
         WidgetKind.Pictures => "\uE91B",
         WidgetKind.Media => "\uE8D6",
         WidgetKind.Battery => "\uE83F",
+        WidgetKind.Web => "\uE774",
+        WidgetKind.Mail => "\uE715",
         _ => "",
     };
 
@@ -95,6 +99,8 @@ internal static partial class WidgetViews
             WidgetKind.Pictures => new PicturesView(widget, small, changed),
             WidgetKind.Media => MediaView(small),
             WidgetKind.Battery => BatteryView(small),
+            WidgetKind.Web => WebSiteView(widget, small, changed),
+            WidgetKind.Mail => MailView(small),
             _ => new TextBlock { Text = widget.Kind.ToString() },
         };
     }

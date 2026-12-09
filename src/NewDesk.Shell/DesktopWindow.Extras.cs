@@ -469,6 +469,13 @@ public partial class DesktopWindow
     internal void AddWidget(WidgetKind kind, Point? at = null)
     {
         var widget = new PlacedWidget { Kind = kind, PageId = Page.Id ?? "", Size = WidgetSize.Small };
+        // A website: which one is asked first (nothing is added when the user cancels).
+        if (kind == WidgetKind.Web)
+        {
+            if (!WidgetViews.ChooseSite(widget)) return;
+            widget.Size = WidgetSize.Large;
+        }
+        if (kind == WidgetKind.Mail) widget.Size = WidgetSize.Medium;
         var width = WidgetViews.SmallWidth + 2 * WidgetViews.CardPadding;
         var area = new Size(WidgetLayer.ActualWidth, WidgetLayer.ActualHeight);
         var point = at ?? new Point(_rtl ? 24 + 30 * (_widgetCards.Count % 5) : area.Width - width - 24 - 30 * (_widgetCards.Count % 5), 24 + 30 * (_widgetCards.Count % 5));
@@ -827,6 +834,50 @@ public partial class DesktopWindow
         grid.IsChecked = UiSettings.Current.WidgetsDesktopGrid;
         grid.ToolTip = Strings.WidgetSnapToCellsHint;
         menu.Items.Add(grid);
+        if (widget.Kind == WidgetKind.Web)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item(Strings.WebChangeSite, "\uE774", () =>
+            {
+                if (!WidgetViews.ChooseSite(widget)) return;
+                RebuildCard(card, widget);
+                ExtrasChanged();
+            }));
+            var phone = Item(Strings.WebPhoneLayout, "\uE8EA", () =>
+            {
+                widget.Mobile = !widget.Mobile;
+                RebuildCard(card, widget);
+                ExtrasChanged();
+            });
+            phone.IsChecked = widget.Mobile;
+            menu.Items.Add(phone);
+            var zoom = Item(Strings.WebZoom, "\uE71E", null);
+            foreach (var (factor, text) in WidgetViews.WebZooms)
+            {
+                var chosen = factor;
+                var z = Item(text, "", () =>
+                {
+                    widget.Zoom = chosen;
+                    RebuildCard(card, widget);
+                    ExtrasChanged();
+                });
+                z.IsChecked = Math.Abs(widget.Zoom - factor) < 0.01;
+                zoom.Items.Add(z);
+            }
+            menu.Items.Add(zoom);
+        }
+        if (widget.Kind == WidgetKind.Mail)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item(Strings.MailRefresh, "\uE72C", () => _ = MailService.Refresh()));
+            menu.Items.Add(Item(Strings.MailSignIn, "\uE77B", MailService.SignIn));
+            menu.Items.Add(Item(Strings.MailSignOut, "\uF3B1", () => _ = SignOutAndRefresh()));
+            static async Task SignOutAndRefresh()
+            {
+                await WebHost.SignOutAll();
+                await MailService.Refresh();
+            }
+        }
         if (widget.Kind == WidgetKind.Pictures)
         {
             menu.Items.Add(new Separator());
