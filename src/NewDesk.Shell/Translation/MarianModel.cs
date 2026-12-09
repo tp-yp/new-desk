@@ -10,7 +10,7 @@ namespace NewDesk.Shell.Translation;
 /// the encoder reads the sentence once, then the decoder writes the translation a word piece at a time,
 /// always taking the likeliest next piece, and keeping what it worked out so far (its cache) between steps.
 /// </summary>
-internal sealed class MarianModel : IDisposable
+internal sealed class MarianModel : ITranslationModel
 {
     private readonly InferenceSession _encoder;
     private readonly InferenceSession _decoder;
@@ -177,18 +177,8 @@ internal sealed class MarianModel : IDisposable
         return banned;
     }
 
-    private string Words(List<int> ids)
-    {
-        var text = new StringBuilder();
-        foreach (var id in ids)
-        {
-            if (id < 0 || id >= _vocab.Length || id == _info.UnkTokenId) continue;
-            var piece = _vocab[id];
-            if (piece.Length > 1 && piece[0] == '<' && piece[^1] == '>') continue; // </s>, <pad> and the like
-            text.Append(piece);
-        }
-        return text.Replace(WordPieces.Space, ' ').ToString().Trim();
-    }
+    private string Words(List<int> ids) =>
+        WordPieces.Join(ids.Where(id => id >= 0 && id < _vocab.Length && id != _info.UnkTokenId).Select(id => _vocab[id]));
 
     public void Dispose()
     {
@@ -213,4 +203,17 @@ internal sealed class PackInfo
     public int Layers { get; set; }
     public int Heads { get; set; }
     public int HeadSize { get; set; }
+    /// <summary>"marian" (Opus-MT) or "quickmt".</summary>
+    public string Kind { get; set; } = "marian";
+    /// <summary>SentencePiece kind of the source pieces: "unigram" or "bpe".</summary>
+    public string Pieces { get; set; } = "unigram";
+    public bool ByteFallback { get; set; }
+}
+
+/// <summary>One direction of the offline translation.</summary>
+internal interface ITranslationModel : IDisposable
+{
+    string Direction { get; }
+    string TranslateSentence(string sentence);
+    void Stop();
 }

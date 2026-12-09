@@ -25,7 +25,7 @@ internal static partial class OfflineTranslator
 
     private static readonly Lock Gate = new();
     private static readonly SemaphoreSlim Busy = new(1, 1);
-    private static MarianModel? _loaded;
+    private static ITranslationModel? _loaded;
     private static Timer? _unload;
 
     /// <summary>Whether the pack is there with both directions.</summary>
@@ -93,7 +93,7 @@ internal static partial class OfflineTranslator
         return result.ToString().Trim();
     }
 
-    private static MarianModel Model(string direction)
+    private static ITranslationModel Model(string direction)
     {
         lock (Gate)
         {
@@ -104,7 +104,10 @@ internal static partial class OfflineTranslator
             _loaded = null;
             var folder = Path.Combine(Folder, direction);
             if (!IsDirection(folder)) throw new FileNotFoundException("The translation pack is not installed.", folder);
-            _loaded = MarianModel.Load(folder, Math.Clamp(Environment.ProcessorCount / 2, 1, 4));
+            var info = JsonSerializer.Deserialize<PackInfo>(File.ReadAllText(Path.Combine(folder, "pack.json")), PackInfo.Json)
+                ?? throw new InvalidDataException("pack.json is empty.");
+            var threads = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+            _loaded = info.Kind == "quickmt" ? QuickModel.Load(folder, info, threads) : MarianModel.Load(folder, threads);
             return _loaded;
         }
     }

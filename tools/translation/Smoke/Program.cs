@@ -19,7 +19,8 @@ if (args.Length > 1)
     var checks = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string[]>>>(File.ReadAllText(args[1]))!;
     foreach (var (direction, cases) in checks)
     {
-        var pieces = WordPieces.Load(Path.Combine(OfflineTranslator.Folder, direction, "source.tsv"));
+        var info = System.Text.Json.JsonSerializer.Deserialize<PackInfo>(File.ReadAllText(Path.Combine(OfflineTranslator.Folder, direction, "pack.json")), PackInfo.Json)!;
+        var pieces = WordPieces.Load(Path.Combine(OfflineTranslator.Folder, direction, "source.tsv"), info.Pieces == "bpe", info.ByteFallback);
         foreach (var (text, expected) in cases)
         {
             var got = pieces.Split(text);

@@ -1,6 +1,6 @@
 name: translation-pack
 
-# Builds the offline translation pack (Hebrew <-> English, Opus-MT in ONNX with 8-bit weights) and checks it with
+# Builds the offline translation pack (Hebrew <-> English, QuickMT in ONNX with 8-bit weights) and checks it with
 # NewDesk's own translation code. The pack is uploaded as a run artifact: it is installed in NewDesk from
 # Settings > Snipping tool > Translation ("load from file"), or published for NewDesk to download.
 
@@ -25,16 +25,13 @@ jobs:
 
       - name: Tools
         run: |
-          pip install --quiet --extra-index-url https://download.pytorch.org/whl/cpu "torch==2.5.1+cpu" "optimum[exporters]==1.24.0" "transformers==4.48.3" "numpy<2.3" sentencepiece sacremoses onnx "onnxruntime==1.20.1"
+          pip install --quiet --extra-index-url https://download.pytorch.org/whl/cpu "torch==2.5.1+cpu" "optimum[exporters]==1.24.0" "transformers==4.48.3" "numpy<2.3" sentencepiece sacremoses onnx "onnxruntime==1.20.1" ctranslate2 safetensors huggingface_hub
           python -c "import torch, transformers, optimum; print(torch.__version__, transformers.__version__)"
 
-      - name: Build the pack
+      # QuickMT (better than Opus-MT for Hebrew), checked against CTranslate2 running the original model.
+      - name: Build the pack (QuickMT) and check it against the original
         working-directory: tools/translation
-        run: python make_pack.py ../../out/pack
-
-      - name: Original models (for comparison) and SentencePiece's own cutting
-        working-directory: tools/translation
-        run: python check_pack.py ../../out/pieces.json
+        run: python quickmt_pack.py ../../out/pack ../../out/pieces.json
 
       - uses: actions/setup-dotnet@v4
         with:
