@@ -183,7 +183,15 @@ internal static partial class Strings
     public const string SetNewsMinutesHint = "כל מספר, גם חלקי (למשל 0.5 לחצי דקה). לכל הפחות פעם ב-5 שניות.";
     public const string WidgetsEdit = "עריכה";
     public const string WidgetsEditDone = "סיום";
-    public const string WidgetsEditHint = "העין מסתירה חלק או מחזירה אותו. החצים מעל כל שורה משנים את הסדר, ואפשר גם לגרור את השורה בידית.";
+    public const string WidgetsEditHint = "העין מסתירה חלק או מחזירה אותו. החצים בפינת כל חלק משנים את הסדר, ואפשר לגרור חלק בידית ולשחרר ליד חלק אחר. הפינה התחתונה משנה גודל.";
+    public const string WidgetResizeHint = "גררו את הפינה כדי לשנות את הגודל (Alt: בלי הצמדה לרשת)";
+    public const string WidgetSnapToCells = "הצמדה לרשת הווידג'טים";
+    public const string WidgetSnapToCellsHint = "ווידג'טים נצמדים למשבצות משלהם (1×1, 2×1…), במרחק מקצוות המסך. כבוי: כל מקום וכל גודל. החזקת Alt בזמן גרירה הופכת זמנית.";
+    public const string WidgetBoardResizeHint = "גררו את הפינה: הרוחב לפי עמודות, הגובה בדיוק. לחיצה כפולה מחזירה לגודל הרגיל.";
+    public const string WidgetBoardSizeBadge = "{0} מתוך {1} עמודות · גובה {2:0}";
+    public const string WidgetBoardWidenHint = "גררו כדי להרחיב או להצר את הלוח (עמודה בכל פעם)";
+    public const string SetWidgetsGrid = "הצמדת ווידג'טים לרשת משלהם בשולחן העבודה";
+    public const string SetWidgetsGridHint = "רשת נפרדת מזו של הסמלים: ווידג'טים תופסים משבצות שלמות (1×1, 2×1, 2×2…) ולא נצמדים לקצה המסך. כבוי: מיקום וגודל חופשיים. אפשר לשנות גודל בגרירת הפינה התחתונה.";
     public const string WidgetsMoveUp = "הזז למעלה";
     public const string WidgetsMoveDown = "הזז למטה";
     public const string WidgetsSwap = "החלף צדדים";

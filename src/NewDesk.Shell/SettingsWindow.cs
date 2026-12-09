@@ -346,6 +346,8 @@ public sealed class SettingsWindow : Window
             on => { UiSettings.Current.DesktopCheckBoxes = on; UiSettings.Save(); }));
         desk.Children.Add(Toggle(Strings.SetAlignGrid, Strings.SetAlignGridHint, s.DesktopAlignToGrid,
             on => { UiSettings.Current.DesktopAlignToGrid = on; UiSettings.Save(); }, top: 12));
+        desk.Children.Add(Toggle(Strings.SetWidgetsGrid, Strings.SetWidgetsGridHint, s.WidgetsDesktopGrid,
+            on => { UiSettings.Current.WidgetsDesktopGrid = on; UiSettings.Save(); }, top: 12));
         desk.Children.Add(Label(Strings.SetDesktopIconSize, top: 16));
         desk.Children.Add(Choice(
             UiSettings.DesktopIconSizes.Select(size => (size, size == 48 ? $"{size} ({Strings.SetHeightNormal})" : size.ToString(CultureInfo.CurrentCulture))).ToArray(),

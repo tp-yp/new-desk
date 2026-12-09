@@ -166,6 +166,15 @@ internal sealed class UiSettings
     /// <summary>Rows of two widgets whose two sides were swapped.</summary>
     public List<string> WidgetsSwapped { get; set; } = [];
 
+    /// <summary>Desktop widgets snap to their own grid of cells (1×1, 2×1…); off: any place and any size.</summary>
+    public bool WidgetsDesktopGrid { get; set; } = true;
+
+    /// <summary>How many columns wide the widgets board is (it is widened by dragging its free edge).</summary>
+    public int WidgetsBoardColumns { get; set; } = NewDesk.Core.BoardLayout.DefaultColumns;
+
+    /// <summary>The size the user dragged each part of the widgets board to (by its key).</summary>
+    public Dictionary<string, BoardPartSize> WidgetsBoardSizes { get; set; } = [];
+
     /// <summary>Older versions' on/off for programs close together; read once into <see cref="TaskbarSpacing"/>.</summary>
     public bool TaskbarCompact { get; set; }
 
@@ -333,6 +342,17 @@ internal sealed class UiSettings
                 loaded.FileSearchExclude ??= [];
                 loaded.FileSearchOnly ??= [];
                 loaded.WidgetsSwapped ??= [];
+                loaded.WidgetsBoardSizes ??= [];
+                loaded.WidgetsBoardColumns = Math.Clamp(loaded.WidgetsBoardColumns, NewDesk.Core.BoardLayout.MinColumns, NewDesk.Core.BoardLayout.MaxColumns);
+                // The board's pairs (a clock beside a timer…) are separate parts now, each placed on its own.
+                foreach (var (pair, first, second) in new[] { ("ClockTimer", "Clock", "Timer"), ("MediaBattery", "Media", "Battery") })
+                {
+                    var at = loaded.WidgetsOrder.IndexOf(pair);
+                    if (at < 0) continue;
+                    var swapped = loaded.WidgetsSwapped.Contains(pair);
+                    loaded.WidgetsOrder.RemoveAt(at);
+                    loaded.WidgetsOrder.InsertRange(at, swapped ? [second, first] : [first, second]);
+                }
                 loaded.MoreNewsFeeds ??= [];
                 loaded.GlassByLook ??= [];
                 loaded.SavedTexts ??= [];
@@ -383,4 +403,11 @@ public sealed class LookGlass
 {
     public bool On { get; set; } = true;
     public int Level { get; set; } = ShellTheme.DefaultTransparencyLevel;
+}
+
+/// <summary>The size of a part of the widgets board: how many columns wide, and how tall (null: as tall as its content).</summary>
+internal sealed class BoardPartSize
+{
+    public int Span { get; set; }
+    public double? Height { get; set; }
 }

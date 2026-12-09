@@ -31,6 +31,7 @@ public partial class DesktopWindow
 
     /// <summary>Icons snap to the grid (settings: "align icons to grid"). Off: they stay where they are dropped.</summary>
     private bool _snap = true;
+    private bool _widgetGrid = UiSettings.Current.WidgetsDesktopGrid;
     private (string Folder, string Key)? _renameWhenAppears;
     private DispatcherTimer _saveIcons = null!, _renameTimer = null!, _flipTimer = null!;
     private IconPanel? _panel;
@@ -760,7 +761,12 @@ public partial class DesktopWindow
         Icons.Tag = s.DesktopCheckBoxes ? "checks" : null;
         var snapChanged = _snap != s.DesktopAlignToGrid;
         _snap = s.DesktopAlignToGrid;
-        if (snapChanged && _snap) Dispatcher.BeginInvoke(SnapAllWidgets, DispatcherPriority.Loaded);
+        // Widgets have a grid of their own (not the icons'): turning it on lines them up.
+        if (_widgetGrid != s.WidgetsDesktopGrid)
+        {
+            _widgetGrid = s.WidgetsDesktopGrid;
+            if (_widgetGrid) Dispatcher.BeginInvoke(SnapAllWidgets, DispatcherPriority.Loaded);
+        }
         if (_panel is null) return;
         // The page bar is 20 high and 8 above the bottom; a little room is kept above it.
         var reserve = 8 + 20 * scale + 6;

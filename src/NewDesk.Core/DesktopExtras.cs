@@ -157,6 +157,12 @@ public sealed class PlacedWidget
     public double X { get; set; }
     public double Y { get; set; }
 
+    /// <summary>The card's width the user dragged it to; null for the width of <see cref="Size"/>.</summary>
+    public double? Width { get; set; }
+
+    /// <summary>The card's height the user dragged it to; null for as tall as its content.</summary>
+    public double? Height { get; set; }
+
     /// <summary>The widget's own text (a note's words).</summary>
     public string? Text { get; set; }
 

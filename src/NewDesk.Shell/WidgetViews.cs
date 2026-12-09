@@ -78,13 +78,14 @@ internal static partial class WidgetViews
     /// <summary>The widget's content (no card around it). <paramref name="changed"/> is called when the widget's own data changed (a note).</summary>
     public static FrameworkElement Create(PlacedWidget widget, Action changed)
     {
-        var small = widget.Size == WidgetSize.Small;
+        var size = VariantOf(widget);
+        var small = size == WidgetSize.Small;
         return widget.Kind switch
         {
             WidgetKind.Clock => Clock(small),
             WidgetKind.Today => Today(small),
             WidgetKind.Weather => Weather(small),
-            WidgetKind.Headlines => Headlines(small, widget.Size == WidgetSize.Medium),
+            WidgetKind.Headlines => Headlines(small, size == WidgetSize.Medium),
             WidgetKind.Computer => Computer(small),
             WidgetKind.Notifications => Notifications(small),
             WidgetKind.Notes => Note(widget, small, changed),
@@ -97,6 +98,29 @@ internal static partial class WidgetViews
             _ => new TextBlock { Text = widget.Kind.ToString() },
         };
     }
+
+    /// <summary>The card's padding on each side (the content's width is the card's less twice this).</summary>
+    public const double CardPadding = 14;
+
+    /// <summary>
+    /// Which of its three layouts a widget shows: the one chosen from its menu, or, for a card the user
+    /// dragged to a width of its own, the one nearest that width.
+    /// </summary>
+    public static WidgetSize VariantOf(PlacedWidget widget)
+    {
+        if (widget.Width is not { } width) return widget.Size;
+        var inner = width - 2 * CardPadding;
+        return inner < (SmallWidth + MediumWidth) / 2 ? WidgetSize.Small
+            : inner < (MediumWidth + LargeWidth) / 2 ? WidgetSize.Medium
+            : WidgetSize.Large;
+    }
+
+    /// <summary>The widget's content in a holder that fits it to whatever size its card is.</summary>
+    public static FrameworkElement Fitted(PlacedWidget widget, Action changed) => new WidgetFit
+    {
+        Child = Create(widget, changed),
+        Center = widget.Kind is WidgetKind.Clock or WidgetKind.Timer or WidgetKind.Battery or WidgetKind.Weather or WidgetKind.Media,
+    };
 
     // ---- Building blocks ----
 
@@ -314,10 +338,14 @@ internal static partial class WidgetViews
     private static FrameworkElement Headlines(bool small, bool medium = false)
     {
         var list = new StackPanel();
-        var panel = new StackPanel();
-        panel.Children.Add(Heading(WidgetKind.Headlines));
+        // A dock, not a stack: in a card the user made taller or shorter, the list takes the height left.
+        var panel = new DockPanel { LastChildFill = true };
+        var heading = Heading(WidgetKind.Headlines);
+        DockPanel.SetDock(heading, Dock.Top);
+        panel.Children.Add(heading);
         var updated = Text("", 10, subtle: true);
         updated.Margin = new Thickness(0, -4, 0, 6);
+        DockPanel.SetDock(updated, Dock.Top);
         panel.Children.Add(updated);
         // All the kept headlines, in a list of fixed height that scrolls (the widget does not grow).
         var scroll = new ScrollViewer
@@ -326,6 +354,7 @@ internal static partial class WidgetViews
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         Wheel.ScrollGently(scroll);
+        WidgetFit.SetGrow(scroll, true);
         panel.Children.Add(scroll);
         Follow(panel, h => OnlineFeeds.Changed += h, h => OnlineFeeds.Changed -= h, () =>
         {
@@ -613,8 +642,15 @@ internal static partial class WidgetViews
         var grid = new Grid();
         grid.Children.Add(box);
         grid.Children.Add(hint);
-        var panel = new StackPanel();
-        panel.Children.Add(Heading(WidgetKind.Notes));
+        WidgetFit.SetGrow(grid, true);
+        box.MinHeight = Math.Min(box.MinHeight, 40);
+        grid.MinHeight = small ? 90 : 130;
+        grid.MaxHeight = small ? 160 : 260;
+        box.MaxHeight = double.PositiveInfinity;
+        var panel = new DockPanel { LastChildFill = true };
+        var heading = Heading(WidgetKind.Notes);
+        DockPanel.SetDock(heading, Dock.Top);
+        panel.Children.Add(heading);
         panel.Children.Add(grid);
         return panel;
     }
