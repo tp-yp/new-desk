@@ -6,8 +6,13 @@ namespace NewDesk.Core;
 /// cells each way (1×1, 2×1, 2×2…), so widgets line up with each other and never sit on the edge.
 /// Positions count from the reading-start edge (the right in Hebrew) and the top.
 /// </summary>
-public readonly record struct WidgetGrid(double Cell = 96, double Gap = 12, double Margin = 20)
+public readonly record struct WidgetGrid(double Cell, double Gap, double Margin)
 {
+    /// <summary>The desktop's usual grid. (Without this, <c>new WidgetGrid()</c> of a struct would be all zeros.)</summary>
+    public WidgetGrid() : this(96, 12, 20)
+    {
+    }
+
     public double Pitch => Cell + Gap;
 
     /// <summary>The length of <paramref name="cells"/> cells and the gaps between them.</summary>

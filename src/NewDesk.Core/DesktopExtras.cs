@@ -202,6 +202,14 @@ public sealed class DesktopExtrasFile
             {
                 loaded.Groups = new Dictionary<string, List<DesktopGroup>>(loaded.Groups ?? [], StringComparer.OrdinalIgnoreCase);
                 loaded.Widgets ??= [];
+                // A test build saved widgets with no size and no place (its grid had empty cells): they show again.
+                foreach (var w in loaded.Widgets)
+                {
+                    if (w.Width is { } width && (!double.IsFinite(width) || width < 60)) w.Width = null;
+                    if (w.Height is { } height && (!double.IsFinite(height) || height < 50)) w.Height = null;
+                    if (!double.IsFinite(w.X) || w.X < 0 || w.X > 20000) w.X = 20;
+                    if (!double.IsFinite(w.Y) || w.Y < 0 || w.Y > 20000) w.Y = 20;
+                }
                 return loaded;
             }
         }

@@ -8,6 +8,15 @@ public class WidgetLayoutTests
     private static readonly WidgetGrid Grid = new(Cell: 96, Gap: 12, Margin: 20);
 
     [Fact]
+    public void The_default_grid_has_real_cells()
+    {
+        var grid = new WidgetGrid();
+        Assert.Equal(96, grid.Cell);
+        Assert.Equal(204, grid.LengthOf(2));
+        Assert.Equal(20, grid.SnapStart(-5, 204, 1000));
+    }
+
+    [Fact]
     public void Lengths_snap_to_whole_cells()
     {
         Assert.Equal(96, Grid.LengthOf(1));
