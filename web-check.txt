@@ -1,0 +1,6 @@
+WebCheck: pumped 6 s in 6.0 s.
+WebCheck: Web at its own size 372x436.
+WebCheck: Clock at its own size 200x174.
+WebCheck: pumped 6 s in 6.0 s after snapping.
+WebCheck: Web snapped 420x420.
+WebCheck: Clock snapped 204x204.
