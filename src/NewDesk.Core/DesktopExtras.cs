@@ -131,6 +131,8 @@ public enum WidgetKind
     Pictures,
     Media,
     Battery,
+    Web,
+    Mail,
 }
 
 public enum WidgetSize
@@ -157,6 +159,12 @@ public sealed class PlacedWidget
     public double X { get; set; }
     public double Y { get; set; }
 
+    /// <summary>The card's width the user dragged it to; null for the width of <see cref="Size"/>.</summary>
+    public double? Width { get; set; }
+
+    /// <summary>The card's height the user dragged it to; null for as tall as its content.</summary>
+    public double? Height { get; set; }
+
     /// <summary>The widget's own text (a note's words).</summary>
     public string? Text { get; set; }
 
@@ -165,6 +173,15 @@ public sealed class PlacedWidget
 
     /// <summary>The pictures widget: how long each picture stays, in seconds.</summary>
     public int Seconds { get; set; } = 10;
+
+    /// <summary>The website widget: the address it shows.</summary>
+    public string? Url { get; set; }
+
+    /// <summary>The website widget: its zoom (1 = 100%).</summary>
+    public double Zoom { get; set; } = 1;
+
+    /// <summary>The website widget: asks sites for their phone layout, which fits a small card.</summary>
+    public bool Mobile { get; set; } = true;
 }
 
 /// <summary>Everything NewDesk keeps about the desktop besides icon places: virtual folders and widgets.</summary>
@@ -185,6 +202,14 @@ public sealed class DesktopExtrasFile
             {
                 loaded.Groups = new Dictionary<string, List<DesktopGroup>>(loaded.Groups ?? [], StringComparer.OrdinalIgnoreCase);
                 loaded.Widgets ??= [];
+                // A test build saved widgets with no size and no place (its grid had empty cells): they show again.
+                foreach (var w in loaded.Widgets)
+                {
+                    if (w.Width is { } width && (!double.IsFinite(width) || width < 60)) w.Width = null;
+                    if (w.Height is { } height && (!double.IsFinite(height) || height < 50)) w.Height = null;
+                    if (!double.IsFinite(w.X) || w.X < 0 || w.X > 20000) w.X = 20;
+                    if (!double.IsFinite(w.Y) || w.Y < 0 || w.Y > 20000) w.Y = 20;
+                }
                 return loaded;
             }
         }

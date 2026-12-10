@@ -224,6 +224,18 @@ public class PanelWindow : Window
     /// <summary>Called once the panel is visible and active (to set keyboard focus).</summary>
     protected virtual void OnOpened() { }
 
+    /// <summary>
+    /// The panel's side that is free to grow, on the screen: -1 its left (it sits against the right), +1 its
+    /// right, 0 both (it is centred on its button and grows both ways).
+    /// </summary>
+    protected int FreeSide => _side switch
+    {
+        Popups.BarSide.Left => +1,
+        Popups.BarSide.Right => -1,
+        _ when _centered => 0,
+        _ => _alignRight ? -1 : +1,
+    };
+
     private double _roomDip;
     private bool _refitting;
 

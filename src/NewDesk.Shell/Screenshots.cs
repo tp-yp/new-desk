@@ -79,6 +79,7 @@ internal static class Screenshots
                     bar.Close();
                 }
                 DesktopExtras(Path.Combine(folder, $"{tag}-desktop-widgets.png"), picture);
+                if (style == ShellStyle.Windows11 && light) WebOnCanvas(Path.Combine(folder, "web-widget-check.png"), picture);
                 Switcher(Path.Combine(folder, $"{tag}-alttab.png"), picture);
                 ShellGaps(folder, tag, picture);
                 if (style != ShellStyle.Mac)
@@ -368,6 +369,15 @@ internal static class Screenshots
             card.VerticalAlignment = VerticalAlignment.Top;
             wrap.Children.Add(card);
         }
+        // Cards resized by dragging: a clock in one cell, a timer in 2×1, headlines and a note made tall.
+        foreach (var (kind, w, h) in new[] { (NewDesk.Core.WidgetKind.Clock, 96.0, 96.0), (NewDesk.Core.WidgetKind.Timer, 204.0, 96.0),
+            (NewDesk.Core.WidgetKind.Headlines, 312.0, 420.0), (NewDesk.Core.WidgetKind.Notes, 204.0, 312.0), (NewDesk.Core.WidgetKind.Weather, 204.0, 204.0) })
+        {
+            var card = DesktopWindow.WidgetCard(new NewDesk.Core.PlacedWidget { Kind = kind, Width = w, Height = h }, () => { }, rtl);
+            card.Margin = gap;
+            card.VerticalAlignment = VerticalAlignment.Top;
+            wrap.Children.Add(card);
+        }
         // A folder tile made of Windows' stock icons (program icons arrive later than a screenshot waits).
         var stock = new[] { System.Drawing.SystemIcons.Application, System.Drawing.SystemIcons.Information, System.Drawing.SystemIcons.Shield, System.Drawing.SystemIcons.Warning }
             .Select(i => (ImageSource)System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(i.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions())).ToList();
@@ -388,6 +398,62 @@ internal static class Screenshots
         Save(window, file);
         window.Close();
         OnlineFeeds.UseSamplesForScreenshot(false);
+    }
+
+    /// <summary>
+    /// A website widget and a clock on a canvas, as the desktop holds them, sized the way adding one does:
+    /// first at its own size, then snapped to whole cells. Logs the sizes, to catch a card that grows wild.
+    /// </summary>
+    private static void WebOnCanvas(string file, Brush picture)
+    {
+        void Note(string line)
+        {
+            Log.Write(line);
+            File.AppendAllText(Path.Combine(Path.GetDirectoryName(file)!, "web-check.txt"), line + Environment.NewLine);
+        }
+        var rtl = System.Globalization.CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft;
+        var canvas = new Canvas { Width = 1200, Height = 800, Background = picture };
+        var widgets = new[]
+        {
+            new NewDesk.Core.PlacedWidget { Kind = NewDesk.Core.WidgetKind.Web, Size = NewDesk.Core.WidgetSize.Large, Url = "https://example.com/" },
+            new NewDesk.Core.PlacedWidget { Kind = NewDesk.Core.WidgetKind.Clock },
+        };
+        var cards = new List<Border>();
+        var x = 20.0;
+        foreach (var w in widgets)
+        {
+            var card = DesktopWindow.WidgetCard(w, () => { }, rtl);
+            Canvas.SetLeft(card, x);
+            Canvas.SetTop(card, 20);
+            x += 420;
+            canvas.Children.Add(card);
+            cards.Add(card);
+        }
+        var window = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false,
+            Left = 0, Top = 0, SizeToContent = SizeToContent.WidthAndHeight, Content = canvas,
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
+        };
+        window.Show();
+        var started = DateTime.UtcNow;
+        Pump(() => false, TimeSpan.FromSeconds(6));
+        Note($"WebCheck: pumped 6 s in {(DateTime.UtcNow - started).TotalSeconds:0.0} s.");
+        foreach (var c in cards) Note($"WebCheck: {((NewDesk.Core.PlacedWidget)c.Tag).Kind} at its own size {c.ActualWidth:0}x{c.ActualHeight:0}.");
+        var grid = new NewDesk.Core.WidgetGrid();
+        for (var i = 0; i < cards.Count; i++)
+        {
+            widgets[i].Width = grid.SnapLength(cards[i].ActualWidth, 1200);
+            widgets[i].Height = grid.SnapLength(cards[i].ActualHeight, 800);
+            cards[i].Width = widgets[i].Width!.Value;
+            cards[i].Height = widgets[i].Height!.Value;
+        }
+        started = DateTime.UtcNow;
+        Pump(() => false, TimeSpan.FromSeconds(6));
+        Note($"WebCheck: pumped 6 s in {(DateTime.UtcNow - started).TotalSeconds:0.0} s after snapping.");
+        foreach (var c in cards) Note($"WebCheck: {((NewDesk.Core.PlacedWidget)c.Tag).Kind} snapped {c.ActualWidth:0}x{c.ActualHeight:0}.");
+        Save(window, file);
+        window.Close();
     }
 
     /// <summary>Alt+Tab's look, with program icons in place of the live pictures (those need real windows).</summary>

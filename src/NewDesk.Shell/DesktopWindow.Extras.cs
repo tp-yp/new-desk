@@ -452,11 +452,31 @@ public partial class DesktopWindow
             if (!_widgetCards.ContainsKey(widget.Id)) AddCard(widget);
     }
 
+    /// <summary>
+    /// The widgets' own grid on the desktop, apart from the icons' grid: square cells a margin away from the
+    /// screen's edges, so widgets line up with each other and never hug an edge (as on Android).
+    /// </summary>
+    private static readonly WidgetGrid Cells = new();
+
+    /// <summary>Widgets snap to their grid: as set, or the other way round while Alt is held.</summary>
+    private static bool SnapWidgets =>
+        UiSettings.Current.WidgetsDesktopGrid != ((Keyboard.Modifiers & ModifierKeys.Alt) != 0);
+
+    /// <summary>The smallest a card can be made in free sizing.</summary>
+    private const double MinWidgetWidth = 72, MinWidgetHeight = 60;
+
     /// <summary>Puts a new widget on the current page: at <paramref name="at"/>, or at the top of the reading-end side.</summary>
     internal void AddWidget(WidgetKind kind, Point? at = null)
     {
         var widget = new PlacedWidget { Kind = kind, PageId = Page.Id ?? "", Size = WidgetSize.Small };
-        var width = WidgetViews.SmallWidth + 28;
+        // A website: which one is asked first (nothing is added when the user cancels).
+        if (kind == WidgetKind.Web)
+        {
+            if (!WidgetViews.ChooseSite(widget)) return;
+            widget.Size = WidgetSize.Large;
+        }
+        if (kind == WidgetKind.Mail) widget.Size = WidgetSize.Medium;
+        var width = WidgetViews.SmallWidth + 2 * WidgetViews.CardPadding;
         var area = new Size(WidgetLayer.ActualWidth, WidgetLayer.ActualHeight);
         var point = at ?? new Point(_rtl ? 24 + 30 * (_widgetCards.Count % 5) : area.Width - width - 24 - 30 * (_widgetCards.Count % 5), 24 + 30 * (_widgetCards.Count % 5));
         widget.X = Math.Clamp(point.X, 0, Math.Max(0, area.Width - width));
@@ -464,7 +484,7 @@ public partial class DesktopWindow
         _extras.Widgets.Add(widget);
         AddCard(widget);
         if (_widgetCards.TryGetValue(widget.Id, out var added))
-            added.Loaded += (_, _) => Dispatcher.BeginInvoke(() => SnapAndKeep(added, widget), DispatcherPriority.Loaded);
+            added.Loaded += (_, _) => Dispatcher.BeginInvoke(() => SnapAndKeep(added, widget, size: true), DispatcherPriority.Loaded);
         ExtrasChanged();
         Log.Write($"Desktop: added a {kind} widget.");
     }
@@ -475,6 +495,7 @@ public partial class DesktopWindow
         Canvas.SetLeft(card, widget.X);
         Canvas.SetTop(card, widget.Y);
         HookWidgetMoves(card, widget);
+        HookWidgetResize(card, widget);
         card.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
@@ -484,26 +505,63 @@ public partial class DesktopWindow
         _widgetCards[widget.Id] = card;
     }
 
-    /// <summary>A widget on its card, in the look's shape and colours.</summary>
+    /// <summary>
+    /// A widget on its card, in the look's shape and colours, as big as the user made it. A grip in the
+    /// card's bottom corner (on the reading-end side) resizes it.
+    /// </summary>
     internal static Border WidgetCard(PlacedWidget widget, Action changed, bool rtl)
     {
         var theme = Theme.Current;
-        return new Border
+        var grip = new System.Windows.Shapes.Path
         {
-            Width = WidgetViews.WidthOf(widget.Size) + 28,
-            Padding = new Thickness(14),
+            Name = "ResizeGrip",
+            Data = Geometry.Parse("M 14,3 L 3,14 M 14,8 L 8,14 M 14,13 L 13,14"),
+            Stroke = theme.SubtleText, StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            Width = 18, Height = 18, Margin = new Thickness(0, 0, -10, -10),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            Fill = Brushes.Transparent, Cursor = rtl ? Cursors.SizeNESW : Cursors.SizeNWSE, Opacity = 0,
+            ToolTip = Strings.WidgetResizeHint,
+        };
+        var inside = new Grid();
+        inside.Children.Add(WidgetViews.Fitted(widget, changed));
+        inside.Children.Add(grip);
+        var card = new Border
+        {
+            Padding = new Thickness(WidgetViews.CardPadding),
             Background = WidgetBrush(theme),
             BorderBrush = theme.MenuBorder,
             BorderThickness = new Thickness(theme.IsMaterial ? 0 : 1),
             CornerRadius = new CornerRadius(theme.IsMaterial ? 28 : theme.IsMac ? 20 : 8),
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 2, Opacity = 0.25 },
             FlowDirection = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
-            Child = WidgetViews.Create(widget, changed),
+            Child = inside,
             Tag = widget,
         };
+        SizeCard(card, widget);
+        card.MouseEnter += (_, _) => grip.Opacity = 0.9;
+        card.MouseLeave += (_, _) => { if (!grip.IsMouseCaptured) grip.Opacity = 0; };
+        return card;
     }
 
-    /// <summary>The card: the look's panel colour, a little see-through over the wallpaper.</summary>
+    /// <summary>The card's size: the one the user dragged it to, else its layout's width and its content's height.</summary>
+    private static void SizeCard(FrameworkElement card, PlacedWidget widget)
+    {
+        card.Width = widget.Width ?? WidgetViews.WidthOf(widget.Size) + 2 * WidgetViews.CardPadding;
+        card.Height = widget.Height ?? double.NaN;
+    }
+
+    private static System.Windows.Shapes.Path? GripOf(FrameworkElement card) =>
+        (card as Border)?.Child is Grid inside ? inside.Children.OfType<System.Windows.Shapes.Path>().FirstOrDefault() : null;
+
+    /// <summary>The card again with fresh content (after a size that needs another layout, or a new picture folder).</summary>
+    private void RebuildCard(FrameworkElement card, PlacedWidget widget)
+    {
+        WidgetLayer.Children.Remove(card);
+        _widgetCards.Remove(widget.Id);
+        AddCard(widget);
+    }
+
+    /// <summary>The card's brush: the look's panel colour, a little see-through over the wallpaper.</summary>
     private static Brush WidgetBrush(ShellTheme theme)
     {
         var color = theme.SolidMenu is SolidColorBrush solid ? solid.Color : theme.IsLight ? Color.FromRgb(0xF3, 0xF3, 0xF3) : Color.FromRgb(0x20, 0x20, 0x20);
@@ -513,6 +571,19 @@ public partial class DesktopWindow
         return brush;
     }
 
+    /// <summary>Whether a press on the card fell on something of its own (a button, a text box, the resize grip).</summary>
+    private static bool OnControl(DependencyObject? source, FrameworkElement card, bool focusText, Action? activate = null)
+    {
+        for (var d = source; d is not null && d != card; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+        {
+            // Typing into a widget (a note, a reminder): the desktop takes the keyboard, as when renaming.
+            if (d is TextBoxBase && focusText) activate?.Invoke();
+            if (d is ButtonBase or TextBoxBase or ScrollBar) return true;
+            if (d is FrameworkElement { Name: "ResizeGrip" }) return true;
+        }
+        return false;
+    }
+
     /// <summary>Dragging a widget by any spot that is not a button or a text box moves it.</summary>
     private void HookWidgetMoves(Border card, PlacedWidget widget)
     {
@@ -520,12 +591,7 @@ public partial class DesktopWindow
         var moved = false;
         card.PreviewMouseLeftButtonDown += (_, e) =>
         {
-            for (var d = e.OriginalSource as DependencyObject; d is not null && d != card; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
-            {
-                // Typing into a widget (a note, a reminder): the desktop takes the keyboard, as when renaming.
-                if (d is TextBoxBase) Activate();
-                if (d is ButtonBase or TextBoxBase or ScrollBar) return;
-            }
+            if (OnControl(e.OriginalSource as DependencyObject, card, focusText: true, () => Activate())) return;
             // Measured on the desktop, not on the card: the card is laid out right to left in Hebrew,
             // so a point on it would count from its other side and the widget would jump.
             var at = e.GetPosition(WidgetLayer);
@@ -544,56 +610,189 @@ public partial class DesktopWindow
             var y = Math.Clamp(p.Y - g.Y, 0, Math.Max(0, WidgetLayer.ActualHeight - card.ActualHeight));
             Canvas.SetLeft(card, x);
             Canvas.SetTop(card, y);
+            // Where it will land: the cell it snaps to, shown while dragging.
+            if (SnapWidgets) ShowGhost(SnappedRect(new Rect(x, y, card.ActualWidth, card.ActualHeight)));
+            else ShowGhost(null);
         };
         card.MouseLeftButtonUp += (_, _) =>
         {
             if (grab is null) return;
             grab = null;
             card.ReleaseMouseCapture();
+            ShowGhost(null);
             if (!moved) return;
-            SnapToGrid(card);
+            if (SnapWidgets) SnapToCells(card, widget, size: false);
             widget.X = Canvas.GetLeft(card);
             widget.Y = Canvas.GetTop(card);
             ExtrasChanged();
         };
+        card.LostMouseCapture += (_, _) => { if (grab is not null && !card.IsMouseCaptured) { grab = null; ShowGhost(null); } };
     }
 
     /// <summary>
-    /// With "align icons to grid" on, a widget's starting corner (top right in Hebrew) goes to the corner
-    /// of the nearest icon cell, so widgets line up with the icons and each other.
+    /// The grip in the card's corner: dragging it makes the card bigger or smaller, by whole cells of the
+    /// widgets' grid, or to any size when snapping is off (or Alt is held). The card's other corner stays.
     /// </summary>
-    private void SnapToGrid(FrameworkElement card)
+    private void HookWidgetResize(Border card, PlacedWidget widget)
     {
-        if (!_snap || _panel is null || !_panel.IsLoaded) return;
-        var left = Canvas.GetLeft(card);
-        var top = Canvas.GetTop(card);
-        var width = card.ActualWidth;
-        try
+        if (GripOf(card) is not { } grip) return;
+        double anchor = 0, top = 0;
+        var sizing = false;
+        grip.MouseLeftButtonDown += (_, e) =>
         {
-            // The corner the icons count from, in the icon panel's own coordinates.
-            var corner = WidgetLayer.TranslatePoint(new Point(_rtl ? left + width : left, top), _panel);
-            var cell = _panel.CellAt(new Point(corner.X + IconPanel.CellWidth / 2, corner.Y + _panel.RowHeight / 2));
-            var start = _panel.TranslatePoint(_panel.RectOf(cell).TopLeft, WidgetLayer);
-            var x = _rtl ? start.X - width : start.X;
-            Canvas.SetLeft(card, Math.Clamp(x, 0, Math.Max(0, WidgetLayer.ActualWidth - width)));
-            Canvas.SetTop(card, Math.Clamp(start.Y, 0, Math.Max(0, WidgetLayer.ActualHeight - card.ActualHeight)));
-        }
-        catch (InvalidOperationException) { }
+            var left = Canvas.GetLeft(card);
+            // The corner that stays: the reading-start side (the right in Hebrew) and the top.
+            anchor = _rtl ? left + card.ActualWidth : left;
+            top = Canvas.GetTop(card);
+            card.Width = card.ActualWidth;
+            card.Height = card.ActualHeight;
+            sizing = grip.CaptureMouse();
+            e.Handled = true;
+        };
+        grip.MouseMove += (_, e) =>
+        {
+            if (!sizing || !grip.IsMouseCaptured) return;
+            var p = e.GetPosition(WidgetLayer);
+            var area = new Size(WidgetLayer.ActualWidth, WidgetLayer.ActualHeight);
+            var width = Math.Clamp(_rtl ? anchor - p.X : p.X - anchor, MinWidgetWidth, Math.Max(MinWidgetWidth, _rtl ? anchor : area.Width - anchor));
+            var height = Math.Clamp(p.Y - top, MinWidgetHeight, Math.Max(MinWidgetHeight, area.Height - top));
+            var snap = SnapWidgets;
+            if (snap)
+            {
+                width = Math.Min(Cells.SnapLength(width, area.Width), Math.Max(Cells.Cell, _rtl ? anchor : area.Width - anchor));
+                height = Math.Min(Cells.SnapLength(height, area.Height), Math.Max(Cells.Cell, area.Height - top));
+            }
+            card.Width = width;
+            card.Height = height;
+            if (_rtl) Canvas.SetLeft(card, Math.Max(0, anchor - width));
+            ShowSizeBadge(card, snap
+                ? $"{Cells.CellsOf(width)} × {Cells.CellsOf(height)}"
+                : $"{Math.Round(width)} × {Math.Round(height)}");
+        };
+        grip.MouseLeftButtonUp += (_, _) =>
+        {
+            if (!sizing) return;
+            sizing = false;
+            grip.ReleaseMouseCapture();
+            ShowSizeBadge(null, null);
+            var variant = WidgetViews.VariantOf(widget);
+            widget.Width = card.Width;
+            widget.Height = card.Height;
+            widget.X = Canvas.GetLeft(card);
+            widget.Y = Canvas.GetTop(card);
+            // A width that calls for the widget's other layout (more lines, a bigger clock): drawn again.
+            if (WidgetViews.VariantOf(widget) != variant && widget.Kind is not (WidgetKind.Web or WidgetKind.Mail)) RebuildCard(card, widget);
+            ExtrasChanged();
+        };
     }
 
-    private void SnapAndKeep(FrameworkElement card, PlacedWidget widget)
+    private System.Windows.Shapes.Rectangle? _ghost;
+    private Border? _sizeBadge;
+
+    /// <summary>The place a dragged widget will land on the widgets' grid (null hides it).</summary>
+    private void ShowGhost(Rect? rect)
     {
-        SnapToGrid(card);
+        if (rect is not { } r)
+        {
+            if (_ghost is not null) _ghost.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (_ghost is null)
+        {
+            var radius = Theme.Current.IsMaterial ? 28 : Theme.Current.IsMac ? 20 : 8;
+            _ghost = new System.Windows.Shapes.Rectangle
+            {
+                RadiusX = radius, RadiusY = radius, StrokeThickness = 2, StrokeDashArray = [4, 3], IsHitTestVisible = false,
+                Stroke = Brushes.White, Fill = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)),
+            };
+            WidgetLayer.Children.Insert(0, _ghost);
+        }
+        _ghost.Width = r.Width;
+        _ghost.Height = r.Height;
+        Canvas.SetLeft(_ghost, r.X);
+        Canvas.SetTop(_ghost, r.Y);
+        _ghost.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>The card's size while it is being resized, in cells or in points, shown beside its grip.</summary>
+    private void ShowSizeBadge(FrameworkElement? card, string? text)
+    {
+        if (card is null || text is null)
+        {
+            if (_sizeBadge is not null) _sizeBadge.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (_sizeBadge is null)
+        {
+            _sizeBadge = new Border
+            {
+                CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 3, 8, 3), IsHitTestVisible = false,
+                Background = new SolidColorBrush(Color.FromArgb(0xCC, 0x20, 0x20, 0x20)),
+                Child = new TextBlock { Foreground = Brushes.White, FontSize = 12, FlowDirection = FlowDirection.LeftToRight },
+            };
+            WidgetLayer.Children.Add(_sizeBadge);
+        }
+        ((TextBlock)_sizeBadge.Child).Text = text;
+        var left = Canvas.GetLeft(card);
+        Canvas.SetLeft(_sizeBadge, _rtl ? Math.Max(0, left - 70) : left + card.Width + 6);
+        Canvas.SetTop(_sizeBadge, Canvas.GetTop(card) + card.Height - 24);
+        _sizeBadge.Visibility = Visibility.Visible;
+        System.Windows.Controls.Panel.SetZIndex(_sizeBadge, 10);
+    }
+
+    /// <summary>Where a card at <paramref name="rect"/> lands on the widgets' grid.</summary>
+    private Rect SnappedRect(Rect rect)
+    {
+        var area = new Size(WidgetLayer.ActualWidth, WidgetLayer.ActualHeight);
+        var start = _rtl ? area.Width - rect.X - rect.Width : rect.X;
+        var x = Cells.SnapStart(start, rect.Width, area.Width);
+        var y = Cells.SnapStart(rect.Y, rect.Height, area.Height);
+        return new Rect(_rtl ? area.Width - x - rect.Width : x, y, rect.Width, rect.Height);
+    }
+
+    /// <summary>
+    /// Puts a card on the widgets' grid: its corner to the nearest cell (a margin from the edges), and with
+    /// <paramref name="size"/> its size too, to whole cells.
+    /// </summary>
+    private void SnapToCells(FrameworkElement card, PlacedWidget widget, bool size)
+    {
+        var area = new Size(WidgetLayer.ActualWidth, WidgetLayer.ActualHeight);
+        if (area.Width <= 0 || area.Height <= 0 || card.ActualWidth <= 0) return;
+        if (size)
+        {
+            var variant = WidgetViews.VariantOf(widget);
+            widget.Width = Cells.SnapLength(card.ActualWidth, area.Width);
+            widget.Height = Cells.SnapLength(card.ActualHeight, area.Height);
+            SizeCard(card, widget);
+            // A website or the mail just grows with its card; others may need their other layout.
+            if (WidgetViews.VariantOf(widget) != variant && widget.Kind is not (WidgetKind.Web or WidgetKind.Mail))
+            {
+                RebuildCard(card, widget);
+                if (_widgetCards.TryGetValue(widget.Id, out var again)) card = again;
+            }
+        }
+        var width = double.IsNaN(card.Width) ? card.ActualWidth : card.Width;
+        var height = double.IsNaN(card.Height) ? card.ActualHeight : card.Height;
+        var r = SnappedRect(new Rect(Canvas.GetLeft(card), Canvas.GetTop(card), width, height));
+        Canvas.SetLeft(card, r.X);
+        Canvas.SetTop(card, r.Y);
+    }
+
+    private void SnapAndKeep(FrameworkElement card, PlacedWidget widget, bool size = false)
+    {
+        if (!UiSettings.Current.WidgetsDesktopGrid) return;
+        SnapToCells(card, widget, size);
+        if (_widgetCards.TryGetValue(widget.Id, out var now)) card = now;
         widget.X = Canvas.GetLeft(card);
         widget.Y = Canvas.GetTop(card);
         ExtrasChanged();
     }
 
-    /// <summary>"Align icons to grid" was just turned on: the widgets line up too.</summary>
+    /// <summary>Snapping to the widgets' grid was just turned on: the widgets line up, each to whole cells.</summary>
     private void SnapAllWidgets()
     {
-        foreach (var card in _widgetCards.Values)
-            if (card.Tag is PlacedWidget widget) SnapAndKeep(card, widget);
+        foreach (var (_, card) in _widgetCards.ToList())
+            if (card.Tag is PlacedWidget widget) SnapAndKeep(card, widget, size: true);
     }
 
     /// <summary>The look changed: folder tiles and widget cards are drawn again in the new one.</summary>
@@ -616,24 +815,76 @@ public partial class DesktopWindow
         {
             var item = Item(text, "", () =>
             {
-                if (widget.Size == size) return;
+                // One of the ready sizes: the size the user dragged it to goes.
                 widget.Size = size;
-                WidgetLayer.Children.Remove(card);
-                _widgetCards.Remove(widget.Id);
-                AddCard(widget);
+                widget.Width = null;
+                widget.Height = null;
+                RebuildCard(card, widget);
+                if (_widgetCards.TryGetValue(widget.Id, out var fresh))
+                    fresh.Loaded += (_, _) => Dispatcher.BeginInvoke(() => SnapAndKeep(fresh, widget, size: true), DispatcherPriority.Loaded);
                 ExtrasChanged();
             });
-            item.IsChecked = widget.Size == size;
+            item.IsChecked = widget.Width is null && widget.Size == size;
             menu.Items.Add(item);
+        }
+        var grid = Item(Strings.WidgetSnapToCells, "\uE80A", () =>
+        {
+            UiSettings.Current.WidgetsDesktopGrid = !UiSettings.Current.WidgetsDesktopGrid;
+            UiSettings.Save();
+        });
+        grid.IsChecked = UiSettings.Current.WidgetsDesktopGrid;
+        grid.ToolTip = Strings.WidgetSnapToCellsHint;
+        menu.Items.Add(grid);
+        if (widget.Kind == WidgetKind.Web)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item(Strings.WebChangeSite, "\uE774", () =>
+            {
+                if (!WidgetViews.ChooseSite(widget)) return;
+                RebuildCard(card, widget);
+                ExtrasChanged();
+            }));
+            var phone = Item(Strings.WebPhoneLayout, "\uE8EA", () =>
+            {
+                widget.Mobile = !widget.Mobile;
+                RebuildCard(card, widget);
+                ExtrasChanged();
+            });
+            phone.IsChecked = widget.Mobile;
+            menu.Items.Add(phone);
+            var zoom = Item(Strings.WebZoom, "\uE71E", null);
+            foreach (var (factor, text) in WidgetViews.WebZooms)
+            {
+                var chosen = factor;
+                var z = Item(text, "", () =>
+                {
+                    widget.Zoom = chosen;
+                    RebuildCard(card, widget);
+                    ExtrasChanged();
+                });
+                z.IsChecked = Math.Abs(widget.Zoom - factor) < 0.01;
+                zoom.Items.Add(z);
+            }
+            menu.Items.Add(zoom);
+        }
+        if (widget.Kind == WidgetKind.Mail)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item(Strings.MailRefresh, "\uE72C", () => _ = MailService.Refresh()));
+            menu.Items.Add(Item(Strings.MailSignIn, "\uE77B", MailService.SignIn));
+            menu.Items.Add(Item(Strings.MailSignOut, "\uF3B1", () => _ = SignOutAndRefresh()));
+            static async Task SignOutAndRefresh()
+            {
+                await WebHost.SignOutAll();
+                await MailService.Refresh();
+            }
         }
         if (widget.Kind == WidgetKind.Pictures)
         {
             menu.Items.Add(new Separator());
             void Rebuild()
             {
-                WidgetLayer.Children.Remove(card);
-                _widgetCards.Remove(widget.Id);
-                AddCard(widget);
+                RebuildCard(card, widget);
                 ExtrasChanged();
             }
             menu.Items.Add(Item(Strings.WidgetPicturesChoose, "\uE8B7", () => { if (WidgetViews.ChoosePictureFolder(widget)) Rebuild(); }));
