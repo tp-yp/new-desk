@@ -23,6 +23,9 @@ internal sealed class WidgetFit : Decorator
     /// <summary>Content smaller than the card is put in its middle (a clock), else at its top.</summary>
     public bool Center { get; set; }
 
+    /// <summary>Never shrink the content (a browser window can't be): what does not fit is cut.</summary>
+    public bool NoScale { get; set; }
+
     private double _scale = 1;
     private FrameworkElement? _grower;
     private bool _looked;
@@ -76,7 +79,7 @@ internal sealed class WidgetFit : Decorator
         var scale = 1.0;
         if (!double.IsInfinity(width) && desired.Width > width + 0.5) scale = width / desired.Width;
         if (fixedHeight && desired.Height * scale > available.Height + 0.5) scale = Math.Min(scale, available.Height / Math.Max(1, desired.Height));
-        scale = Math.Max(0.2, scale);
+        scale = NoScale ? 1 : Math.Max(0.2, scale);
         if (scale < 1 && !double.IsInfinity(width))
         {
             // Shrunk: the content is laid out wider, so after shrinking it still fills the card's width.
@@ -101,6 +104,7 @@ internal sealed class WidgetFit : Decorator
     protected override Size ArrangeOverride(Size final)
     {
         if (Child is not UIElement child) return final;
+        if (NoScale) _scale = 1;
         var s = _scale;
         child.RenderTransform = s == 1 ? Transform.Identity : new ScaleTransform(s, s);
         var width = final.Width / s;

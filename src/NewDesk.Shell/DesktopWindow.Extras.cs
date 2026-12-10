@@ -681,7 +681,7 @@ public partial class DesktopWindow
             widget.X = Canvas.GetLeft(card);
             widget.Y = Canvas.GetTop(card);
             // A width that calls for the widget's other layout (more lines, a bigger clock): drawn again.
-            if (WidgetViews.VariantOf(widget) != variant) RebuildCard(card, widget);
+            if (WidgetViews.VariantOf(widget) != variant && widget.Kind is not (WidgetKind.Web or WidgetKind.Mail)) RebuildCard(card, widget);
             ExtrasChanged();
         };
     }
@@ -764,7 +764,8 @@ public partial class DesktopWindow
             widget.Width = Cells.SnapLength(card.ActualWidth, area.Width);
             widget.Height = Cells.SnapLength(card.ActualHeight, area.Height);
             SizeCard(card, widget);
-            if (WidgetViews.VariantOf(widget) != variant)
+            // A website or the mail just grows with its card; others may need their other layout.
+            if (WidgetViews.VariantOf(widget) != variant && widget.Kind is not (WidgetKind.Web or WidgetKind.Mail))
             {
                 RebuildCard(card, widget);
                 if (_widgetCards.TryGetValue(widget.Id, out var again)) card = again;

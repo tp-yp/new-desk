@@ -125,6 +125,8 @@ internal static partial class WidgetViews
     public static FrameworkElement Fitted(PlacedWidget widget, Action changed) => new WidgetFit
     {
         Child = Create(widget, changed),
+        // A browser is a window of its own inside the card: it can't be shrunk by drawing, only cut.
+        NoScale = widget.Kind is WidgetKind.Web,
         Center = widget.Kind is WidgetKind.Clock or WidgetKind.Timer or WidgetKind.Battery or WidgetKind.Weather or WidgetKind.Media,
     };
 

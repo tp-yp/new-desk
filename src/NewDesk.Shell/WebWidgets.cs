@@ -142,7 +142,10 @@ internal static partial class WidgetViews
         DockPanel.SetDock(top, Dock.Top);
         var title = Text(widget.Url is { } u && Uri.TryCreate(u, UriKind.Absolute, out var uri) ? uri.Host : Strings.WidgetWeb, 12, subtle: true);
         title.VerticalAlignment = VerticalAlignment.Center;
-        var view = new WebView2CompositionControl { FlowDirection = FlowDirection.LeftToRight, DefaultBackgroundColor = System.Drawing.Color.White };
+        // A plain browser window inside the card. (The drawn-into-WPF kind, WebView2CompositionControl,
+        // captures a hidden window instead; on the desktop it left a dead, white window over a large part
+        // of the screen and Windows asked for permission to capture.)
+        var view = new WebView2 { FlowDirection = FlowDirection.LeftToRight, DefaultBackgroundColor = System.Drawing.Color.White };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         DockPanel.SetDock(buttons, Dock.Right);
         buttons.Children.Add(FlatButton(Glyph("", 12), () => { if (view.CanGoBack) view.GoBack(); }, Strings.WebBack));
@@ -175,9 +178,12 @@ internal static partial class WidgetViews
         var host = new Border { CornerRadius = new CornerRadius(Look.IsMaterial ? 14 : 6), ClipToBounds = true, Height = small ? 260 : 380, Child = view };
         WidgetFit.SetGrow(host, true);
         panel.Children.Add(host);
+        var starting = false;
+        var gone = false;
         view.Loaded += async (_, _) =>
         {
-            if (view.CoreWebView2 is not null) return;
+            if (view.CoreWebView2 is not null || starting || gone) return;
+            starting = true;
             if (await WebHost.Environment2() is not { } env)
             {
                 host.Child = new TextBlock { Text = Strings.WebNoRuntime, TextWrapping = TextWrapping.Wrap, Foreground = Look.Text, Margin = new Thickness(6) };
@@ -187,12 +193,15 @@ internal static partial class WidgetViews
             {
                 await view.EnsureCoreWebView2Async(env);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException)
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
             {
-                Log.Write($"Web: the website widget could not start: {ex.Message}");
+                // The card was taken away (or drawn again) while the browser was starting: nothing to do.
+                if (!gone) Log.Write($"Web: the website widget could not start: {ex.Message}");
                 return;
             }
-            if (view.CoreWebView2 is not { } web) return;
+            finally { starting = false; }
+            if (gone) return;
+            if (gone || view.CoreWebView2 is not { } web) return;
             if (widget.Mobile) web.Settings.UserAgent = WebHost.PhoneAgent;
             web.Settings.AreDefaultContextMenusEnabled = true;
             // A link that opens a window of its own goes to the user's browser, not a bare window.
@@ -208,7 +217,14 @@ internal static partial class WidgetViews
             view.ZoomFactor = Math.Clamp(widget.Zoom, 0.25, 3);
             web.Navigate(widget.Url);
         };
-        view.Unloaded += (_, _) => view.Dispose();
+        // Taken off the desktop for good (not only moved to another place in it): the browser closes. Checked
+        // a moment later, as a card that is drawn again is unloaded and loaded in one go.
+        view.Unloaded += (_, _) => view.Dispatcher.BeginInvoke(() =>
+        {
+            if (view.IsLoaded || gone) return;
+            gone = true;
+            if (!starting) view.Dispose();
+        }, DispatcherPriority.ApplicationIdle);
         return panel;
     }
 
