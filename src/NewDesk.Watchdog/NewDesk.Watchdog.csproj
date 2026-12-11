@@ -4,8 +4,12 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <ApplicationIcon>..\..\assets\NewDesk.ico</ApplicationIcon>
+    <!-- Compiled ahead of time when published: less work at sign-in, so the taskbar comes up sooner. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Reads the shell's call stacks when its UI thread is stuck (written to the log, to find the cause). -->
+    <PackageReference Include="Microsoft.Diagnostics.Runtime" Version="3.1.512801" />
     <ProjectReference Include="..\NewDesk.Platform\NewDesk.Platform.csproj" />
   </ItemGroup>
 </Project>

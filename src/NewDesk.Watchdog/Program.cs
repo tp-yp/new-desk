@@ -16,6 +16,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         Log.Source = "watchdog";
+        StackReport.Listen();
 
         if (args.Contains(LogonShell.WatchdogFlag))
         {
@@ -71,7 +72,7 @@ internal static class Program
     /// </summary>
     private static void RunAsLogonShell()
     {
-        Log.Write("Started as the sign-in shell.");
+        Log.Write($"Started as the sign-in shell ({TimeSpan.FromMilliseconds(Environment.TickCount64).TotalSeconds:0} s after Windows started).");
         var reason = "NewDesk stopped";
         var forGood = false;
         string? tell = null;
@@ -126,6 +127,10 @@ internal static class Program
                 reason = "NewDesk could not be started";
                 return;
             }
+            // Ahead of the programs Windows starts at sign-in, so the taskbar and desktop come up first
+            // (NewDesk goes back to normal priority by itself two minutes later).
+            try { shell.PriorityClass = ProcessPriorityClass.AboveNormal; }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             Log.Write($"NewDesk started as the only shell (pid {shell.Id}).");
             if (Watch(new WatchdogArgs(shell.Id, shellPath), logon: true) is { } failed)
             {

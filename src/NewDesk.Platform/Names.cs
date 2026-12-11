@@ -15,4 +15,10 @@ public static class Names
 
     /// <summary>Set by another copy started with --exit or --uninstall (the installer): the running shell closes as if asked from its menu.</summary>
     public const string ExitRequestEvent = @"Local\NewDesk.ExitRequest";
+
+    /// <summary>Set by the shell when its UI thread has been stuck for a few seconds: the watchdog writes the shell's stacks to hangs.log.</summary>
+    public const string UiStuckEvent = @"Local\NewDesk.UiStuck";
+
+    /// <summary>The stuck shell's process id, for the watchdog (the shell may have been restarted by hand).</summary>
+    public static string UiStuckPidFile => Path.Combine(Log.Directory, "stuck-pid.txt");
 }

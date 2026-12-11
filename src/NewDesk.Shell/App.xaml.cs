@@ -37,6 +37,7 @@ public partial class App : Application
     {
         Log.Source = "shell";
         Log.Write($"Starting. Args: {string.Join(' ', e.Args)}");
+        StartupTiming.Begin();
 
         if (SafeMode.IsShiftHeld())
         {
@@ -144,6 +145,7 @@ public partial class App : Application
         if (IsOnlyShell) Log.Write("Running as the only shell (Explorer is not running).");
         // Apps from the Store need Windows' app host (normally inside Explorer); Windows has it on its own too.
         if (IsOnlyShell) UwpHost.Start();
+        StartupTiming.Step("app host");
         FilesApp.Enabled = UiSettings.Current.OpenFoldersInFiles;
 
         _hotkey = new EmergencyHotkey();
@@ -152,14 +154,23 @@ public partial class App : Application
         Theme.Changed += RebuildLook;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnWindowsPreferenceChanged;
 
+        StartupTiming.Step("look");
         StartTaskbars();
+        StartupTiming.Step("taskbars");
         StartStartMenu();
+        StartupTiming.Step("Start menu");
         StartDesktop();
+        StartupTiming.Step("desktop");
         StartClipboard();
+        StartupTiming.Step("clipboard");
         if (IsOnlyShell) StartShellDuties(runStartup: e.Args.Contains(LogonShell.StartupFlag));
-        FileIndexService.Start();
+        StartupTiming.Step("shell duties");
+        // The file index reads the whole disk: at sign-in it waits, so the taskbar and desktop come first.
+        StartupTiming.AfterFirstFrame(IsOnlyShell ? TimeSpan.FromSeconds(45) : TimeSpan.Zero, FileIndexService.Start);
         ApplyFileSearchKey();
         Log.Write("Started.");
+        StartupTiming.Finish(Dispatcher, IsOnlyShell);
+        UiHangMonitor.Start(Dispatcher);
     }
 
     /// <summary>

@@ -6,6 +6,8 @@
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\..\assets\NewDesk.ico</ApplicationIcon>
+    <!-- Compiled ahead of time when published: less work at sign-in, so the taskbar comes up sooner. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
     <!-- WPF0001: Fluent ThemeMode is marked experimental. -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
