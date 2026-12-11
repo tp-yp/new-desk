@@ -704,9 +704,17 @@ public partial class App : Application
     {
         if (_settings is null)
         {
-            _settings = new SettingsWindow();
-            _settings.Closed += (_, _) => _settings = null;
-            _settings.Show();
+            // With a password, the settings show only after it was typed.
+            if (!SettingsLock.Unlock()) return;
+            var window = new SettingsWindow();
+            _settings = window;
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_settings, window)) _settings = null;
+                SettingsLock.WindowOpen(_settings is not null);
+            };
+            SettingsLock.WindowOpen(true);
+            window.Show();
         }
         if (_settings.WindowState == WindowState.Minimized) _settings.WindowState = WindowState.Normal;
         Popups.AllowAnyForeground();
@@ -820,10 +828,10 @@ public partial class App : Application
     public void ToggleStartMenu(nint barHandle) => _startMenu?.Toggle(barHandle);
 
     /// <summary>"Add to desktop" from the widgets board. False when NewDesk's desktop is turned off.</summary>
-    internal bool AddWidgetToDesktop(NewDesk.Core.WidgetKind kind)
+    internal bool AddWidgetToDesktop(NewDesk.Core.WidgetKind kind, NewDesk.Core.PlacedWidget? like = null)
     {
         if (_desktop is null) return false;
-        _desktop.AddWidget(kind);
+        _desktop.AddWidget(kind, like: like);
         return true;
     }
 

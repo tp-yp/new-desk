@@ -36,7 +36,7 @@ internal static partial class WidgetViews
     [
         WidgetKind.Clock, WidgetKind.Today, WidgetKind.Zmanim, WidgetKind.Reminders, WidgetKind.Timer, WidgetKind.Weather,
         WidgetKind.Headlines, WidgetKind.Pictures, WidgetKind.Media, WidgetKind.Battery, WidgetKind.Computer,
-        WidgetKind.Notifications, WidgetKind.Notes, WidgetKind.Web, WidgetKind.Mail,
+        WidgetKind.Notifications, WidgetKind.Notes, WidgetKind.Currency, WidgetKind.Web, WidgetKind.Mail,
     ];
 
     public static string NameOf(WidgetKind kind) => kind switch
@@ -56,6 +56,7 @@ internal static partial class WidgetViews
         WidgetKind.Battery => Strings.WidgetBattery,
         WidgetKind.Web => Strings.WidgetWeb,
         WidgetKind.Mail => Strings.WidgetMail,
+        WidgetKind.Currency => Strings.WidgetCurrency,
         _ => kind.ToString(),
     };
 
@@ -76,6 +77,7 @@ internal static partial class WidgetViews
         WidgetKind.Battery => "\uE83F",
         WidgetKind.Web => "\uE774",
         WidgetKind.Mail => "\uE715",
+        WidgetKind.Currency => "\uE8C7",
         _ => "",
     };
 
@@ -101,6 +103,7 @@ internal static partial class WidgetViews
             WidgetKind.Battery => BatteryView(small),
             WidgetKind.Web => WebSiteView(widget, small, changed),
             WidgetKind.Mail => MailView(small),
+            WidgetKind.Currency => CurrencyView(size),
             _ => new TextBlock { Text = widget.Kind.ToString() },
         };
     }
@@ -318,7 +321,7 @@ internal static partial class WidgetViews
         var off = Text(Strings.WidgetWeatherOff, 12, subtle: true);
         off.TextWrapping = TextWrapping.Wrap;
         var panel = new StackPanel();
-        panel.Children.Add(Heading(WidgetKind.Weather));
+        panel.Children.Add(RefreshHeading(WidgetKind.Weather, RefreshOnline));
         panel.Children.Add(top);
         panel.Children.Add(sky);
         panel.Children.Add(place);
@@ -348,7 +351,7 @@ internal static partial class WidgetViews
         var list = new StackPanel();
         // A dock, not a stack: in a card the user made taller or shorter, the list takes the height left.
         var panel = new DockPanel { LastChildFill = true };
-        var heading = Heading(WidgetKind.Headlines);
+        var heading = RefreshHeading(WidgetKind.Headlines, RefreshOnline);
         DockPanel.SetDock(heading, Dock.Top);
         panel.Children.Add(heading);
         var updated = Text("", 10, subtle: true);

@@ -148,7 +148,9 @@ internal static partial class WidgetViews
         var view = new WebView2 { FlowDirection = FlowDirection.LeftToRight, DefaultBackgroundColor = System.Drawing.Color.White };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         DockPanel.SetDock(buttons, Dock.Right);
-        buttons.Children.Add(FlatButton(Glyph("", 12), () => { if (view.CanGoBack) view.GoBack(); }, Strings.WebBack));
+
+        // Locked to its site there is nowhere to go back from.
+        if (!widget.LockToSite) buttons.Children.Add(FlatButton(Glyph("\uE72B", 12), () => { if (view.CanGoBack) view.GoBack(); }, Strings.WebBack));
         buttons.Children.Add(FlatButton(Glyph("", 12), () => view.CoreWebView2?.Reload(), Strings.WebReload));
         buttons.Children.Add(FlatButton(Glyph("", 12), () => WebHost.OpenOutside(view.CoreWebView2?.Source ?? widget.Url), Strings.WebOpenOutside));
         top.Children.Add(buttons);
@@ -178,6 +180,8 @@ internal static partial class WidgetViews
         var host = new Border { CornerRadius = new CornerRadius(Look.IsMaterial ? 14 : 6), ClipToBounds = true, Height = small ? 260 : 380, Child = view };
         WidgetFit.SetGrow(host, true);
         panel.Children.Add(host);
+        // In the board's scrolling list the browser window is cut to what is in view.
+        HwndClip.Follow(view);
         var starting = false;
         var gone = false;
         view.Loaded += async (_, _) =>
@@ -214,7 +218,37 @@ internal static partial class WidgetViews
             {
                 if (Uri.TryCreate(web.Source, UriKind.Absolute, out var now)) title.Text = now.Host;
             };
-            view.ZoomFactor = Math.Clamp(widget.Zoom, 0.25, 3);
+            // Locked to its site: the first page (and the site's own redirects) load; a link the user
+            // clicks goes to their own browser, and the card stays on its page.
+            var loaded = false;
+            web.NavigationStarting += (_, e) =>
+            {
+                if (!widget.LockToSite || !loaded || e.IsRedirected || !e.IsUserInitiated) return;
+                if (SamePage(e.Uri, web.Source)) return;
+                e.Cancel = true;
+                WebHost.OpenOutside(e.Uri);
+            };
+            // The zoom stays as the user left it, from the menu or with Ctrl and the wheel, for good
+            // (sites that load again, or move to another address, don't reset it).
+            var zoom = Math.Clamp(widget.Zoom, 0.25, 3);
+            var applying = false;
+            view.ZoomFactorChanged += (_, _) =>
+            {
+                if (applying || gone || Math.Abs(view.ZoomFactor - widget.Zoom) < 0.005) return;
+                widget.Zoom = Math.Round(view.ZoomFactor, 2);
+                changed();
+            };
+            web.NavigationCompleted += (_, _) =>
+            {
+                loaded = true;
+                if (Math.Abs(view.ZoomFactor - widget.Zoom) < 0.005) return;
+                applying = true;
+                view.ZoomFactor = Math.Clamp(widget.Zoom, 0.25, 3);
+                applying = false;
+            };
+            applying = true;
+            view.ZoomFactor = zoom;
+            applying = false;
             web.Navigate(widget.Url);
         };
         // Taken off the desktop for good (not only moved to another place in it): the browser closes. Checked
@@ -227,6 +261,11 @@ internal static partial class WidgetViews
         }, DispatcherPriority.ApplicationIdle);
         return panel;
     }
+
+    /// <summary>Whether two addresses are the same page (a jump within the page does not count).</summary>
+    private static bool SamePage(string a, string b) =>
+        Uri.TryCreate(a, UriKind.Absolute, out var x) && Uri.TryCreate(b, UriKind.Absolute, out var y)
+        && string.Equals(x.GetLeftPart(UriPartial.Query), y.GetLeftPart(UriPartial.Query), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Asks for the site a website widget shows. True when the user gave one.</summary>
     public static bool ChooseSite(PlacedWidget widget)
@@ -256,7 +295,7 @@ internal static partial class WidgetViews
         var open = FlatButton(Glyph("", 12), () => WebHost.OpenOutside("https://mail.google.com/"), Strings.MailOpen);
         DockPanel.SetDock(open, Dock.Right);
         head.Children.Add(open);
-        var heading = Heading(WidgetKind.Mail);
+        var heading = RefreshHeading(WidgetKind.Mail, () => _ = MailService.Refresh());
         head.Children.Add(heading);
         panel.Children.Add(head);
         var status = Text("", 11, subtle: true);

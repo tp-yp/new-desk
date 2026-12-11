@@ -134,3 +134,29 @@ public class IconGridTests
         Assert.Null(grid.FreeOf("new.txt"));
     }
 }
+
+public class IconGridBlockedTests
+{
+    [Fact]
+    public void New_icons_skip_cells_under_widgets()
+    {
+        var grid = new IconGrid();
+        grid.SetRows(3);
+        grid.Blocked = c => c.Col == 0 && c.Row < 2;
+        Assert.Equal(new Cell(0, 2), grid.CellOf("a"));
+        Assert.Equal(new Cell(1, 0), grid.CellOf("b"));
+    }
+
+    [Fact]
+    public void An_icon_dropped_on_a_widget_goes_beside_it()
+    {
+        var grid = new IconGrid();
+        grid.SetRows(4);
+        grid.Blocked = c => c.Col == 2 && c.Row == 1;
+        grid.CellOf("a");
+        grid.Move([("a", new Cell(2, 1))]);
+        var cell = grid.CellOf("a");
+        Assert.NotEqual(new Cell(2, 1), cell);
+        Assert.True(Math.Abs(cell.Col - 2) + Math.Abs(cell.Row - 1) <= 2);
+    }
+}

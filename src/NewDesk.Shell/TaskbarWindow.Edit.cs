@@ -50,6 +50,8 @@ public partial class TaskbarWindow
     public static void StartEditing()
     {
         if (_editingBars) return;
+        // Editing the bar changes the settings: with a password, only after it was typed.
+        if (!SettingsLock.Unlock()) return;
         _editingBars = true;
         App2.Panels.CloseAll();
         App2.Previews.HidePreview();

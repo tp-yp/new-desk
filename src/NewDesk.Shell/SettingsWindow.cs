@@ -384,6 +384,73 @@ public sealed class SettingsWindow : Window
         // Android calls it the app drawer; in the other looks it is Start.
         Section(s.Style == ShellStyle.Material ? Strings.SetDrawer : Strings.ItemStart, Card(drawer), "\uE71D");
 
+        // ---- Programs hidden from Start ----
+        var hidden = new StackPanel();
+        hidden.Children.Add(new TextBlock { Text = Strings.SetHiddenAppsHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
+        var hiddenList = new StackPanel();
+        hidden.Children.Add(hiddenList);
+        void FillHidden()
+        {
+            hiddenList.Children.Clear();
+            var apps = UiSettings.Current.StartHiddenApps.OrderBy(a => a.Value, StringComparer.CurrentCultureIgnoreCase).ToList();
+            if (apps.Count == 0)
+            {
+                hiddenList.Children.Add(new TextBlock { Text = Strings.SetHiddenAppsNone, Foreground = _theme.SubtleText });
+                return;
+            }
+            foreach (var (id, name) in apps)
+            {
+                var show = PlainButton(Strings.SetHiddenAppsShow, () =>
+                {
+                    UiSettings.Current.StartHiddenApps.Remove(id);
+                    UiSettings.Save();
+                    FillHidden();
+                });
+                DockPanel.SetDock(show, Dock.Right);
+                hiddenList.Children.Add(new DockPanel
+                {
+                    Margin = new Thickness(0, 0, 0, 6),
+                    Children = { show, new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis } },
+                });
+            }
+            if (apps.Count > 1)
+                hiddenList.Children.Add(PlainButton(Strings.SetHiddenAppsShowAll, () =>
+                {
+                    UiSettings.Current.StartHiddenApps.Clear();
+                    UiSettings.Save();
+                    FillHidden();
+                }));
+        }
+        FillHidden();
+        Section(Strings.SetHiddenApps, Card(hidden), "\uED1A");
+
+        // ---- A password on these settings ----
+        var lockPanel = new StackPanel();
+        lockPanel.Children.Add(new TextBlock { Text = Strings.SetLockHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
+        var lockState = new TextBlock { Margin = new Thickness(0, 0, 0, 10), FontWeight = FontWeights.SemiBold };
+        lockPanel.Children.Add(lockState);
+        var lockButtons = new WrapPanel();
+        lockPanel.Children.Add(lockButtons);
+        void FillLock()
+        {
+            lockState.Text = SettingsLock.HasPassword ? Strings.SetLockOn : Strings.SetLockOff;
+            lockButtons.Children.Clear();
+            lockButtons.Children.Add(PlainButton(SettingsLock.HasPassword ? Strings.SetLockChange : Strings.SetLockSet, () =>
+            {
+                SettingsLock.AskNew(this);
+                FillLock();
+            }));
+            if (SettingsLock.HasPassword)
+                lockButtons.Children.Add(PlainButton(Strings.SetLockRemove, () =>
+                {
+                    if (MessageBox.Show(this, Strings.SetLockRemoveConfirm, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                    SettingsLock.Remove();
+                    FillLock();
+                }));
+        }
+        FillLock();
+        Section(Strings.SetLock, Card(lockPanel), "\uE72E");
+
         var app = (App)Application.Current;
 
         // ---- NewDesk as Windows' shell, and Files ----

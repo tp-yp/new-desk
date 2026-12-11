@@ -450,6 +450,110 @@ public partial class DesktopWindow
         }
         foreach (var widget in _extras.Widgets.Where(w => w.PageId == page))
             if (!_widgetCards.ContainsKey(widget.Id)) AddCard(widget);
+        KeepAllOffIconsSoon();
+    }
+
+    private DispatcherTimer? _offIcons;
+
+    /// <summary>
+    /// A moment after a page shows (once its icons are laid out): a widget that sits on icons (from before
+    /// widgets kept off them, or the icons came after) moves to the nearest place with none.
+    /// </summary>
+    private void KeepAllOffIconsSoon()
+    {
+        if (_offIcons is null)
+        {
+            _offIcons = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(2) };
+            _offIcons.Tick += (_, _) =>
+            {
+                _offIcons.Stop();
+                foreach (var (_, card) in _widgetCards.ToList())
+                    if (card.Tag is PlacedWidget widget) KeepOffIcons(card, widget);
+            };
+        }
+        _offIcons.Stop();
+        _offIcons.Start();
+    }
+
+    /// <summary>Moves a card that covers icons or another widget to the nearest free place (it stays if there is none).</summary>
+    private void KeepOffIcons(FrameworkElement card, PlacedWidget widget)
+    {
+        if (card.ActualWidth <= 0) return;
+        var now = new Rect(Canvas.GetLeft(card), Canvas.GetTop(card), card.ActualWidth, card.ActualHeight);
+        if (FreePlace(now, widget.Id) is not { } place || place == now) return;
+        Canvas.SetLeft(card, place.X);
+        Canvas.SetTop(card, place.Y);
+        widget.X = place.X;
+        widget.Y = place.Y;
+        ExtrasChanged();
+        Log.Write($"Desktop: moved a {widget.Kind} widget off the icons.");
+    }
+
+    /// <summary>The page's icons, each as the room it takes on the widgets' layer (a little smaller, so touching is fine).</summary>
+    private List<Box> IconBoxes()
+    {
+        var boxes = new List<Box>();
+        if (_panel is null || !_panel.IsLoaded || !WidgetLayer.IsLoaded) return boxes;
+        GeneralTransform to;
+        try { to = _panel.TransformToVisual(WidgetLayer); }
+        catch (InvalidOperationException) { return boxes; }
+        foreach (UIElement child in _panel.Children)
+        {
+            if (child.Visibility != Visibility.Visible || child.RenderSize.Width <= 0) continue;
+            var slot = LayoutInformation.GetLayoutSlot((FrameworkElement)child);
+            var rect = new Rect(slot.X, slot.Y, slot.Width, Math.Min(slot.Height, _panel.RowHeight));
+            rect.Inflate(-6, -6);
+            if (rect.IsEmpty) continue;
+            var on = to.TransformBounds(rect);
+            boxes.Add(new Box(on.X, on.Y, on.Width, on.Height));
+        }
+        return boxes;
+    }
+
+    /// <summary>
+    /// The nearest place to <paramref name="wanted"/> where a widget covers no icon and no other widget (on the
+    /// widgets' grid when it snaps). <paramref name="wanted"/> itself when it is free; null when no place is.
+    /// </summary>
+    private Rect? FreePlace(Rect wanted, string id)
+    {
+        var area = new Size(WidgetLayer.ActualWidth, WidgetLayer.ActualHeight);
+        if (area.Width <= 0 || area.Height <= 0 || wanted.Width <= 0) return wanted;
+        var blocked = IconBoxes();
+        foreach (var (otherId, other) in _widgetCards)
+        {
+            if (otherId == id || other.ActualWidth <= 0) continue;
+            blocked.Add(new Box(Canvas.GetLeft(other) + 2, Canvas.GetTop(other) + 2, Math.Max(0, other.ActualWidth - 4), Math.Max(0, other.ActualHeight - 4)));
+        }
+        if (blocked.Count == 0) return wanted;
+        IEnumerable<double> xs, ys;
+        if (SnapWidgets)
+        {
+            var w = wanted.Width;
+            xs = Enumerable.Range(0, Cells.CountIn(area.Width)).Select(i => Cells.Margin + i * Cells.Pitch).Select(start => _rtl ? area.Width - start - w : start);
+            ys = Enumerable.Range(0, Cells.CountIn(area.Height)).Select(i => Cells.Margin + i * Cells.Pitch);
+        }
+        else
+        {
+            xs = WidgetPlacement.Steps(area.Width, wanted.Width, 8);
+            ys = WidgetPlacement.Steps(area.Height, wanted.Height, 8);
+        }
+        var box = WidgetPlacement.Nearest(new Box(wanted.X, wanted.Y, wanted.Width, wanted.Height), blocked, area.Width, area.Height, xs, ys);
+        return box is { } b ? new Rect(b.X, b.Y, b.Width, b.Height) : null;
+    }
+
+    /// <summary>Whether a widget of the current page covers an icon cell of <paramref name="folder"/> (new and moved icons skip it).</summary>
+    private bool WidgetCovers(string folder, Cell cell)
+    {
+        if (_panel is null || _widgetCards.Count == 0 || !WidgetLayer.IsLoaded) return false;
+        if (!string.Equals(folder, FolderOf(Page), StringComparison.OrdinalIgnoreCase)) return false;
+        var rect = _panel.RectOf(cell);
+        rect.Inflate(-6, -6);
+        Rect on;
+        try { on = _panel.TransformToVisual(WidgetLayer).TransformBounds(rect); }
+        catch (InvalidOperationException) { return false; }
+        foreach (var card in _widgetCards.Values)
+            if (card.ActualWidth > 0 && new Rect(Canvas.GetLeft(card), Canvas.GetTop(card), card.ActualWidth, card.ActualHeight).IntersectsWith(on)) return true;
+        return false;
     }
 
     /// <summary>
@@ -466,11 +570,22 @@ public partial class DesktopWindow
     private const double MinWidgetWidth = 72, MinWidgetHeight = 60;
 
     /// <summary>Puts a new widget on the current page: at <paramref name="at"/>, or at the top of the reading-end side.</summary>
-    internal void AddWidget(WidgetKind kind, Point? at = null)
+    internal void AddWidget(WidgetKind kind, Point? at = null, PlacedWidget? like = null)
     {
         var widget = new PlacedWidget { Kind = kind, PageId = Page.Id ?? "", Size = WidgetSize.Small };
+        // From the board: its own settings come along (the website's address and zoom, the pictures' folder).
+        if (like is not null && like.Kind == kind)
+        {
+            widget.Url = like.Url;
+            widget.Zoom = like.Zoom;
+            widget.Mobile = like.Mobile;
+            widget.LockToSite = like.LockToSite;
+            widget.Folder = like.Folder;
+            widget.Seconds = like.Seconds;
+        }
+        if (kind == WidgetKind.Web && widget.Url is not null) widget.Size = WidgetSize.Large;
         // A website: which one is asked first (nothing is added when the user cancels).
-        if (kind == WidgetKind.Web)
+        else if (kind == WidgetKind.Web)
         {
             if (!WidgetViews.ChooseSite(widget)) return;
             widget.Size = WidgetSize.Large;
@@ -484,7 +599,12 @@ public partial class DesktopWindow
         _extras.Widgets.Add(widget);
         AddCard(widget);
         if (_widgetCards.TryGetValue(widget.Id, out var added))
-            added.Loaded += (_, _) => Dispatcher.BeginInvoke(() => SnapAndKeep(added, widget, size: true), DispatcherPriority.Loaded);
+            added.Loaded += (_, _) => Dispatcher.BeginInvoke(() =>
+            {
+                SnapAndKeep(added, widget, size: true);
+                // Not on top of icons: the nearest free place.
+                if (_widgetCards.TryGetValue(widget.Id, out var now)) KeepOffIcons(now, widget);
+            }, DispatcherPriority.Loaded);
         ExtrasChanged();
         Log.Write($"Desktop: added a {kind} widget.");
     }
@@ -611,8 +731,11 @@ public partial class DesktopWindow
             Canvas.SetLeft(card, x);
             Canvas.SetTop(card, y);
             // Where it will land: the cell it snaps to, shown while dragging.
-            if (SnapWidgets) ShowGhost(SnappedRect(new Rect(x, y, card.ActualWidth, card.ActualHeight)));
-            else ShowGhost(null);
+            // Where it will land: the cell it snaps to, or the nearest place beside it with no icons.
+            var at = new Rect(x, y, card.ActualWidth, card.ActualHeight);
+            if (SnapWidgets) at = SnappedRect(at);
+            var free = FreePlace(at, widget.Id);
+            ShowGhost(SnapWidgets || free != at ? free ?? at : null);
         };
         card.MouseLeftButtonUp += (_, _) =>
         {
@@ -622,6 +745,10 @@ public partial class DesktopWindow
             ShowGhost(null);
             if (!moved) return;
             if (SnapWidgets) SnapToCells(card, widget, size: false);
+            // Widgets go only where there are no icons: the nearest free place, else back where it was.
+            var place = FreePlace(new Rect(Canvas.GetLeft(card), Canvas.GetTop(card), card.ActualWidth, card.ActualHeight), widget.Id);
+            Canvas.SetLeft(card, place?.X ?? widget.X);
+            Canvas.SetTop(card, place?.Y ?? widget.Y);
             widget.X = Canvas.GetLeft(card);
             widget.Y = Canvas.GetTop(card);
             ExtrasChanged();
@@ -675,6 +802,20 @@ public partial class DesktopWindow
             sizing = false;
             grip.ReleaseMouseCapture();
             ShowSizeBadge(null, null);
+            // Grown over icons: moved to the nearest place it fits whole, else back to its size before.
+            var place = FreePlace(new Rect(Canvas.GetLeft(card), Canvas.GetTop(card), card.Width, card.Height), widget.Id);
+            if (place is { } p)
+            {
+                Canvas.SetLeft(card, p.X);
+                Canvas.SetTop(card, p.Y);
+            }
+            else
+            {
+                SizeCard(card, widget);
+                Canvas.SetLeft(card, widget.X);
+                Canvas.SetTop(card, widget.Y);
+                return;
+            }
             var variant = WidgetViews.VariantOf(widget);
             widget.Width = card.Width;
             widget.Height = card.Height;
@@ -835,73 +976,16 @@ public partial class DesktopWindow
         grid.IsChecked = UiSettings.Current.WidgetsDesktopGrid;
         grid.ToolTip = Strings.WidgetSnapToCellsHint;
         menu.Items.Add(grid);
-        if (widget.Kind == WidgetKind.Web)
+        // The widget's own options (a website's address, zoom and lock; the mail; the pictures' folder).
+        var options = WidgetMenus.Options(widget, () =>
+        {
+            RebuildCard(card, widget);
+            ExtrasChanged();
+        }, (text, glyph, click) => Item(text, glyph, click));
+        if (options.Count > 0)
         {
             menu.Items.Add(new Separator());
-            menu.Items.Add(Item(Strings.WebChangeSite, "\uE774", () =>
-            {
-                if (!WidgetViews.ChooseSite(widget)) return;
-                RebuildCard(card, widget);
-                ExtrasChanged();
-            }));
-            var phone = Item(Strings.WebPhoneLayout, "\uE8EA", () =>
-            {
-                widget.Mobile = !widget.Mobile;
-                RebuildCard(card, widget);
-                ExtrasChanged();
-            });
-            phone.IsChecked = widget.Mobile;
-            menu.Items.Add(phone);
-            var zoom = Item(Strings.WebZoom, "\uE71E", null);
-            foreach (var (factor, text) in WidgetViews.WebZooms)
-            {
-                var chosen = factor;
-                var z = Item(text, "", () =>
-                {
-                    widget.Zoom = chosen;
-                    RebuildCard(card, widget);
-                    ExtrasChanged();
-                });
-                z.IsChecked = Math.Abs(widget.Zoom - factor) < 0.01;
-                zoom.Items.Add(z);
-            }
-            menu.Items.Add(zoom);
-        }
-        if (widget.Kind == WidgetKind.Mail)
-        {
-            menu.Items.Add(new Separator());
-            menu.Items.Add(Item(Strings.MailRefresh, "\uE72C", () => _ = MailService.Refresh()));
-            menu.Items.Add(Item(Strings.MailSignIn, "\uE77B", MailService.SignIn));
-            menu.Items.Add(Item(Strings.MailSignOut, "\uF3B1", () => _ = SignOutAndRefresh()));
-            static async Task SignOutAndRefresh()
-            {
-                await WebHost.SignOutAll();
-                await MailService.Refresh();
-            }
-        }
-        if (widget.Kind == WidgetKind.Pictures)
-        {
-            menu.Items.Add(new Separator());
-            void Rebuild()
-            {
-                RebuildCard(card, widget);
-                ExtrasChanged();
-            }
-            menu.Items.Add(Item(Strings.WidgetPicturesChoose, "\uE8B7", () => { if (WidgetViews.ChoosePictureFolder(widget)) Rebuild(); }));
-            var every = Item(Strings.WidgetPicturesEvery, "\uE916", null);
-            foreach (var (seconds, text) in WidgetViews.PictureTimes)
-            {
-                var chosen = seconds;
-                var time = Item(text, "", () =>
-                {
-                    if (widget.Seconds == chosen) return;
-                    widget.Seconds = chosen;
-                    Rebuild();
-                });
-                time.IsChecked = widget.Seconds == seconds;
-                every.Items.Add(time);
-            }
-            menu.Items.Add(every);
+            foreach (var option in options) menu.Items.Add(option);
         }
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(Strings.WidgetRemove, "", () =>
@@ -936,7 +1020,7 @@ public partial class DesktopWindow
         if (e.Data.GetData(WidgetViews.DragFormat) is string name && Enum.TryParse<WidgetKind>(name, out var kind))
         {
             var p = e.GetPosition(WidgetLayer);
-            AddWidget(kind, new Point(p.X - 40, p.Y - 20));
+            AddWidget(kind, new Point(p.X - 40, p.Y - 20), UiSettings.Current.WidgetsBoardItems.GetValueOrDefault(name));
         }
         return true;
     }
