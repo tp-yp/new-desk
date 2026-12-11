@@ -693,9 +693,17 @@ public partial class App : Application
     {
         if (_settings is null)
         {
-            _settings = new SettingsWindow();
-            _settings.Closed += (_, _) => _settings = null;
-            _settings.Show();
+            // With a password, the settings show only after it was typed.
+            if (!SettingsLock.Unlock()) return;
+            var window = new SettingsWindow();
+            _settings = window;
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_settings, window)) _settings = null;
+                SettingsLock.WindowOpen(_settings is not null);
+            };
+            SettingsLock.WindowOpen(true);
+            window.Show();
         }
         if (_settings.WindowState == WindowState.Minimized) _settings.WindowState = WindowState.Normal;
         Popups.AllowAnyForeground();
