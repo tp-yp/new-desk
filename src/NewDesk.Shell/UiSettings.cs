@@ -294,6 +294,13 @@ internal sealed class UiSettings
     /// <summary>Android look: the program names under the icons in the app drawer.</summary>
     public bool DrawerLabels { get; set; } = true;
 
+    /// <summary>Programs hidden from NewDesk's Start (by app ID, with their name for the settings list). Windows' Start folder is not touched.</summary>
+    public Dictionary<string, string> StartHiddenApps { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The settings password: a PBKDF2 hash and its salt (base64), or null for no password.</summary>
+    public string? SettingsPasswordHash { get; set; }
+    public string? SettingsPasswordSalt { get; set; }
+
     /// <summary>Choices offered for the drawer's grid and icons.</summary>
     public static readonly int[] DrawerColumnChoices = [4, 5, 6, 7, 8];
     public static readonly int[] DrawerIconSizes = [28, 34, 40, 46, 52, 60, 68];
@@ -361,6 +368,7 @@ internal sealed class UiSettings
                 loaded.SavedTexts ??= [];
                 loaded.StoreStartup ??= [];
                 loaded.AppIcons = new Dictionary<string, string>(loaded.AppIcons ?? [], StringComparer.OrdinalIgnoreCase);
+                loaded.StartHiddenApps = new Dictionary<string, string>(loaded.StartHiddenApps ?? [], StringComparer.OrdinalIgnoreCase);
                 // "Programs close together" was on or off; now there is a middle step.
                 if (loaded.TaskbarCompact)
                 {

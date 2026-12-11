@@ -967,6 +967,12 @@ public partial class StartMenuWindow : Window
 
             if (desktopTarget is not null)
                 menu.Items.Add(MenuItem(Strings.StartOpenLocation, () => { HideMenu(fromDeactivate: false); Popups.ShowInFolder(desktopTarget); }));
+            // Only NewDesk's view: Windows' Start folder is not touched (shown again from the settings).
+            menu.Items.Add(MenuItem(Strings.StartHideApp, () =>
+            {
+                if (SettingsLock.HasPassword) HideMenu(fromDeactivate: false);
+                if (SettingsLock.Unlock()) { FolderPopup.IsOpen = false; _catalog.Hide(app); }
+            }));
             menu.Items.Add(new Separator());
             menu.Items.Add(MenuItem(Strings.StartUninstall, () => { HideMenu(fromDeactivate: false); Launch("ms-settings:appsfeatures"); }));
         }

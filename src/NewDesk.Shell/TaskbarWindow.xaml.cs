@@ -219,12 +219,11 @@ public partial class TaskbarWindow : AppBarWindow
         WidgetsButton.ToolTip = Strings.ItemWidgets;
 
         BuildStartMenu(StartMenu, hotkey);
-        BuildStartMenu(SettingsMenu, hotkey);
         ControlCenterButton.ToolTip = Strings.ItemControlCenter;
         CloseAllButton.ToolTip = Strings.ItemCloseAll;
         FileSearchButton.ToolTip = Strings.FsTitle;
         ShowDesktopButton.ToolTip = Strings.ItemShowDesktop;
-        SettingsButton.ToolTip = Strings.NewDeskMenu;
+        SettingsButton.ToolTip = Strings.NewDeskSettings;
 
         PreviewMouseDown += OnBarPreviewMouseDown;
 
@@ -572,33 +571,75 @@ public partial class TaskbarWindow : AppBarWindow
         if (!_flyoutWasOpen) App.ToggleStartMenu(Handle);
     }
 
+    /// <summary>
+    /// Start's right-click menu (also Win+X): Windows' own useful places, as in its Win+X menu,
+    /// then NewDesk's settings and its own actions.
+    /// </summary>
     private void BuildStartMenu(ContextMenu menu, string? hotkey)
     {
+        menu.Items.Add(MenuItem(Strings.WxApps, () => Launch("ms-settings:appsfeatures")));
+        menu.Items.Add(MenuItem(Strings.WxPower, () => Launch("ms-settings:powersleep")));
+        menu.Items.Add(MenuItem(Strings.WxEvents, () => Launch("eventvwr.msc")));
+        menu.Items.Add(MenuItem(Strings.WxSystem, () => Launch("ms-settings:about")));
+        menu.Items.Add(MenuItem(Strings.WxDevices, () => Launch("devmgmt.msc")));
+        menu.Items.Add(MenuItem(Strings.WxNetwork, () => Launch("ms-settings:network")));
+        menu.Items.Add(MenuItem(Strings.WxDisks, () => Launch("diskmgmt.msc")));
+        menu.Items.Add(MenuItem(Strings.WxComputer, () => Launch("compmgmt.msc")));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuItem(Strings.WxTerminal, () => OpenTerminal(admin: false)));
+        menu.Items.Add(MenuItem(Strings.WxTerminalAdmin, () => OpenTerminal(admin: true)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuItem(Strings.MenuTaskManager, () => Launch("taskmgr.exe")));
+        menu.Items.Add(MenuItem(Strings.MenuSettings, () => Launch("ms-settings:")));
+        menu.Items.Add(MenuItem(Strings.WxExplorer, FilesApp.OpenHome));
+        menu.Items.Add(MenuItem(Strings.WxSearch, () => App.ToggleStartMenu(Handle)));
+        menu.Items.Add(MenuItem(Strings.WxRun, ShellActions.ShowRunDialog));
+        var power = new MenuItem { Header = Strings.WxShutDownMenu };
+        power.Items.Add(MenuItem(Strings.PowerLock, Power.Lock));
+        power.Items.Add(MenuItem(Strings.PowerSignOut, Power.SignOut));
+        power.Items.Add(new Separator());
+        power.Items.Add(MenuItem(Strings.PowerSleep, Power.Sleep));
+        power.Items.Add(MenuItem(Strings.PowerShutDown, Power.ShutDown));
+        power.Items.Add(MenuItem(Strings.PowerRestart, Power.Restart));
+        menu.Items.Add(power);
+        menu.Items.Add(MenuItem(Strings.WxDesktop, () => { App.Panels.CloseAll(); ShellActions.ToggleDesktop(); }));
+        menu.Items.Add(new Separator());
+
+        // NewDesk's own: its settings, then the rest in a sub-menu.
+        menu.Items.Add(MenuItem(Strings.NewDeskSettings, () => App.OpenSettings()));
+        var own = new MenuItem { Header = Strings.WxNewDesk };
         // Windows' own Start needs Explorer.
         if (!App.IsOnlyShell)
         {
-            menu.Items.Add(MenuItem(Strings.MenuWindowsStart, Input.TapWindowsKey));
-            menu.Items.Add(new Separator());
+            own.Items.Add(MenuItem(Strings.MenuWindowsStart, Input.TapWindowsKey));
+            own.Items.Add(new Separator());
         }
         var desktop = new MenuItem { Header = Strings.MenuNewDeskDesktop, IsCheckable = true, IsEnabled = !App.IsOnlyShell };
         desktop.Click += (_, _) => App.SetDesktopEnabled(desktop.IsChecked);
         menu.Opened += (_, _) => desktop.IsChecked = App.IsDesktopEnabled;
-        menu.Items.Add(desktop);
-        menu.Items.Add(MenuItem(Strings.NewDeskSettings, () => App.OpenSettings()));
-        menu.Items.Add(MenuItem(Strings.MenuTaskManager, () => Launch("taskmgr.exe")));
-        menu.Items.Add(MenuItem(Strings.MenuSettings, () => Launch("ms-settings:")));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(MenuItem(Strings.CrashButton, () =>
+        own.Items.Add(desktop);
+        own.Items.Add(new Separator());
+        own.Items.Add(MenuItem(Strings.CrashButton, () =>
         {
             if (MessageBox.Show(Strings.CrashConfirm, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
                 App.SimulateHardCrash();
         }));
-        menu.Items.Add(MenuItem(App.IsOnlyShell ? Strings.RestoreButtonShell : Strings.RestoreButton, () => ((App)Application.Current).RestoreAndExit()));
-        menu.Items.Add(new MenuItem
+        own.Items.Add(MenuItem(App.IsOnlyShell ? Strings.RestoreButtonShell : Strings.RestoreButton, () => ((App)Application.Current).RestoreAndExit()));
+        own.Items.Add(new MenuItem
         {
             Header = hotkey is null ? Strings.HotkeyMissing : string.Format(CultureInfo.InvariantCulture, Strings.HotkeyHint, hotkey),
             IsEnabled = false,
         });
+        menu.Items.Add(own);
+    }
+
+    /// <summary>Windows Terminal when it is installed, else PowerShell (as Windows 10's Win+X did).</summary>
+    private static void OpenTerminal(bool admin)
+    {
+        var aliases = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps");
+        var terminal = System.IO.Path.Combine(aliases, "wt.exe");
+        Popups.AllowAnyForeground();
+        Launcher.Open(System.IO.File.Exists(terminal) ? terminal : "powershell.exe", admin ? "runas" : null);
     }
 
     // ---- The control centre and NewDesk's menu buttons ----
@@ -615,12 +656,11 @@ public partial class TaskbarWindow : AppBarWindow
 
     private void OnFileSearchClick(object sender, RoutedEventArgs e) => FileSearchWindow.Toggle();
 
+    /// <summary>The settings button opens NewDesk's settings straight away (the actions menu is on Start's right-click).</summary>
     private void OnSettingsButtonClick(object sender, RoutedEventArgs e)
     {
-        if (_flyoutWasOpen) return;
-        SettingsMenu.PlacementTarget = SettingsButton;
-        SettingsMenu.Placement = MenuSide;
-        SettingsMenu.IsOpen = true;
+        App.Panels.CloseAll();
+        App.OpenSettings();
     }
 
     private static MenuItem MenuItem(string header, Action action)
@@ -1408,7 +1448,9 @@ public partial class TaskbarWindow : AppBarWindow
         }
         StartZone.HorizontalAlignment = HorizontalAlignment.Left;
         CornerZone.HorizontalAlignment = HorizontalAlignment.Right;
-        if (Role == BarRole.TopBar) CornerZone.Margin = new Thickness(0, 0, 8, 0);
+        // Like Windows: the show-desktop sliver sits right at the screen's edge, with no gap after it.
+        var sliverLast = CornerZone.Children.Count > 0 && ReferenceEquals(CornerZone.Children[^1], ShowDesktopButton);
+        CornerZone.Margin = new Thickness(0, 0, sliverLast ? 0 : 8, 0);
         var columns = Root.ColumnDefinitions.Count;
         Grid.SetColumnSpan(DropLayer, columns);
         Grid.SetColumnSpan(BarGlass, columns);
@@ -1502,8 +1544,8 @@ public partial class TaskbarWindow : AppBarWindow
             button.Margin = new Thickness(0, 2, 0, 2);
         // The sliver lies across a bar at the side of the screen.
         ShowDesktopButton.Width = double.NaN;
-        ShowDesktopButton.Height = 12;
-        ShowDesktopButton.Margin = new Thickness(0, 4, 0, 0);
+        ShowDesktopButton.Height = 6;
+        ShowDesktopButton.Margin = new Thickness(0, 2, 0, 0);
         CustomText.TextWrapping = TextWrapping.Wrap;
         CustomText.TextAlignment = TextAlignment.Center;
         CustomText.FontSize = 11;

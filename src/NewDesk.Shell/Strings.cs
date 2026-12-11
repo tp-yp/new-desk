@@ -227,7 +227,7 @@ internal static partial class Strings
     public const string WidgetsNotesHint = "כתבו כאן משהו לזכור. נשמר מעצמו.";
     public const string SetMoveToZone = "העבר אל";
     public const string ItemControlCenter = "מרכז הבקרה (הגדרות מהירות)";
-    public const string ItemSettings = "תפריט NewDesk (הגדרות)";
+    public const string ItemSettings = "הגדרות NewDesk";
     public const string NewDeskMenu = "תפריט NewDesk";
     public const string SetColors = "צבעים";
     public const string SetMode = "מצב";

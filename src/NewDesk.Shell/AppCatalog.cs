@@ -117,6 +117,15 @@ internal sealed class AppCatalog
         _ui = ui;
         // A picture chosen (or taken back) for a program: every program's icon is fetched again.
         CustomIcons.Changed += () => { foreach (var item in _byId.Values.ToList()) LoadIcon(item, item.App.LaunchPath); };
+        // Programs hidden or shown again (from Start or from the settings): the lists are laid out again.
+        _hiddenSeen = HiddenKey();
+        UiSettings.Changed += () =>
+        {
+            var key = HiddenKey();
+            if (key == _hiddenSeen) return;
+            _hiddenSeen = key;
+            _ui.BeginInvoke(RebuildLists);
+        };
         // One STA worker for the Apps folder and icons: Windows' shell objects want an STA thread,
         // and the UI thread must never wait on them.
         var worker = new Thread(() =>
@@ -200,10 +209,10 @@ internal sealed class AppCatalog
         {
             if (!pin.IsFolder)
             {
-                if (Installed(pin.AppId!) is { } item) Pinned.Add(item);
+                if (Shown(pin.AppId!) is { } item) Pinned.Add(item);
                 continue;
             }
-            var apps = pin.Apps!.Select(Installed).OfType<AppItem>().ToList();
+            var apps = pin.Apps!.Select(Shown).OfType<AppItem>().ToList();
             if (apps.Count > 0) Pinned.Add(new PinFolderItem(pin, apps));
         }
         PinnedChanged?.Invoke();
@@ -213,7 +222,7 @@ internal sealed class AppCatalog
     {
         var open = _folders.Values.Where(f => f.IsOpen).Select(f => f.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         _folders.Clear();
-        foreach (var app in _apps.Where(a => !a.App.Hidden && a.App.Folder is not null))
+        foreach (var app in _apps.Where(a => !a.App.Hidden && !IsUserHidden(a) && a.App.Folder is not null))
         {
             if (!_folders.TryGetValue(app.App.Folder!, out var folder))
                 folder = _folders[app.App.Folder!] = new FolderItem(app.App.Folder!) { IsOpen = open.Contains(app.App.Folder!) };
@@ -225,7 +234,7 @@ internal sealed class AppCatalog
     private void RebuildAll()
     {
         RebuildDrawer();
-        var top = _apps.Where(a => !a.App.Hidden && a.App.Folder is null).Select(a => (Name: a.Name, Row: (object)a))
+        var top = _apps.Where(a => !a.App.Hidden && !IsUserHidden(a) && a.App.Folder is null).Select(a => (Name: a.Name, Row: (object)a))
             .Concat(_folders.Values.Select(f => (Name: f.Name, Row: (object)f)))
             .OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase);
         All.Clear();
@@ -277,6 +286,32 @@ internal sealed class AppCatalog
     }
 
     private AppItem? Installed(string id) => _byId.TryGetValue(id, out var item) && _apps.Contains(item) ? item : null;
+
+    /// <summary>An installed program that the user did not hide from Start.</summary>
+    private AppItem? Shown(string id) => Installed(id) is { } item && !IsUserHidden(item) ? item : null;
+
+    // ---- Programs the user hid from Start (NewDesk's lists only; Windows' Start folder is not touched) ----
+
+    private string _hiddenSeen;
+
+    private static string HiddenKey() => string.Join("|", UiSettings.Current.StartHiddenApps.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase));
+
+    public static bool IsUserHidden(AppItem item) => UiSettings.Current.StartHiddenApps.ContainsKey(item.App.Id);
+
+    /// <summary>Hides a program from "All apps", the drawer and the pinned ones. Search still finds it.</summary>
+    public void Hide(AppItem item)
+    {
+        UiSettings.Current.StartHiddenApps[item.App.Id] = item.Name;
+        UiSettings.Save();
+    }
+
+    private void RebuildLists()
+    {
+        if (_apps.Count == 0) return;
+        BuildFolders();
+        RebuildAll();
+        RebuildPinned();
+    }
 
     public event Action? PinnedChanged;
 
@@ -397,10 +432,10 @@ internal sealed class AppCatalog
         {
             if (!pin.IsFolder)
             {
-                if (Installed(pin.AppId!) is { } item) Drawer.Add(item);
+                if (Shown(pin.AppId!) is { } item) Drawer.Add(item);
                 continue;
             }
-            var apps = pin.Apps!.Select(Installed).OfType<AppItem>().ToList();
+            var apps = pin.Apps!.Select(Shown).OfType<AppItem>().ToList();
             if (apps.Count > 0) Drawer.Add(new PinFolderItem(pin, apps));
         }
         DrawerChanged?.Invoke();
