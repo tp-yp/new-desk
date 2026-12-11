@@ -13,7 +13,7 @@ internal static partial class Strings
 
     // ---- Settings password ----
     public const string SetLock = "נעילת ההגדרות";
-    public const string SetLockHint = "עם סיסמה, ההגדרות של NewDesk (וגם עריכת השורה והסתרת תוכנות בהתחל) נפתחות רק אחרי הקשת הסיסמה. אחרי הקשה נכונה אין צורך להקיש שוב כל עוד חלון ההגדרות פתוח, ועוד 2 דקות אחרי שנסגר.";
+    public const string SetLockHint = "עם סיסמה, ההגדרות של NewDesk (וגם עריכת השורה והסתרת תוכנות בהתחל) נפתחות רק אחרי הקשת הסיסמה. אחרי הקשה נכונה אין צורך להקיש שוב כל עוד חלון ההגדרות פתוח. כשסוגרים אותו, ההגדרות ננעלות מיד.";
     public const string SetLockOn = "ההגדרות נעולות בסיסמה.";
     public const string SetLockOff = "אין סיסמה: ההגדרות פתוחות לכולם.";
     public const string SetLockSet = "קבע סיסמה...";

@@ -8,12 +8,14 @@ namespace NewDesk.Shell;
 
 /// <summary>
 /// The optional password on NewDesk's settings. Only a salted hash is kept (in settings.json).
-/// After the right password the settings stay open while their window is open, and a short while after.
+/// After the right password the settings stay open only while their window is open.
 /// </summary>
 internal static class SettingsLock
 {
     private const int Iterations = 100_000;
-    private static readonly TimeSpan Grace = TimeSpan.FromMinutes(2);
+    // Only long enough for NewDesk itself to close and reopen the window (after a change of look):
+    // once the user closes the settings, they are locked again.
+    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(3);
 
     private static DateTime _unlockedUntil = DateTime.MinValue;
     private static bool _windowOpen;
@@ -36,6 +38,7 @@ internal static class SettingsLock
             {
                 if (Matches(typed))
                 {
+                    // Long enough to open the window (or finish the bar's editing, which has no window).
                     _unlockedUntil = DateTime.UtcNow + Grace;
                     return true;
                 }
