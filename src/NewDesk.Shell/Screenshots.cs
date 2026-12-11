@@ -200,6 +200,15 @@ internal static class Screenshots
                     panel.AllowClose = true;
                     panel.Close();
                 }
+                // The board widened to eight columns: its parts side by side.
+                var columnsSaved = UiSettings.Current.WidgetsBoardColumns;
+                UiSettings.Current.WidgetsBoardColumns = 8;
+                var wide = new WidgetsPanel(status);
+                wide.ShowForScreenshot();
+                Save(wide, Path.Combine(folder, $"{tag}-widgets-wide.png"));
+                wide.AllowClose = true;
+                wide.Close();
+                UiSettings.Current.WidgetsBoardColumns = columnsSaved;
                 NotificationCenter.MarkRead();
                 OnlineFeeds.UseSamplesForScreenshot(false);
 

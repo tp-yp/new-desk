@@ -183,7 +183,7 @@ internal static partial class Strings
     public const string SetNewsMinutesHint = "כל מספר, גם חלקי (למשל 0.5 לחצי דקה). לכל הפחות פעם ב-5 שניות.";
     public const string WidgetsEdit = "עריכה";
     public const string WidgetsEditDone = "סיום";
-    public const string WidgetsEditHint = "העין מסתירה חלק או מחזירה אותו. החצים בפינת כל חלק משנים את הסדר, ואפשר לגרור חלק בידית ולשחרר ליד חלק אחר. הפינה התחתונה משנה גודל.";
+    public const string WidgetsEditHint = "העין מסתירה חלק או מחזירה אותו. גוררים חלק (בכל מקום בו, או בידית) ומשחררים במקום הרצוי בלוח, והוא מתאים את עצמו למקום הפנוי. החצים משנים את הסדר, והפינה התחתונה משנה גודל בעמודות ובשורות.";
     public const string WidgetWeb = "אתר";
     public const string WidgetMail = "ג'ימייל";
     public const string WebBack = "אחורה";

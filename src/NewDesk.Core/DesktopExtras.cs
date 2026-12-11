@@ -133,6 +133,7 @@ public enum WidgetKind
     Battery,
     Web,
     Mail,
+    Currency,
 }
 
 public enum WidgetSize
@@ -182,6 +183,9 @@ public sealed class PlacedWidget
 
     /// <summary>The website widget: asks sites for their phone layout, which fits a small card.</summary>
     public bool Mobile { get; set; } = true;
+
+    /// <summary>The website widget: stays on its page; links go to the user's own browser instead.</summary>
+    public bool LockToSite { get; set; }
 }
 
 /// <summary>Everything NewDesk keeps about the desktop besides icon places: virtual folders and widgets.</summary>

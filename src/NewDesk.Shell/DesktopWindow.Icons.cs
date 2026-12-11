@@ -93,6 +93,8 @@ public partial class DesktopWindow
         grid = new IconGrid(_savedGrids.TryGetValue(folder, out var saved) ? saved : null,
             _savedFree.TryGetValue(folder, out var free) ? free.ToDictionary(f => f.Key, f => new FreeSpot(f.Value.Col, f.Value.Row), StringComparer.OrdinalIgnoreCase) : null);
         grid.SetRows(Math.Max(1, _rows));
+        // New and moved icons don't go under the page's widgets.
+        grid.Blocked = cell => WidgetCovers(folder, cell);
         grid.Changed += () => { _saveIcons.Stop(); _saveIcons.Start(); };
         _grids[folder] = grid;
         return grid;
