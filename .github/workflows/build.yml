@@ -152,8 +152,23 @@ jobs:
           New-Item -ItemType Directory -Force out/release | Out-Null
           Move-Item "out/installer/NewDesk-$short-Setup.exe" out/release/
           if ($full) {
-            Compress-Archive -Path out/NewDesk/* -DestinationPath "out/release/NewDesk-$short-Portable.zip" -Force
-            if ($withArm) { Compress-Archive -Path out/NewDesk-arm64/* -DestinationPath "out/release/NewDesk-$short-Portable-ARM64.zip" -Force }
+            # 7-Zip (on GitHub's Windows runners) at its strongest Deflate setting: a plain zip that Windows
+            # opens by itself, but smaller than Compress-Archive's. The installer stays smaller (solid LZMA2).
+            $sevenZip = "$env:ProgramFiles\7-Zip\7z.exe"
+            function Zip($src, $dst) {
+              if (Test-Path $sevenZip) {
+                Push-Location $src
+                & $sevenZip a -tzip -mx=9 -mm=Deflate -mfb=258 -mpass=15 "$dst" * | Out-Null
+                $code = $LASTEXITCODE
+                Pop-Location
+                if ($code -ne 0) { throw "zip failed: $dst" }
+              } else {
+                Compress-Archive -Path "$src/*" -DestinationPath $dst -CompressionLevel Optimal -Force
+              }
+            }
+            Zip "$PWD\out\NewDesk" "$PWD\out\release\NewDesk-$short-Portable.zip"
+            if ($withArm) { Zip "$PWD\out\NewDesk-arm64" "$PWD\out\release\NewDesk-$short-Portable-ARM64.zip" }
+            Get-ChildItem out/release | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
           }
 
       - uses: actions/upload-artifact@v4
