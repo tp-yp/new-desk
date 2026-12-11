@@ -175,6 +175,9 @@ internal sealed class UiSettings
     /// <summary>The size the user dragged each part of the widgets board to (by its key).</summary>
     public Dictionary<string, BoardPartSize> WidgetsBoardSizes { get; set; } = [];
 
+    /// <summary>The widgets board's own data for widgets that keep some (the website's address, the pictures' folder), by part key.</summary>
+    public Dictionary<string, NewDesk.Core.PlacedWidget> WidgetsBoardItems { get; set; } = [];
+
     /// <summary>Older versions' on/off for programs close together; read once into <see cref="TaskbarSpacing"/>.</summary>
     public bool TaskbarCompact { get; set; }
 
@@ -346,6 +349,7 @@ internal sealed class UiSettings
                 loaded.FileSearchOnly ??= [];
                 loaded.WidgetsSwapped ??= [];
                 loaded.WidgetsBoardSizes ??= [];
+                loaded.WidgetsBoardItems ??= [];
                 loaded.WidgetsBoardColumns = Math.Clamp(loaded.WidgetsBoardColumns, NewDesk.Core.BoardLayout.MinColumns, NewDesk.Core.BoardLayout.MaxColumns);
                 // The board's pairs (a clock beside a timer…) are separate parts now, each placed on its own.
                 foreach (var (pair, first, second) in new[] { ("ClockTimer", "Clock", "Timer"), ("MediaBattery", "Media", "Battery") })
@@ -412,5 +416,15 @@ public sealed class LookGlass
 internal sealed class BoardPartSize
 {
     public int Span { get; set; }
+
+    /// <summary>Older versions' exact height; read as the nearest number of rows.</summary>
     public double? Height { get; set; }
+
+    /// <summary>The height in rows of the board's grid (null: as tall as its content).</summary>
+    public int? Rows { get; set; }
+
+    /// <summary>The place the user dragged the part to (column from the reading-start side, row); null: it flows.</summary>
+    public int? Column { get; set; }
+
+    public int? Row { get; set; }
 }

@@ -59,6 +59,8 @@ internal sealed class WidgetsPanel : PanelWindow
         todayPanel.Children.Add(_hebrewDate);
         todayPanel.Children.Add(_weather);
         AddPart("Today", todayPanel);
+        AddPart("Weather", WidgetContent(WidgetKind.Weather), center: true);
+        AddPart("Currency", WidgetContent(WidgetKind.Currency, WidgetSize.Medium));
 
         // ---- Small ones, each its own square: two of them share a row (or more on a wider board) ----
         AddPart("Clock", WidgetContent(WidgetKind.Clock), center: true);
@@ -72,7 +74,7 @@ internal sealed class WidgetsPanel : PanelWindow
 
         // ---- News headlines (when the user turned on weather and headlines) ----
         var headlines = new DockPanel { LastChildFill = true };
-        var headlinesTitle = Heading(Strings.WidgetsHeadlines, "");
+        var headlinesTitle = WidgetViews.WithRefresh(Heading(Strings.WidgetsHeadlines, ""), WidgetViews.RefreshOnline, Strings.WidgetRefresh);
         DockPanel.SetDock(headlinesTitle, Dock.Top);
         headlines.Children.Add(headlinesTitle);
         DockPanel.SetDock(_headlinesUpdated, Dock.Top);
@@ -87,6 +89,7 @@ internal sealed class WidgetsPanel : PanelWindow
         WidgetFit.SetGrow(headlinesScroll, true);
         headlines.Children.Add(headlinesScroll);
         AddPart("Headlines", headlines);
+        AddPart("Mail", WidgetContent(WidgetKind.Mail, WidgetSize.Medium));
 
         // ---- The computer ----
         var machine = new StackPanel();
@@ -140,8 +143,13 @@ internal sealed class WidgetsPanel : PanelWindow
         WidgetFit.SetGrow(noteBox, true);
         note.Children.Add(noteBox);
         AddPart("Notes", note);
+        AddPart("Pictures", WidgetContent(WidgetKind.Pictures));
+        AddPart("Web", WidgetContent(WidgetKind.Web, WidgetSize.Large));
 
-        page.Children.Add(_board);
+        var boardHost = new Grid();
+        boardHost.Children.Add(_board);
+        boardHost.Children.Add(_ghostLayer);
+        page.Children.Add(boardHost);
 
         // Editing: an eye on every part hides it or brings it back (kept in settings); parts move and resize.
         var editRow = new DockPanel { Margin = new Thickness(2, 8, 2, 0) };
@@ -150,15 +158,21 @@ internal sealed class WidgetsPanel : PanelWindow
         _editButton.Click += (_, _) => SetEditing(!_editing);
         DockPanel.SetDock(_editButton, Dock.Right);
         editRow.Children.Add(_editButton);
+        // Back to the board's own order: every part flows again, nothing stays where it was dragged.
+        _tidyButton = new Button { Content = Strings.WidgetsTidy, Padding = new Thickness(12, 4, 12, 4), ToolTip = Strings.WidgetsTidyHint, Visibility = Visibility.Collapsed };
+        _tidyButton.SetResourceReference(StyleProperty, "FlatButton");
+        _tidyButton.Click += (_, _) => Tidy();
+        DockPanel.SetDock(_tidyButton, Dock.Right);
+        editRow.Children.Add(_tidyButton);
         _editHint.SetResourceReference(StyleProperty, "Subtle");
         editRow.Children.Add(_editHint);
         page.Children.Add(editRow);
         _page = page;
         ArrangeParts();
-        // While editing, a part can be dragged to another place too.
+        // A part dragged inside the board goes to the place it is let go (out of the board: to the desktop).
         _board.DragOver += OnPartDragOver;
         _board.Drop += OnPartDrop;
-        _board.DragLeave += (_, _) => ShowDropMark(null, false);
+        _board.DragLeave += (_, _) => ShowGhost(null);
 
         // Everything scrolls when the board is taller than the screen.
         _scroll = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -190,6 +204,10 @@ internal sealed class WidgetsPanel : PanelWindow
 
     private readonly ScrollViewer _scroll;
     private readonly Button _editButton;
+    private Button _tidyButton = null!;
+    private readonly Canvas _ghostLayer = new() { IsHitTestVisible = false };
+    private System.Windows.Shapes.Rectangle? _ghost;
+    private (string Key, int Column, int Row)? _grab;
     private readonly TextBlock _editHint = new() { Text = Strings.WidgetsEditHint, TextWrapping = TextWrapping.Wrap, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
     private readonly List<BoardPart> _parts = [];
     private readonly BoardPanel _board;
@@ -199,13 +217,13 @@ internal sealed class WidgetsPanel : PanelWindow
     private bool _editing;
 
     /// <summary>A part of the board: its card, and what it shows while editing (eye, moving bar, drop mark, resize grip).</summary>
-    private sealed record BoardPart(string Key, Grid Holder, Border Card, Button Eye, FrameworkElement Bar, Border Mark, FrameworkElement Grip, TextBlock Badge);
+    private sealed record BoardPart(string Key, Grid Holder, Border Card, Button Eye, FrameworkElement Bar, FrameworkElement Grip, TextBlock Badge);
 
     /// <summary>The board's width for a number of columns: four columns is the width it always had.</summary>
     private static double BoardWidth(int columns) => 400 + (columns - BoardLayout.DefaultColumns) * (BoardLayout.ColumnWidth + BoardLayout.Gap);
 
     /// <summary>How many columns a part takes until the user resizes it: the small squares half the board, the rest all of it.</summary>
-    private static int DefaultSpan(string key) => key is "Clock" or "Timer" or "Media" or "Battery" ? 2 : BoardLayout.DefaultColumns;
+    private static int DefaultSpan(string key) => key is "Clock" or "Timer" or "Media" or "Battery" or "Weather" or "Currency" ? 2 : BoardLayout.DefaultColumns;
 
     private static TextBlock IconText(string glyph, double size = 12) =>
         new() { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = size, VerticalAlignment = VerticalAlignment.Center };
@@ -214,7 +232,7 @@ internal sealed class WidgetsPanel : PanelWindow
     private Border AddPart(string key, FrameworkElement content, bool center = false)
     {
         var card = Card();
-        card.Child = new WidgetFit { Child = content, Center = center };
+        card.Child = new WidgetFit { Child = content, Center = center, NoScale = key == "Web" };
 
         var eye = new Button
         {
@@ -247,8 +265,10 @@ internal sealed class WidgetsPanel : PanelWindow
         grip.MouseLeftButtonDown += (_, e) =>
         {
             e.Handled = true;
+            var holder = _parts.First(p => p.Key == key).Holder;
+            BeginMove(key, e.GetPosition(holder));
             DragDrop.DoDragDrop(grip, new DataObject(RowFormat, key), DragDropEffects.Move);
-            ShowDropMark(null, false);
+            EndMove();
         };
         bar.Children.Add(grip);
         Button Small(string glyph, string tip, Action click)
@@ -261,10 +281,7 @@ internal sealed class WidgetsPanel : PanelWindow
         bar.Children.Add(Small("", Strings.WidgetsMoveUp, () => MovePart(key, -1)));
         bar.Children.Add(Small("", Strings.WidgetsMoveDown, () => MovePart(key, +1)));
 
-        // Where a dragged part would land: a line at this part's start or end side.
-        var mark = new Border { Width = 4, CornerRadius = new CornerRadius(2), IsHitTestVisible = false, Visibility = Visibility.Collapsed, Margin = new Thickness(-6, 0, -6, 0) };
-
-        // The corner grip (bottom, reading-end side): drag to an exact height and a width of whole columns.
+        // The corner grip (bottom, reading-end side): drag to a size of whole columns and rows.
         var resize = new System.Windows.Shapes.Path
         {
             Data = Geometry.Parse("M 14,3 L 3,14 M 14,8 L 8,14 M 14,13 L 13,14"),
@@ -284,15 +301,14 @@ internal sealed class WidgetsPanel : PanelWindow
         holder.Children.Add(card);
         holder.Children.Add(eye);
         holder.Children.Add(barBack);
-        holder.Children.Add(mark);
         holder.Children.Add(resize);
         holder.Children.Add(badge);
         holder.MouseEnter += (_, _) => resize.Opacity = 0.9;
         holder.MouseLeave += (_, _) => { if (!resize.IsMouseCaptured) resize.Opacity = _editing ? 0.9 : 0; };
-        var part = new BoardPart(key, holder, card, eye, barBack, mark, resize, badge);
+        var part = new BoardPart(key, holder, card, eye, barBack, resize, badge);
         _parts.Add(part);
         HookResize(part);
-        if (KindOf(key) is { } kind) LetOut(card, kind);
+        if (KindOf(key) is { } kind) LetOut(card, kind, key);
         _board.Children.Add(holder);
         ApplySize(part);
         return card;
@@ -303,7 +319,13 @@ internal sealed class WidgetsPanel : PanelWindow
     {
         var size = UiSettings.Current.WidgetsBoardSizes.GetValueOrDefault(part.Key);
         BoardPanel.SetSpan(part.Holder, size is { Span: > 0 } ? size.Span : DefaultSpan(part.Key));
-        part.Card.Height = size?.Height ?? double.NaN;
+        // Older versions kept an exact height: it becomes the nearest number of rows.
+        var rows = size?.Rows ?? (size?.Height is { } height ? BoardLayout.RowsNear(height) : 0);
+        BoardPanel.SetRows(part.Holder, rows);
+        // A height of its own tells the widget inside to fit it (a list grows, a clock shrinks).
+        part.Holder.Height = rows > 0 ? BoardLayout.HeightOf(rows) : double.NaN;
+        part.Card.Height = double.NaN;
+        BoardPanel.SetPin(part.Holder, size is { Column: { } column, Row: { } row } ? new BoardSpot(column, row) : null);
     }
 
     /// <summary>Dragging the grip: the width goes by whole columns, the height to the point (double-click: back to normal).</summary>
@@ -332,11 +354,15 @@ internal sealed class WidgetsPanel : PanelWindow
             var columns = _board.Columns;
             var unit = BoardLayout.UnitIn(_board.ActualWidth, columns);
             var span = BoardLayout.SpanOf(p.X, unit, columns);
-            var height = Math.Max(60, Math.Round(p.Y));
-            var sizes = UiSettings.Current.WidgetsBoardSizes;
-            sizes[part.Key] = new BoardPartSize { Span = span, Height = height };
+            var rows = BoardLayout.RowsNear(Math.Max(BoardLayout.RowHeight, p.Y));
+            var size = SizeOf(part.Key);
+            part.Badge.Text = string.Format(CultureInfo.CurrentCulture, Strings.WidgetBoardRowsBadge, span, rows, columns);
+            part.Badge.Visibility = Visibility.Visible;
+            if (size.Span == span && size.Rows == rows) return;
+            size.Span = span;
+            size.Rows = rows;
+            size.Height = null;
             ApplySize(part);
-            part.Badge.Text = string.Format(CultureInfo.CurrentCulture, Strings.WidgetBoardSizeBadge, span, columns, height);
             part.Badge.Visibility = Visibility.Visible;
         };
         grip.MouseLeftButtonUp += (_, _) =>
@@ -347,6 +373,22 @@ internal sealed class WidgetsPanel : PanelWindow
             part.Badge.Visibility = Visibility.Collapsed;
             UiSettings.Save();
         };
+    }
+
+    /// <summary>The part's saved size and place (made when missing).</summary>
+    private static BoardPartSize SizeOf(string key)
+    {
+        var sizes = UiSettings.Current.WidgetsBoardSizes;
+        if (!sizes.TryGetValue(key, out var size)) sizes[key] = size = new BoardPartSize();
+        return size;
+    }
+
+    /// <summary>Every part flows again in the board's order (none stays where it was dragged).</summary>
+    private void Tidy()
+    {
+        foreach (var size in UiSettings.Current.WidgetsBoardSizes.Values) size.Column = size.Row = null;
+        UiSettings.Save();
+        foreach (var part in _parts) ApplySize(part);
     }
 
     /// <summary>A thin strip on one side of the board that widens or narrows it a column at a time.</summary>
@@ -418,6 +460,9 @@ internal sealed class WidgetsPanel : PanelWindow
         var to = at + by;
         while (to >= 0 && to < order.Count && !Shown(_parts.First(p => p.Key == order[to]))) to += by;
         if (at < 0 || to < 0 || to >= order.Count) return;
+        // A part the arrows move goes back into the board's order.
+        if (UiSettings.Current.WidgetsBoardSizes.TryGetValue(key, out var size)) size.Column = size.Row = null;
+        if (_parts.FirstOrDefault(p => p.Key == key) is { } moved) ApplySize(moved);
         order.RemoveAt(at);
         order.Insert(to, key);
         SaveOrder(order);
@@ -430,54 +475,106 @@ internal sealed class WidgetsPanel : PanelWindow
         ArrangeParts();
     }
 
-    /// <summary>Where a dragged part would land: before or after the part under the mouse (by which half of it).</summary>
-    private (BoardPart Part, bool After)? DropTarget(DragEventArgs e)
+    /// <summary>A part starts moving: which of its cells the mouse holds, so it lands with that cell under the mouse.</summary>
+    private void BeginMove(string key, Point inPart) =>
+        _grab = (key, (int)Math.Floor(Math.Max(0, inPart.X) / _board.ColumnPitch), (int)Math.Floor(Math.Max(0, inPart.Y) / BoardLayout.RowPitch));
+
+    private void EndMove()
     {
-        foreach (var part in _parts)
-        {
-            if (!Shown(part)) continue;
-            var p = e.GetPosition(part.Holder);
-            if (p.X < 0 || p.Y < 0 || p.X > part.Holder.ActualWidth || p.Y > part.Holder.ActualHeight) continue;
-            return (part, p.X > part.Holder.ActualWidth / 2);
-        }
-        return null;
+        _grab = null;
+        ShowGhost(null);
+    }
+
+    /// <summary>Where the dragged part would land, and how big it would be there (null: not one of the board's parts).</summary>
+    private (int Index, BoardSpot Spot, int Columns, int Rows, List<int> Unpinned)? DropPlace(DragEventArgs e)
+    {
+        if (e.Data.GetData(RowFormat) is not string key || _parts.FirstOrDefault(p => p.Key == key) is not { } part) return null;
+        var index = _board.Children.IndexOf(part.Holder);
+        if (index < 0 || index >= _board.Items.Count) return null;
+        var cell = _board.CellAt(e.GetPosition(_board));
+        var (grabColumn, grabRow) = _grab is { } g && g.Key == key ? (g.Column, g.Row) : (0, 0);
+        var target = new BoardSpot(Math.Max(0, cell.Column - grabColumn), Math.Max(0, cell.Row - grabRow));
+        var (spot, columns, rows, unpinned) = BoardLayout.Drop(_board.Items, _board.Spots, index, target, _board.Columns);
+        return (index, spot, columns, rows, unpinned);
     }
 
     private void OnPartDragOver(object sender, DragEventArgs e)
     {
-        if (!_editing || !e.Data.GetDataPresent(RowFormat)) return;
+        if (!e.Data.GetDataPresent(RowFormat)) return;
         e.Effects = DragDropEffects.Move;
         e.Handled = true;
-        var target = DropTarget(e);
-        ShowDropMark(target?.Part, target?.After ?? false);
+        ShowGhost(DropPlace(e) is { } place ? _board.RectOf(place.Spot, place.Columns, place.Rows) : null);
     }
 
     private void OnPartDrop(object sender, DragEventArgs e)
     {
-        var target = DropTarget(e);
-        ShowDropMark(null, false);
-        if (!_editing || e.Data.GetData(RowFormat) is not string key || target is not { } t || t.Part.Key == key) return;
+        var place = DropPlace(e);
+        ShowGhost(null);
+        if (place is not { } p) return;
+        e.Effects = DragDropEffects.Move;
         e.Handled = true;
-        var order = CurrentOrder();
-        order.Remove(key);
-        var to = order.IndexOf(t.Part.Key) + (t.After ? 1 : 0);
-        order.Insert(Math.Clamp(to, 0, order.Count), key);
-        SaveOrder(order);
+        var holders = _board.Children.OfType<Grid>().ToList();
+        BoardPart PartAt(int index) => _parts.First(x => x.Holder == holders[index]);
+        var moved = PartAt(p.Index);
+        var size = SizeOf(moved.Key);
+        size.Column = p.Spot.Column;
+        size.Row = p.Spot.Row;
+        // Fitted to the free place it was let go in.
+        if (p.Columns != _board.Items[p.Index].Columns) size.Span = p.Columns;
+        if (p.Rows != _board.Items[p.Index].Rows)
+        {
+            size.Rows = p.Rows;
+            size.Height = null;
+        }
+        foreach (var other in p.Unpinned)
+        {
+            var otherPart = PartAt(other);
+            if (UiSettings.Current.WidgetsBoardSizes.TryGetValue(otherPart.Key, out var otherSize)) otherSize.Column = otherSize.Row = null;
+            ApplySize(otherPart);
+        }
+        UiSettings.Save();
+        ApplySize(moved);
     }
 
-    /// <summary>A line at the start or end side of the part the dragged one would go next to.</summary>
-    private void ShowDropMark(BoardPart? target, bool after)
+    /// <summary>The outline of the place a dragged part would land (null hides it).</summary>
+    private void ShowGhost(Rect? rect)
     {
-        foreach (var part in _parts) part.Mark.Visibility = Visibility.Collapsed;
-        if (target is null) return;
-        target.Mark.Background = Theme.Current.Accent;
-        target.Mark.HorizontalAlignment = after ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        target.Mark.Visibility = Visibility.Visible;
+        if (rect is not { } r)
+        {
+            if (_ghost is not null) _ghost.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (_ghost is null)
+        {
+            _ghost = new System.Windows.Shapes.Rectangle
+            {
+                RadiusX = 10, RadiusY = 10, StrokeThickness = 2, StrokeDashArray = [4, 3],
+                Stroke = Theme.Current.Accent, Fill = new SolidColorBrush(Color.FromArgb(0x30, 0x80, 0x80, 0x80)),
+            };
+            _ghostLayer.Children.Add(_ghost);
+        }
+        _ghost.Width = r.Width;
+        _ghost.Height = r.Height;
+        Canvas.SetLeft(_ghost, r.X);
+        Canvas.SetTop(_ghost, r.Y);
+        _ghost.Visibility = Visibility.Visible;
     }
 
     /// <summary>One of the widgets that the desktop can show too, in its small size.</summary>
     private static FrameworkElement WidgetContent(WidgetKind kind, WidgetSize size = WidgetSize.Small) =>
-        WidgetViews.Create(new PlacedWidget { Kind = kind, Size = size }, () => { });
+        WidgetViews.Create(BoardWidget(kind, size), UiSettings.Save);
+
+    /// <summary>The board's own copy of a widget that keeps data (a website's address), saved in settings by its kind.</summary>
+    internal static PlacedWidget BoardWidget(WidgetKind kind, WidgetSize size = WidgetSize.Small)
+    {
+        var items = UiSettings.Current.WidgetsBoardItems;
+        var key = kind.ToString();
+        if (!items.TryGetValue(key, out var widget) || widget.Kind != kind)
+            items[key] = widget = new PlacedWidget { Kind = kind, Size = size };
+        widget.Size = size;
+        widget.Width = widget.Height = null;
+        return widget;
+    }
 
     private static WidgetKind? KindOf(string key) => key switch
     {
@@ -492,21 +589,26 @@ internal sealed class WidgetsPanel : PanelWindow
         "Zmanim" => WidgetKind.Zmanim,
         "Media" => WidgetKind.Media,
         "Battery" => WidgetKind.Battery,
+        "Weather" => WidgetKind.Weather,
+        "Currency" => WidgetKind.Currency,
+        "Mail" => WidgetKind.Mail,
+        "Pictures" => WidgetKind.Pictures,
+        "Web" => WidgetKind.Web,
         _ => null,
     };
 
     /// <summary>
-    /// A part can go to the desktop: dragged there (by any spot that is not a button or a text box), or
-    /// with "Add to desktop" on its right-click menu.
+    /// Dragging a part (by any spot that is not a button or a text box) moves it inside the board, to the
+    /// place it is let go; let go on the desktop, the widget is added there. Its right-click menu has
+    /// "Add to desktop" too, and the widget's own options.
     /// </summary>
-    private void LetOut(Border card, WidgetKind kind)
+    private void LetOut(Border card, WidgetKind kind, string key)
     {
-        card.ToolTip = Strings.WidgetDragHint;
+        card.ToolTip = Strings.WidgetBoardDragHint;
         Point? press = null;
         card.PreviewMouseLeftButtonDown += (_, e) =>
         {
             press = null;
-            if (_editing) return;
             for (var d = e.OriginalSource as DependencyObject; d is not null && d != card; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
                 if (d is System.Windows.Controls.Primitives.ButtonBase or System.Windows.Controls.Primitives.TextBoxBase or System.Windows.Controls.Primitives.ScrollBar) return;
             press = e.GetPosition(card);
@@ -517,7 +619,11 @@ internal sealed class WidgetsPanel : PanelWindow
             var moved = e.GetPosition(card) - start;
             if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance) return;
             press = null;
-            var result = DragDrop.DoDragDrop(card, new DataObject(WidgetViews.DragFormat, kind.ToString()), DragDropEffects.Copy);
+            var data = new DataObject(WidgetViews.DragFormat, kind.ToString());
+            data.SetData(RowFormat, key);
+            BeginMove(key, start);
+            var result = DragDrop.DoDragDrop(card, data, DragDropEffects.Copy | DragDropEffects.Move);
+            EndMove();
             if (result == DragDropEffects.Copy) HidePanel(fromDeactivate: false);
         };
         card.PreviewMouseLeftButtonUp += (_, _) => press = null;
@@ -525,9 +631,29 @@ internal sealed class WidgetsPanel : PanelWindow
         var add = new MenuItem { Header = Strings.WidgetAddToDesktop };
         add.Click += (_, _) =>
         {
-            if (Application.Current is App app && app.AddWidgetToDesktop(kind)) HidePanel(fromDeactivate: false);
+            var like = UiSettings.Current.WidgetsBoardItems.GetValueOrDefault(kind.ToString());
+            if (Application.Current is App app && app.AddWidgetToDesktop(kind, like)) HidePanel(fromDeactivate: false);
         };
         menu.Items.Add(add);
+        // The widget's own options (a website's address and zoom, the pictures' folder…), as on the desktop.
+        menu.Opened += (_, _) =>
+        {
+            while (menu.Items.Count > 1) menu.Items.RemoveAt(1);
+            if (!UiSettings.Current.WidgetsBoardItems.TryGetValue(kind.ToString(), out var widget)) return;
+            var options = WidgetMenus.Options(widget, () =>
+            {
+                UiSettings.Save();
+                if (card.Child is WidgetFit fit) fit.Child = WidgetViews.Create(widget, UiSettings.Save);
+            }, (text, glyph, click) =>
+            {
+                var item = new MenuItem { Header = text };
+                if (click is not null) item.Click += (_, _) => click();
+                return item;
+            });
+            if (options.Count == 0) return;
+            menu.Items.Add(new Separator());
+            foreach (var option in options) menu.Items.Add(option);
+        };
         card.ContextMenu = menu;
     }
 
@@ -536,6 +662,7 @@ internal sealed class WidgetsPanel : PanelWindow
         _editing = on;
         _editButton.Content = on ? Strings.WidgetsEditDone : Strings.WidgetsEdit;
         _editHint.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        _tidyButton.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         ApplyHidden();
     }
 
