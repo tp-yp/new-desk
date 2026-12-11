@@ -38,6 +38,14 @@ public sealed class IconGrid
         }
     }
 
+    /// <summary>
+    /// Cells that new and moved icons don't go to (the desktop's widgets cover them). Icons already there
+    /// stay; only placing skips these cells.
+    /// </summary>
+    public Func<Cell, bool>? Blocked { get; set; }
+
+    private bool IsOpen(Cell cell) => !_taken.ContainsKey(cell) && Blocked?.Invoke(cell) != true;
+
     /// <summary>Raised when a cell changed, so the caller can save.</summary>
     public event Action? Changed;
 
@@ -120,6 +128,8 @@ public sealed class IconGrid
         foreach (var (key, target) in moves)
         {
             var clamped = new Cell(Math.Max(0, target.Col), Math.Clamp(target.Row, 0, _rows - 1));
+            // Dropped on a widget: the nearest cell beside it.
+            if (Blocked?.Invoke(clamped) == true) clamped = NearestFree(clamped);
             if (_taken.TryGetValue(clamped, out var other))
             {
                 if (moving.Contains(other)) clamped = NearestFree(clamped);
@@ -156,15 +166,15 @@ public sealed class IconGrid
     {
         for (var col = 0; ; col++)
             for (var row = 0; row < _rows; row++)
-                if (!_taken.ContainsKey(new Cell(col, row))) return new Cell(col, row);
+                if (col > 1000 ? !_taken.ContainsKey(new Cell(col, row)) : IsOpen(new Cell(col, row))) return new Cell(col, row);
     }
 
     /// <summary>The free cell closest to <paramref name="target"/> (the target itself if free).</summary>
     private Cell NearestFree(Cell target)
     {
         target = new Cell(Math.Max(0, target.Col), Math.Clamp(target.Row, 0, _rows - 1));
-        if (!_taken.ContainsKey(target)) return target;
-        for (var radius = 1; ; radius++)
+        if (IsOpen(target)) return target;
+        for (var radius = 1; radius < 400; radius++)
         {
             Cell? best = null;
             var bestDistance = double.MaxValue;
@@ -173,12 +183,13 @@ public sealed class IconGrid
                 {
                     if (Math.Max(Math.Abs(dc), Math.Abs(dr)) != radius) continue;
                     var cell = new Cell(target.Col + dc, target.Row + dr);
-                    if (cell.Col < 0 || cell.Row < 0 || cell.Row >= _rows || _taken.ContainsKey(cell)) continue;
+                    if (cell.Col < 0 || cell.Row < 0 || cell.Row >= _rows || !IsOpen(cell)) continue;
                     var distance = dc * dc + dr * dr + (dc != 0 ? 0.1 : 0); // ties: stay in the same column
                     if (distance < bestDistance) (best, bestDistance) = (cell, distance);
                 }
             if (best is { } found) return found;
         }
+        return FirstFree();
     }
 
     private void Set(string key, Cell cell)

@@ -809,10 +809,10 @@ public partial class App : Application
     public void ToggleStartMenu(nint barHandle) => _startMenu?.Toggle(barHandle);
 
     /// <summary>"Add to desktop" from the widgets board. False when NewDesk's desktop is turned off.</summary>
-    internal bool AddWidgetToDesktop(NewDesk.Core.WidgetKind kind)
+    internal bool AddWidgetToDesktop(NewDesk.Core.WidgetKind kind, NewDesk.Core.PlacedWidget? like = null)
     {
         if (_desktop is null) return false;
-        _desktop.AddWidget(kind);
+        _desktop.AddWidget(kind, like: like);
         return true;
     }
 
