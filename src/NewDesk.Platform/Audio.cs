@@ -50,7 +50,11 @@ public static class Audio
     {
         try
         {
-            _enumerator ??= (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            // Made on a worker (MTA) thread: made on the UI thread, every call from the worker that reads the
+            // volume would be sent back through the UI thread, and wait on it.
+            _enumerator ??= Thread.CurrentThread.GetApartmentState() == ApartmentState.STA
+                ? Task.Run(() => (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject()).GetAwaiter().GetResult()
+                : (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
             return _enumerator.GetDefaultAudioEndpoint(0 /* eRender */, 1 /* eMultimedia */, out var device) == 0 ? device : null;
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException)

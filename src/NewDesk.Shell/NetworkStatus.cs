@@ -30,6 +30,9 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
         Refresh();
     }
 
+    private int _reading;
+    private string? _loggedNoInternet;
+
     public StatusIconKind IconKind { get; private set; } = StatusIconKind.NoNetwork;
     /// <summary>Wi-Fi arcs lit (1-4).</summary>
     public int Level { get; private set; } = 4;
@@ -42,13 +45,59 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    private void OnChanged(object? sender, EventArgs e) => _dispatcher.BeginInvoke(Refresh);
+    private void OnChanged(object? sender, EventArgs e) => Refresh();
 
-    private void OnWindowsStatusChanged(object? sender) => _dispatcher.BeginInvoke(Refresh);
+    private void OnWindowsStatusChanged(object? sender) => Refresh();
 
+    private sealed record Reading(StatusIconKind IconKind, int Level, bool NoInternet, string? WifiName, string? Name, string Best);
+
+    /// <summary>
+    /// Reads the network state on a worker thread and shows it on the UI thread. Windows' connection
+    /// calls can take a long time (right after waking, or on a network without internet): read on the
+    /// UI thread they froze the taskbar and the desktop. One reading at a time; a request while one runs
+    /// is dropped (the next timer tick reads again).
+    /// </summary>
     public void Refresh()
     {
+        if (Interlocked.Exchange(ref _reading, 1) == 1) return;
+        Task.Run(() =>
+        {
+            Reading? r = null;
+            try { r = Read(); }
+            catch (Exception ex) { Log.Write($"Reading network state failed: {ex.Message}"); }
+            finally { Volatile.Write(ref _reading, 0); }
+            if (r is not null) _dispatcher.BeginInvoke(() => Apply(r), DispatcherPriority.Background);
+        });
+    }
+
+    private void Apply(Reading r)
+    {
+        // Logged only when it changes (it used to fill the log every 10 seconds).
+        var note = r.Name is not null && r.NoInternet ? $"{r.Name}/{r.Best}" : null;
+        if (note != _loggedNoInternet)
+        {
+            if (note is not null) Log.Write($"Network: connected without internet (best level {r.Best}).");
+            else if (_loggedNoInternet is not null) Log.Write("Network: internet is back (or no network).");
+            _loggedNoInternet = note;
+        }
+        var oldTooltip = Tooltip;
+        var same = r.IconKind == IconKind && r.Level == Level && r.NoInternet == NoInternet && r.WifiName == WifiName;
+        IconKind = r.IconKind;
+        Level = r.Level;
+        NoInternet = r.NoInternet;
+        WifiName = r.WifiName;
+        Tooltip = IconKind == StatusIconKind.NoNetwork
+            ? Strings.NetworkNone
+            : string.Format(System.Globalization.CultureInfo.CurrentCulture, NoInternet ? Strings.NetworkNoInternet : Strings.NetworkConnected, WifiName ?? r.Name);
+        if (same && Tooltip == oldTooltip) return;
+        foreach (var p in new[] { nameof(IconKind), nameof(Level), nameof(Tooltip), nameof(WifiName), nameof(IsConnected), nameof(NoInternet) })
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(p));
+    }
+
+    private static Reading Read()
+    {
         string? name = null;
+        StatusIconKind iconKind;
         try
         {
             var adapters = NetworkInterface.GetAllNetworkInterfaces()
@@ -61,7 +110,7 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
                     HasGateway: SafeHasGateway(n)));
             NetworkKind kind;
             (kind, name) = NetworkClassifier.Classify(adapters);
-            IconKind = kind switch
+            iconKind = kind switch
             {
                 NetworkKind.Wireless => StatusIconKind.Wifi,
                 NetworkKind.Wired => StatusIconKind.Wired,
@@ -71,13 +120,14 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
         catch (Exception ex)
         {
             Log.Write($"Reading network state failed: {ex.Message}");
-            IconKind = StatusIconKind.NoNetwork;
+            iconKind = StatusIconKind.NoNetwork;
         }
 
-        WifiName = null;
-        Level = 4;
-        NoInternet = false;
-        if (IconKind != StatusIconKind.NoNetwork)
+        string? wifiName = null;
+        var level = 4;
+        var noInternet = false;
+        var bestText = "";
+        if (iconKind != StatusIconKind.NoNetwork)
         {
             // Like Windows: a network without internet shows "No internet", not "Connected".
             try
@@ -86,15 +136,15 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
                     .Select(p => SafeLevel(p))
                     .DefaultIfEmpty(Windows.Networking.Connectivity.NetworkConnectivityLevel.None)
                     .Max();
-                NoInternet = best != Windows.Networking.Connectivity.NetworkConnectivityLevel.InternetAccess;
-                if (name is not null && NoInternet) Log.Write($"Network: connected without internet (best level {best}).");
+                noInternet = best != Windows.Networking.Connectivity.NetworkConnectivityLevel.InternetAccess;
+                bestText = best.ToString();
             }
             catch (Exception ex)
             {
                 Log.Write($"Reading internet access failed: {ex.Message}");
             }
         }
-        if (IconKind == StatusIconKind.Wifi)
+        if (iconKind == StatusIconKind.Wifi)
         {
             // Windows' own connection information: signal bars and the network's name.
             try
@@ -102,8 +152,8 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
                 var profile = Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
                 if (profile is { IsWlanConnectionProfile: true })
                 {
-                    if (profile.GetSignalBars() is { } bars) Level = StatusLevels.WifiArcs(bars);
-                    WifiName = profile.WlanConnectionProfileDetails?.GetConnectedSsid() is { Length: > 0 } ssid ? ssid : profile.ProfileName;
+                    if (profile.GetSignalBars() is { } bars) level = StatusLevels.WifiArcs(bars);
+                    wifiName = profile.WlanConnectionProfileDetails?.GetConnectedSsid() is { Length: > 0 } ssid ? ssid : profile.ProfileName;
                 }
             }
             catch (Exception ex)
@@ -112,11 +162,7 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
             }
         }
 
-        Tooltip = IconKind == StatusIconKind.NoNetwork
-            ? Strings.NetworkNone
-            : string.Format(System.Globalization.CultureInfo.CurrentCulture, NoInternet ? Strings.NetworkNoInternet : Strings.NetworkConnected, WifiName ?? name);
-        foreach (var p in new[] { nameof(IconKind), nameof(Level), nameof(Tooltip), nameof(WifiName), nameof(IsConnected), nameof(NoInternet) })
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(p));
+        return new Reading(iconKind, level, noInternet, wifiName, name, bestText);
     }
 
     private static Windows.Networking.Connectivity.NetworkConnectivityLevel SafeLevel(Windows.Networking.Connectivity.ConnectionProfile profile)

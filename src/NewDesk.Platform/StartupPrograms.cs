@@ -41,6 +41,7 @@ public static partial class StartupPrograms
             foreach (var (name, command) in Values(root, key))
             {
                 if (approved.Length > 0 && IsTurnedOff(name, approved, root)) { skipped++; continue; }
+                if (IsNewDesk(name, command)) continue;
                 if (StartCommand(name, command)) started++;
             }
         }
@@ -74,6 +75,7 @@ public static partial class StartupPrograms
             {
                 var name = Path.GetFileName(file);
                 if (name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
+                if (IsNewDesk(name, null)) continue;
                 try { if ((File.GetAttributes(file) & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue; }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
                 if (IsTurnedOff(name, "StartupFolder", root)) { skipped++; continue; }
@@ -143,6 +145,18 @@ public static partial class StartupPrograms
             Log.Write($"Startup programs: could not start {name} ({line}): error {error}, {ex.Message}");
             return false;
         }
+    }
+
+    /// <summary>
+    /// NewDesk's own startup entry (for when Explorer is the shell): already running as the shell, so a second
+    /// copy would only load .NET at sign-in, slow everything down, and close again.
+    /// </summary>
+    private static bool IsNewDesk(string name, string? command)
+    {
+        var isOurs = Path.GetFileNameWithoutExtension(name).Equals("NewDesk", StringComparison.OrdinalIgnoreCase)
+                     || command?.Contains("NewDesk.Shell.exe", StringComparison.OrdinalIgnoreCase) == true;
+        if (isOurs) Log.Write($"Startup programs: skipped {name} (NewDesk already runs as the shell).");
+        return isOurs;
     }
 
     /// <summary>Opens a startup-folder item like a double-click, without the "open file" security question.</summary>

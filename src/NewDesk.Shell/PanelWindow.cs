@@ -25,6 +25,9 @@ public enum PanelKind
 /// </summary>
 public class PanelWindow : Window
 {
+    /// <summary>See <see cref="QuietWindowAutomationPeer"/>: the widgets board changes all the time.</summary>
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new QuietWindowAutomationPeer(this);
+
     private const double Gap = 12;
     private nint _handle;
     private DateTime _hiddenAt;

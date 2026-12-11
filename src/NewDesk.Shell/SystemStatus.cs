@@ -20,10 +20,10 @@ public sealed class SystemStatus : INotifyPropertyChanged, IDisposable
     public SystemStatus(Dispatcher dispatcher)
     {
         _sound = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(1) };
-        _sound.Tick += (_, _) => RefreshSound();
+        _sound.Tick += (_, _) => RefreshSoundInBackground();
         _power = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(5) };
         _power.Tick += (_, _) => RefreshPower();
-        RefreshSound();
+        RefreshSoundInBackground();
         RefreshPower();
         _sound.Start();
         _power.Start();
@@ -40,10 +40,34 @@ public sealed class SystemStatus : INotifyPropertyChanged, IDisposable
     public string? SoundDevice { get; private set; }
     public string VolumeTooltip { get; private set; } = Strings.SoundNone;
 
-    public void RefreshSound()
+    private int _readingSound;
+
+    /// <summary>
+    /// The once-a-second look at the volume, read on a worker thread: Windows' sound service can take
+    /// seconds to answer (after waking, while a Bluetooth headset connects), and read on the UI thread
+    /// that froze the taskbar. One reading at a time.
+    /// </summary>
+    private void RefreshSoundInBackground()
     {
-        // The device name costs a little more; read it every few seconds only.
-        var reading = Audio.Read(withName: _tick++ % 5 == 0 || SoundDevice is null);
+        if (Interlocked.Exchange(ref _readingSound, 1) == 1) return;
+        var withName = _tick++ % 5 == 0 || SoundDevice is null;
+        var dispatcher = _sound.Dispatcher;
+        Task.Run(() =>
+        {
+            Audio.Reading? reading = null;
+            var ok = false;
+            try { reading = Audio.Read(withName); ok = true; }
+            catch (Exception ex) { Log.Write($"Reading the volume failed: {ex.Message}"); }
+            finally { Volatile.Write(ref _readingSound, 0); }
+            if (ok) dispatcher.BeginInvoke(() => ApplySound(reading), DispatcherPriority.Background);
+        });
+    }
+
+    /// <summary>Reads the volume now (after the user changed it).</summary>
+    public void RefreshSound() => ApplySound(Audio.Read(withName: _tick++ % 5 == 0 || SoundDevice is null));
+
+    private void ApplySound(Audio.Reading? reading)
+    {
         var has = reading is not null;
         var volume = Math.Round((reading?.Level ?? 0) * 100);
         var muted = reading?.Muted ?? false;
