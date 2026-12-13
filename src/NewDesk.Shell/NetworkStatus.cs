@@ -45,6 +45,17 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    private static volatile bool _internetLikely = true;
+
+    /// <summary>
+    /// False while Windows reports no network, or a network without internet: then NewDesk does not try to
+    /// reach websites (each attempt would only wait for its timeout). True until the first reading.
+    /// </summary>
+    public static bool InternetLikely => _internetLikely;
+
+    /// <summary>Raised on the UI thread when the internet came back after being gone.</summary>
+    public static event Action? InternetBack;
+
     private void OnChanged(object? sender, EventArgs e) => Refresh();
 
     private void OnWindowsStatusChanged(object? sender) => Refresh();
@@ -80,6 +91,10 @@ public sealed class NetworkStatus : INotifyPropertyChanged, IDisposable
             else if (_loggedNoInternet is not null) Log.Write("Network: internet is back (or no network).");
             _loggedNoInternet = note;
         }
+        var internet = r.IconKind != StatusIconKind.NoNetwork && !r.NoInternet;
+        var wasOffline = !_internetLikely;
+        _internetLikely = internet;
+        if (internet && wasOffline) InternetBack?.Invoke();
         var oldTooltip = Tooltip;
         var same = r.IconKind == IconKind && r.Level == Level && r.NoInternet == NoInternet && r.WifiName == WifiName;
         IconKind = r.IconKind;

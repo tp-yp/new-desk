@@ -87,10 +87,66 @@ internal sealed class ClipboardService : IDisposable
 
     // ---- Reading what was copied ----
 
+    // The copy is read on a thread of its own, never on the UI thread: reading the clipboard asks the program
+    // that copied for its data (Windows' "delayed rendering"), and a busy program (Excel with a large range, a
+    // hung browser) can take many seconds to answer. Read on the UI thread, that froze the whole shell.
+    private static Dispatcher? _reader;
+    private int _readingCopy;
+    private bool _copyAgain;
+
+    private static Dispatcher Reader()
+    {
+        if (_reader is not null) return _reader;
+        Dispatcher? made = null;
+        using var ready = new ManualResetEventSlim();
+        var thread = new Thread(() =>
+        {
+            made = Dispatcher.CurrentDispatcher;
+            ready.Set();
+            Dispatcher.Run();
+        })
+        { IsBackground = true, Name = "NewDesk clipboard reader" };
+        thread.SetApartmentState(ApartmentState.STA); // the clipboard is only read from a single-threaded apartment
+        thread.Start();
+        ready.Wait();
+        return _reader = made!;
+    }
+
     private void Capture()
     {
         if (!UiSettings.Current.ClipboardHistory) return;
         if (DateTime.UtcNow < _ownChangeUntil) return; // NewDesk itself put it there (a paste from the history)
+        // A read still running (the program that copied is slow): read once more when it ends, for the newest copy.
+        if (Interlocked.Exchange(ref _readingCopy, 1) == 1)
+        {
+            _copyAgain = true;
+            return;
+        }
+        var images = UiSettings.Current.ClipboardImages;
+        var started = DateTime.UtcNow;
+        Reader().BeginInvoke(() =>
+        {
+            try { ReadCopy(images); }
+            finally
+            {
+                var took = DateTime.UtcNow - started;
+                if (took > TimeSpan.FromSeconds(2)) Log.Write($"Clipboard: reading a copy took {took.TotalSeconds:0.0} s (the program that copied was slow to answer).");
+                _dispatcher.BeginInvoke(() =>
+                {
+                    Volatile.Write(ref _readingCopy, 0);
+                    if (_copyAgain)
+                    {
+                        _copyAgain = false;
+                        Capture();
+                    }
+                });
+            }
+        });
+    }
+
+    /// <summary>Reads what was copied (on the reader thread) and adds it to the history on the UI thread.</summary>
+    private void ReadCopy(bool images)
+    {
         IDataObject? data = null;
         for (var attempt = 0; attempt < 5 && data is null; attempt++)
         {
@@ -107,12 +163,11 @@ internal sealed class ClipboardService : IDisposable
             var item = Read(data);
             if (item is not null)
             {
-                Add(item);
+                _dispatcher.BeginInvoke(() => Add(item));
                 return;
             }
-            if (!UiSettings.Current.ClipboardImages || ReadImage(data) is not { } image) return;
-            // Pictures: only the copy of the pixels happens here; the fingerprint and the PNG file are made in
-            // the background, so a big screenshot never holds up the screen.
+            if (!images || ReadImage(data) is not { } image) return;
+            // Pictures: a frozen copy of the pixels; the fingerprint and the PNG file are made on another worker.
             var pixels = Detach(image);
             var when = DateTimeOffset.Now;
             Task.Run(() =>
@@ -395,17 +450,20 @@ internal sealed class ClipboardService : IDisposable
     {
         var gone = History.Prune(UiSettings.Current.ClipboardKeepDays, DateTimeOffset.Now);
         DeleteImages(gone);
-        try
+        // Sweeping the pictures folder touches the disk: on a worker thread (right after waking, a sleeping
+        // disk made this hourly look hold up the UI thread).
+        var used = History.Items.Select(i => i.ImageFile).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Task.Run(() =>
         {
-            if (Directory.Exists(ImagesFolder))
+            try
             {
-                var used = History.Items.Select(i => i.ImageFile).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (!Directory.Exists(ImagesFolder)) return;
                 foreach (var file in Directory.EnumerateFiles(ImagesFolder))
                     if (!used.Contains(Path.GetFileName(file)) && File.GetLastWriteTimeUtc(file) < DateTime.UtcNow.AddMinutes(-5))
                         File.Delete(file);
             }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        });
         if (gone.Count > 0) Save();
     }
 
