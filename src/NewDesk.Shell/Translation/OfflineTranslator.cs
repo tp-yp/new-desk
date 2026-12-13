@@ -280,7 +280,7 @@ internal static partial class OfflineTranslator
         // On a worker thread (see Net): the start of a request can wait long for Windows' proxy settings.
         await Task.Run(async () =>
         {
-        using (var http = Net.Client(TimeSpan.FromHours(1)))
+        using (var http = new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10) }) { Timeout = TimeSpan.FromHours(1) })
         {
             http.DefaultRequestHeaders.UserAgent.ParseAdd("NewDesk");
             using var response = await http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
