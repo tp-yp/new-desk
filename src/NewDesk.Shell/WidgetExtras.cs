@@ -193,7 +193,7 @@ internal static class CurrencyService
 
     private static HttpClient CreateClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var client = Net.Client(TimeSpan.FromSeconds(15));
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json, */*;q=0.5");
         return client;
@@ -205,12 +205,14 @@ internal static class CurrencyService
         _timer = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
         _timer.Tick += (_, _) => _ = Refresh();
         _timer.Start();
+        NetworkStatus.InternetBack += () => { if (Failed || LastRead is null) _ = Refresh(); };
         _ = Refresh();
     }
 
     public static async Task Refresh()
     {
         if (_reading) return;
+        if (!Net.Online) { Log.Write("Widgets: no internet; exchange rates read later."); return; }
         _reading = true;
         try
         {
@@ -243,8 +245,12 @@ internal static class CurrencyService
     {
         try
         {
-            using var answer = await Http.GetAsync(url);
-            return answer.IsSuccessStatusCode ? await answer.Content.ReadAsStringAsync() : "";
+            // On a worker thread: see Net.
+            return await Net.Off(async () =>
+            {
+                using var answer = await Http.GetAsync(url);
+                return answer.IsSuccessStatusCode ? await answer.Content.ReadAsStringAsync() : "";
+            });
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {

@@ -43,8 +43,11 @@ jobs:
       - name: Sizes
         run: du -ah out/pack
 
+      # About 300 MB: kept only when started by hand (Actions storage is small). A push only checks the pack;
+      # NewDesk downloads it from the translation-pack release.
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: newdesk-translation-pack
           path: out/pack
-          retention-days: 7
+          retention-days: 3

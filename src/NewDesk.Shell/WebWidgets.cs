@@ -372,10 +372,7 @@ internal static class MailService
 {
     private const string Feed = "https://mail.google.com/mail/feed/atom";
 
-    private static readonly HttpClient Http = new(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
-    {
-        Timeout = TimeSpan.FromSeconds(20),
-    };
+    private static readonly HttpClient Http = Net.Client(TimeSpan.FromSeconds(20), cookies: false, redirects: false);
 
     private static DispatcherTimer? _timer;
     private static bool _reading;
@@ -398,20 +395,26 @@ internal static class MailService
     public static async Task Refresh()
     {
         if (_reading) return;
+        // No internet: keep what is shown; the next two-minute look tries again.
+        if (!Net.Online) return;
         _reading = true;
         try
         {
             var cookies = await WebHost.CookiesFor(Feed);
             if (await WebHost.Environment2() is null) { Set(MailState.NoBrowser, 0, []); return; }
             if (cookies.Length == 0) { Set(MailState.SignedOut, 0, []); return; }
-            using var request = new HttpRequestMessage(HttpMethod.Get, Feed);
-            request.Headers.TryAddWithoutValidation("Cookie", cookies);
-            using var answer = await Http.SendAsync(request);
-            var text = answer.IsSuccessStatusCode ? await answer.Content.ReadAsStringAsync() : "";
+            // On a worker thread: see Net.
+            var (status, text) = await Net.Off(async () =>
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, Feed);
+                request.Headers.TryAddWithoutValidation("Cookie", cookies);
+                using var answer = await Http.SendAsync(request);
+                return ((int)answer.StatusCode, answer.IsSuccessStatusCode ? await answer.Content.ReadAsStringAsync() : "");
+            });
             if (MailFeed.Parse(text) is { } feed) Set(MailState.SignedIn, feed.Unread, feed.Items);
             else
             {
-                Log.Write($"Mail: Gmail's feed answered {(int)answer.StatusCode}; not signed in.");
+                Log.Write($"Mail: Gmail's feed answered {status}; not signed in.");
                 Set(MailState.SignedOut, 0, []);
             }
         }
