@@ -19,7 +19,7 @@ public static class W {
 New-Item -ItemType Directory -Force shots | Out-Null
 $log = "$env:LOCALAPPDATA/NewDesk/logs/shell.log"
 function Shot($n) { $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0,0,0,0,$i.Size); $i.Save("$pwd/shots/$n.png") }
-function MoveTo($x,$y) { [W]::SetCursorPos($x-3,$y); [W]::mouse_event(1,2,0,0,0); Start-Sleep -m 60; [W]::mouse_event(1,1,0,0,0) }
+function MoveTo($x,$y) { [W]::SetCursorPos($x-3,$y) | Out-Null; [W]::mouse_event(1,2,0,0,0); Start-Sleep -m 60; [W]::mouse_event(1,1,0,0,0) }
 function Link($name) { $exe="$env:TEMP\$name.exe"; Copy-Item C:\Windows\System32\notepad.exe $exe; $s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Programs')+"\$name.lnk"); $s.TargetPath=$exe; $s.Save() }
 Set-Content "$([Environment]::GetFolderPath('Desktop'))\Report.txt" ('hello ' * 3000)
 foreach ($mode in 'explorer','alone') {
@@ -39,7 +39,7 @@ foreach ($mode in 'explorer','alone') {
   $n = Start-Process C:\Windows\System32\notepad.exe -PassThru; Start-Sleep 3
   $before = [W]::Of($p.Id); $before
   $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $y=$b.Height-20; $found=$null
-  for ($x=[int]($b.Width*0.25); $x -lt $b.Width*0.75 -and -not $found; $x+=44) {
+  for ($x=[int]($b.Width*0.75); $x -gt $b.Width*0.25 -and -not $found; $x-=22) {
     MoveTo $x $y; Start-Sleep -m 750
     $new = [W]::Of($p.Id) | ? { $before -notcontains $_ -and ($_ -split ',')[3] -as [int] -and [int]($_ -split ',')[3]-[int]($_ -split ',')[1] -gt 100 }
     if ($new) { $found=@($new)[0] }
