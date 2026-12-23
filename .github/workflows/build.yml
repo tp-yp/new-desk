@@ -171,6 +171,11 @@ jobs:
             Get-ChildItem out/release | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
           }
 
+      # An update over a running (even stuck) NewDesk must replace every file.
+      - name: Install over a running NewDesk
+        shell: pwsh
+        run: ./tools/ci-install-over.ps1 (Get-ChildItem out/release/*-Setup.exe | Select-Object -First 1).FullName
+
       - uses: actions/upload-artifact@v4
         with:
           name: NewDesk-${{ env.SHORT_VERSION }}

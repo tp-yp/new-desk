@@ -16,6 +16,9 @@ public static class Names
     /// <summary>Set by another copy started with --exit or --uninstall (the installer): the running shell closes as if asked from its menu.</summary>
     public const string ExitRequestEvent = @"Local\NewDesk.ExitRequest";
 
+    /// <summary>Exists while NewDesk's installer runs (SetupMutex in installer/NewDesk.iss).</summary>
+    public const string SetupMutex = @"Local\NewDeskSetup";
+
     /// <summary>Set by the shell when its UI thread has been stuck for a few seconds: the watchdog writes the shell's stacks to hangs.log.</summary>
     public const string UiStuckEvent = @"Local\NewDesk.UiStuck";
 

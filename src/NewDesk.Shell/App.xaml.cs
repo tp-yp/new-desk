@@ -75,6 +75,13 @@ public partial class App : Application
             return;
         }
 
+        if (!e.Args.Contains(FromSetupFlag) && !e.Args.Contains(LogonShell.ShellFlag) && SetupIsRunning())
+        {
+            Log.Write("NewDesk is being installed; closing (its files are being replaced).");
+            Shutdown(ShellExitCodes.CleanExit);
+            return;
+        }
+
         WaitForOldCopy(e.Args);
         _singleInstance = new Mutex(initiallyOwned: true, Names.ShellMutex, out var createdNew);
         _ownsInstance = createdNew;
@@ -960,6 +967,19 @@ public partial class App : Application
     public const string SelfCheckFlag = "--self-check";
     public const string ExitFlag = "--exit";
     public const string UninstallFlag = "--uninstall";
+    /// <summary>The installer itself starts NewDesk, once the files are in place.</summary>
+    public const string FromSetupFlag = "--from-setup";
+
+    /// <summary>
+    /// When NewDesk was the only shell, closing it for an update brings Explorer back, and Explorer runs the
+    /// Startup folder: NewDesk started again in the middle, and its files could not be replaced.
+    /// </summary>
+    private static bool SetupIsRunning()
+    {
+        if (!Mutex.TryOpenExisting(Names.SetupMutex, out var setup)) return false;
+        setup.Dispose();
+        return true;
+    }
 
     private EventWaitHandle? _exitRequest;
     private RegisteredWaitHandle? _exitWait;
