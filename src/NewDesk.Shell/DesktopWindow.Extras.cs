@@ -357,7 +357,7 @@ public partial class DesktopWindow
             Child = sheet, Placement = PlacementMode.Center, PlacementTarget = WorkArea, StaysOpen = false,
             AllowsTransparency = true, PopupAnimation = PopupAnimation.Fade,
         };
-        _groupPopup.Closed += (_, _) => CommitName();
+        _groupPopup.Closed += (_, _) => { CommitName(); HideTip(); };
         Activate(); // so the folder's name can be typed into
         _groupPopup.IsOpen = true;
         if (rename)
@@ -383,10 +383,11 @@ public partial class DesktopWindow
         var cell = new Border
         {
             Child = stack, Padding = new Thickness(4, 8, 4, 6), Margin = new Thickness(2), Background = Brushes.Transparent,
-            CornerRadius = new CornerRadius(theme.IsMaterial ? 16 : 6), Cursor = Cursors.Hand, ToolTip = item.DisplayName,
+            CornerRadius = new CornerRadius(theme.IsMaterial ? 16 : 6), Cursor = Cursors.Hand,
         };
-        cell.MouseEnter += (_, _) => cell.Background = theme.Hover;
-        cell.MouseLeave += (_, _) => cell.Background = Brushes.Transparent;
+        cell.MouseEnter += (_, _) => { cell.Background = theme.Hover; TipSoon(cell, item); };
+        cell.MouseLeave += (_, _) => { cell.Background = Brushes.Transparent; HideTip(); };
+        cell.PreviewMouseDown += (_, _) => HideTip();
         var key = KeyOf(item);
         Point? press = null;
         cell.MouseLeftButtonDown += (_, e) => { press = e.GetPosition(this); cell.CaptureMouse(); e.Handled = true; };

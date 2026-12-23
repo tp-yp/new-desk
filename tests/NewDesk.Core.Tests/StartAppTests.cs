@@ -64,6 +64,55 @@ public class StartAppTests
         Assert.Equal("MSEdge", App("Edge", "MSEdge", @"C:\edge\msedge.exe").ToPin().AppUserModelId);
     }
 
+    private static StartLink Link(string name, string? target, string? folder = null) =>
+        new($@"C:\Programs\{name}.lnk", folder, folder, name, target, null);
+
+    [Fact]
+    public void Without_explorer_new_programs_are_added_and_removed_ones_go()
+    {
+        StartApp[] listed =
+        [
+            App("Old", @"C:\old.exe", @"C:\old.exe"),
+            App("Removed", @"C:\removed.exe", @"C:\removed.exe"),
+            App("Calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            App("Gone", "Some.Gone_8wekyb3d8bbwe!App"),
+        ];
+        StartLink[] links =
+        [
+            Link("Old", @"C:\old.exe"), Link("Old, second shortcut", @"C:\old.exe"), Link("New", @"C:\new.exe", "New Suite"),
+            Link("Readme", @"C:\readme.txt"), Link("Not there yet", @"C:\later.exe"), Link("Command Prompt", @"C:\cmd.exe", "System Tools"),
+            Link("Uninstall New", @"C:\new-setup.exe"), Link("הסר את New", @"C:\new-setup.exe"), Link("Remove New", @"C:\unins000.exe"),
+        ];
+        var packages = new Dictionary<string, List<StartApp>>
+        {
+            ["Microsoft.WindowsCalculator_8wekyb3d8bbwe"] = [],
+            ["Fresh_8wekyb3d8bbwe"] = [App("Fresh", "Fresh_8wekyb3d8bbwe!App")],
+        };
+        bool Exists(string p) => p is @"C:\old.exe" or @"C:\new.exe" or @"C:\cmd.exe" or @"C:\readme.txt" or @"C:\new-setup.exe" or @"C:\unins000.exe";
+
+        var now = StartLayout.CatchUp(StartLayout.Assign(listed, links), links, packages, Exists);
+        Assert.Equal(["Old", "Calculator", "New", "Fresh"], now.Select(a => a.Name));
+        var added = now.Single(a => a.Name == "New");
+        Assert.Equal(@"C:\Programs\New.lnk", added.LaunchPath);
+        Assert.Equal("New Suite", added.Folder);
+        Assert.Null(added.ToPin().AppUserModelId);
+
+        // Without the package list, Store apps are left as they are.
+        Assert.Contains(StartLayout.CatchUp(listed, links, null, Exists), a => a.Name == "Gone");
+    }
+
+    [Fact]
+    public void Pins_move_from_the_shortcut_to_windows_id()
+    {
+        const string link = @"C:\Programs\New.lnk";
+        List<StartPin> pins = [StartPin.App("a"), StartPin.App(link), StartPin.Folder("f", ["b", link])];
+        // Still only known by its shortcut: nothing to do.
+        Assert.Same(pins, StartLayout.AdoptIds(pins, [new StartApp(link, "New", null, null, link)]));
+        var moved = StartLayout.AdoptIds(pins, [new StartApp("New.Id", "New", null, null, link)]);
+        Assert.Equal("New.Id", moved[1].AppId);
+        Assert.Equal(["b", "New.Id"], moved[2].Apps);
+    }
+
     [Fact]
     public void Default_pins_are_the_installed_ones_with_files_first()
     {

@@ -63,6 +63,8 @@
                 </Setter.Value>
             </Setter>
             <EventSetter Event="MouseDoubleClick" Handler="OnItemDoubleClick" />
+            <EventSetter Event="MouseEnter" Handler="OnIconMouseEnter" />
+            <EventSetter Event="MouseLeave" Handler="OnIconMouseLeave" />
         </Style>
 
         <!-- One icon: picture above, name below (two lines, all of it when selected). The editor replaces the name while renaming. -->
