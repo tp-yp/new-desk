@@ -81,13 +81,14 @@ public class StartAppTests
         [
             Link("Old", @"C:\old.exe"), Link("Old, second shortcut", @"C:\old.exe"), Link("New", @"C:\new.exe", "New Suite"),
             Link("Readme", @"C:\readme.txt"), Link("Not there yet", @"C:\later.exe"), Link("Command Prompt", @"C:\cmd.exe", "System Tools"),
+            Link("Uninstall New", @"C:\new-setup.exe"), Link("הסר את New", @"C:\new-setup.exe"), Link("Remove New", @"C:\unins000.exe"),
         ];
         var packages = new Dictionary<string, List<StartApp>>
         {
             ["Microsoft.WindowsCalculator_8wekyb3d8bbwe"] = [],
             ["Fresh_8wekyb3d8bbwe"] = [App("Fresh", "Fresh_8wekyb3d8bbwe!App")],
         };
-        bool Exists(string p) => p is @"C:\old.exe" or @"C:\new.exe" or @"C:\cmd.exe" or @"C:\readme.txt";
+        bool Exists(string p) => p is @"C:\old.exe" or @"C:\new.exe" or @"C:\cmd.exe" or @"C:\readme.txt" or @"C:\new-setup.exe" or @"C:\unins000.exe";
 
         var now = StartLayout.CatchUp(StartLayout.Assign(listed, links), links, packages, Exists);
         Assert.Equal(["Old", "Calculator", "New", "Fresh"], now.Select(a => a.Name));

@@ -11,6 +11,7 @@ public static class W {
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+ [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
  public struct R { public int L,T,Rt,B; }
  public static List<string> Of(int pid) { var o = new List<string>(); EnumWindows((h,l)=>{ int p; GetWindowThreadProcessId(h,out p); if(p==pid&&IsWindowVisible(h)){ R r; GetWindowRect(h,out r); var s=new StringBuilder(200); GetWindowText(h,s,200); o.Add(r.L+","+r.T+","+r.Rt+","+r.B+","+s);} return true; }, IntPtr.Zero); return o; }
 }
@@ -18,7 +19,7 @@ public static class W {
 [W]::SetProcessDPIAware() | Out-Null
 New-Item -ItemType Directory -Force shots | Out-Null
 $log = "$env:LOCALAPPDATA/NewDesk/logs/shell.log"
-function Shot($n) { $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0,0,0,0,$i.Size); $i.Save("$pwd/shots/$n.png") }
+function Shot($n) { $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0,0,0,0,$i.Size); $j="$pwd/shots/$n.jpg"; $i.Save($j,[Drawing.Imaging.ImageFormat]::Jpeg); "IMG $n " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($j)) }
 function MoveTo($x,$y) { [W]::SetCursorPos($x-3,$y) | Out-Null; [W]::mouse_event(1,2,0,0,0); Start-Sleep -m 60; [W]::mouse_event(1,1,0,0,0) }
 function Link($name) { $exe="$env:TEMP\$name.exe"; Copy-Item C:\Windows\System32\notepad.exe $exe; $s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Programs')+"\$name.lnk"); $s.TargetPath=$exe; $s.Save() }
 Set-Content "$([Environment]::GetFolderPath('Desktop'))\Report.txt" ('hello ' * 3000)
@@ -50,9 +51,10 @@ foreach ($mode in 'explorer','alone') {
     [W]::mouse_event(2,0,0,0,0); [W]::mouse_event(4,0,0,0,0); Start-Sleep -m 400
     "still there after X: $([bool]([W]::Of($p.Id) | ? { $_ -eq $found })); notepad exited: $($n.WaitForExit(2000))"; Shot "$mode-after-x"
   }
+  Get-Process WindowsTerminal -ErrorAction SilentlyContinue | % { [W]::ShowWindow($_.MainWindowHandle, 6) | Out-Null }; Start-Sleep 1
   # Rest on each desktop icon place in the first column until something pops up.
   $before = [W]::Of($p.Id); $tip=$null
-  foreach ($x in 45,140) { foreach ($iy in 40,130,220,310) { if (-not $tip) { MoveTo $x $iy; Start-Sleep -m 1400; $tip=[W]::Of($p.Id) | ? { $before -notcontains $_ } } } }
+  foreach ($x in 45,140,985) { foreach ($iy in 40,130,220,310) { if (-not $tip) { MoveTo $x $iy; Start-Sleep -m 1400; $tip=[W]::Of($p.Id) | ? { $before -notcontains $_ } } } }
   "tip: $tip"; Shot "$mode-tip"
   Start-Process "$Package/NewDesk.Shell.exe" -ArgumentList '--exit' -Wait; Start-Sleep 2
   Get-Process NewDesk* -ErrorAction SilentlyContinue | Stop-Process -Force

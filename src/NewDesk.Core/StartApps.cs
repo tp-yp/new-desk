@@ -111,6 +111,8 @@ public static class StartLayout
             // Only programs, and only once they are really there. A shortcut without a target is a Windows Installer one.
             if (link.TargetPath is { } target
                 && (!target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !fileExists(target) || targets.Contains(target))) continue;
+            // Windows leaves uninstallers out of its list.
+            if (IsUninstaller(link)) continue;
             // Windows lists this program already, under another shortcut.
             if (names.Contains(link.Name)) continue;
             result.Add(new StartApp(link.Path, link.Name, link.TargetPath, link.AppUserModelId, link.Path, link.FolderName));
@@ -126,6 +128,14 @@ public static class StartLayout
             ? packages is not null && PackageFamily(app.Id) is { } family && !packages.ContainsKey(family)
             : app.LinkPath is null && app.TargetPath is { Length: > 2 } path && path[1] == ':'
               && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !fileExists(path);
+    }
+
+    private static bool IsUninstaller(StartLink link)
+    {
+        var file = link.TargetPath is { } target ? target[(target.LastIndexOf('\\') + 1)..] : "";
+        return file.StartsWith("unins", StringComparison.OrdinalIgnoreCase)
+               || link.Name.Contains("uninstall", StringComparison.OrdinalIgnoreCase)
+               || link.Name.StartsWith("הסר ", StringComparison.Ordinal) || link.Name.StartsWith("הסרת ", StringComparison.Ordinal);
     }
 
     /// <summary>"Name_publisherid" of a Store app's ID (the publisher part is always 13 characters), or null for another kind of ID.</summary>
