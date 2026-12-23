@@ -1075,8 +1075,8 @@ internal sealed class GroupTile(DesktopGroup group) : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayName)));
     }
 
-    /// <summary>The plate itself, also for launch groups.</summary>
-    internal static ImageSource Plate(IEnumerable<ImageSource> icons)
+    /// <summary>The plate itself.</summary>
+    private static ImageSource Plate(IEnumerable<ImageSource> icons)
     {
         var theme = Theme.Current;
         const double size = 96;

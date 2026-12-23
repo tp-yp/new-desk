@@ -109,10 +109,10 @@ internal static class LaunchGroups
     /// <summary>The group's picture: a small plate with its first items' icons, like the desktop's folders.</summary>
     public static ImageSource IconOf(LaunchGroup group)
     {
-        // The plate follows the look and its light or dark colours.
+        // The picture follows the look and its light or dark colours.
         var key = $"{group.Id}|{Theme.Current.IsLight}|{Theme.Current.IsMac}|{Theme.Current.IsMaterial}";
         if (Icons.TryGetValue(key, out var known)) return known;
-        var plate = GroupTile.Plate(group.Items.Count > 0 ? group.Items.Select(ItemIcon) : [Glyph("\uE71D")]);
+        var plate = Plate(group.Items.Count > 0 ? group.Items.Take(4).Select(ItemIcon).ToList() : [Glyph("\uE71D")]);
         // A plain picture: the looks that cut icons into circles read its pixels.
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen()) dc.DrawImage(plate, new Rect(0, 0, 160, 160));
@@ -120,6 +120,38 @@ internal static class LaunchGroups
         picture.Render(visual);
         picture.Freeze();
         return Icons[key] = picture;
+    }
+
+    /// <summary>
+    /// Up to four icons, as large as they fit: they are seen at the size of one taskbar icon. Android and Mac cut
+    /// every icon to their own shape, so there the plate is theirs.
+    /// </summary>
+    private static DrawingImage Plate(List<ImageSource> icons)
+    {
+        var theme = Theme.Current;
+        var drawing = new DrawingGroup();
+        drawing.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 96, 96))));
+        if (!theme.UsesDrawer)
+        {
+            var plate = new SolidColorBrush(theme.IsLight ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x3A, 0x3A, 0x3A));
+            var rim = new Pen(new SolidColorBrush(Color.FromArgb(0x60, 0x80, 0x80, 0x80)), 3);
+            drawing.Children.Add(new GeometryDrawing(plate, rim, new RectangleGeometry(new Rect(2, 2, 92, 92), 16, 16)));
+        }
+        const double gap = 4;
+        var room = theme.UsesDrawer ? 84.0 : 80.0;
+        var (columns, rows) = (icons.Count > 1 ? 2 : 1, icons.Count > 2 ? 2 : 1);
+        var size = columns == 1 ? room * 0.8 : (room - gap) / 2;
+        for (var i = 0; i < icons.Count; i++)
+        {
+            // A single one in the last row stands in the middle.
+            var inRow = i / columns == rows - 1 && icons.Count % columns != 0 ? icons.Count % columns : columns;
+            var x = (96 - inRow * size - (inRow - 1) * gap) / 2 + i % columns * (size + gap);
+            var y = (96 - rows * size - (rows - 1) * gap) / 2 + i / columns * (size + gap);
+            drawing.Children.Add(new ImageDrawing(icons[i], new Rect(x, y, size, size)));
+        }
+        var image = new DrawingImage(drawing);
+        image.Freeze();
+        return image;
     }
 
     public static ImageSource ItemIcon(PinnedApp item) =>

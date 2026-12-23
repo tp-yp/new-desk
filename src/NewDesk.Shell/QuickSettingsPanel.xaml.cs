@@ -109,6 +109,7 @@ public partial class QuickSettingsPanel : PanelWindow
             MBluetoothLabel.Text = Strings.QsBluetooth;
             MSaverLabel.Text = Strings.QsEnergySaver;
             MDndLabel.Text = Strings.QsDnd;
+            MDarkLabel.Text = Strings.QsDarkMode;
             MSoundLabel.Text = Strings.QsSound;
             MSettingsButton.ToolTip = Strings.QsSettings;
             MNewDeskButton.ToolTip = Strings.NewDeskSettings;
