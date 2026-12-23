@@ -277,7 +277,10 @@ internal static partial class OfflineTranslator
     public static async Task DownloadAsync(Uri address, IProgress<double>? progress, CancellationToken cancel = default)
     {
         var temp = Path.Combine(Path.GetTempPath(), "NewDesk-translation.zip");
-        using (var http = new HttpClient { Timeout = TimeSpan.FromHours(1) })
+        // On a worker thread (see Net): the start of a request can wait long for Windows' proxy settings.
+        await Task.Run(async () =>
+        {
+        using (var http = new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10) }) { Timeout = TimeSpan.FromHours(1) })
         {
             http.DefaultRequestHeaders.UserAgent.ParseAdd("NewDesk");
             using var response = await http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
@@ -295,6 +298,7 @@ internal static partial class OfflineTranslator
                 progress?.Report(total > 0 ? (double)done / total : -1);
             }
         }
+        }, cancel).ConfigureAwait(false);
         try
         {
             await InstallFromZipAsync(temp, cancel).ConfigureAwait(false);

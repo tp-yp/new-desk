@@ -63,10 +63,7 @@ internal static class OnlineFeeds
     ];
 
     // Compressed answers are unpacked: some sites send them to anything that looks like a browser.
-    private static readonly HttpClient Http = new(new HttpClientHandler
-    {
-        AutomaticDecompression = System.Net.DecompressionMethods.All,
-    }) { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly HttpClient Http = Net.Client(TimeSpan.FromSeconds(15), decompress: true);
     private static DispatcherTimer? _timer;
     private static bool _busy;
 
@@ -112,6 +109,8 @@ internal static class OnlineFeeds
             Http.DefaultRequestHeaders.Pragma.ParseAdd("no-cache");
             // Normal priority: a background one can wait behind a busy screen; the timer's own reading is always due.
             _timer = new DispatcherTimer(UiSettings.Current.NewsInterval, DispatcherPriority.Normal, (_, _) => Refresh(onTime: true), ui);
+            // Back online: read now if a reading is due (one missed while offline).
+            NetworkStatus.InternetBack += () => Refresh();
             UiSettings.Changed += () => ui.BeginInvoke(() =>
             {
                 // The user may have changed how often: the timer follows.
@@ -149,6 +148,8 @@ internal static class OnlineFeeds
         var key = $"{settings.WeatherPlace}|{string.Join("|", feeds)}";
         var due = onTime || key != _lastKey || DateTime.UtcNow - _lastRead >= settings.NewsInterval * 0.9;
         if (!due) return;
+        // No internet: every site would only wait for its timeout. Read when it is back (InternetBack).
+        if (!Net.Online) return;
         if (_busy)
         {
             // A reading that never came back (it cannot take longer than the 15 s timeout) does not block the next.

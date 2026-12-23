@@ -32,10 +32,22 @@ internal static class UiHangMonitor
     {
         var stuckSince = 0L;
         var reported = false;
+        var lastLook = Stopwatch.GetTimestamp();
         while (!dispatcher.HasShutdownStarted)
         {
             dispatcher.BeginInvoke(DispatcherPriority.Send, () => Volatile.Write(ref _lastAnswer, Stopwatch.GetTimestamp()));
             Thread.Sleep(500);
+            // This thread itself did not run for a while: the computer was asleep, not the UI thread stuck
+            // (these showed up as "stuck for 4721 s"). Count from now.
+            var gap = Stopwatch.GetElapsedTime(lastLook);
+            lastLook = Stopwatch.GetTimestamp();
+            if (gap > TimeSpan.FromSeconds(2.5))
+            {
+                Volatile.Write(ref _lastAnswer, lastLook);
+                if (reported) Log.Write($"UI thread: the computer slept ({gap.TotalSeconds:0} s); not counted as stuck.");
+                reported = false;
+                continue;
+            }
             var last = Volatile.Read(ref _lastAnswer);
             var silent = Stopwatch.GetElapsedTime(last);
             if (silent < StuckAfter)

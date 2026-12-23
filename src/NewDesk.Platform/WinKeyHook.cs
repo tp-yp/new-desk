@@ -159,13 +159,29 @@ public sealed partial class WinKeyHook : IDisposable
     {
         if (code < 0) return CallNextHookEx(0, code, message, data);
         var key = Marshal.PtrToStructure<KeyInfo>(data);
-        if ((key.Flags & LLKHF_INJECTED) != 0)
-            return CallNextHookEx(0, code, message, data); // sent by a program (ours or another): never touch
-
         var msg = (int)message;
         var down = msg is WM_KEYDOWN or WM_SYSKEYDOWN;
         var up = msg is WM_KEYUP or WM_SYSKEYUP;
         var isWin = key.VkCode is VK_LWIN or VK_RWIN;
+
+        if ((key.Flags & LLKHF_INJECTED) != 0)
+        {
+            // Sent by a program (ours or another): never touched. A Windows key release sent by another
+            // program (a remote-control or macro tool) still ends "Windows key held" here.
+            if (isWin && up && _winDown == key.VkCode && key.ExtraInfo != Marker) _winDown = 0;
+            return CallNextHookEx(0, code, message, data);
+        }
+
+        // The hook can miss the Windows key's release: Win+L (the release happens on the lock screen),
+        // a UAC prompt, Ctrl+Alt+Del, or Windows skipping the hook for a moment. Then every later letter
+        // counted as "pressed with the Windows key" and ran a shortcut while the user was only typing.
+        // Before trusting it, ask Windows whether the key is really down.
+        if (_winDown != 0 && !isWin && (GetAsyncKeyState(VK_LWIN) & 0x8000) == 0 && (GetAsyncKeyState(VK_RWIN) & 0x8000) == 0)
+        {
+            Log.Write("Keyboard: the Windows key's release was missed; it is not held (letters are typed, not shortcuts).");
+            _winDown = 0;
+            _usedWithOtherKey = false;
+        }
 
         if (!isWin && _winDown == 0 && OnSwitchKey(key, down, up)) return 1;
         if (up && _taken.Remove(key.VkCode)) return 1;

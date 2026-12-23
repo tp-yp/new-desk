@@ -394,28 +394,29 @@ internal static partial class WidgetViews
         var row = new DockPanel();
         if (picture && headline.Image is { } address && Uri.TryCreate(address, UriKind.Absolute, out var source))
         {
-            try
+            // Downloaded off the UI thread by HeadlineImages (WPF's own download looked the site up on the UI
+            // thread and froze the shell for ~12 s per picture without internet); shown once it is here.
+            var image = new Border
             {
-                // Downloaded by WPF in the background; only a small copy is kept.
-                var bitmap = new System.Windows.Media.Imaging.BitmapImage();
-                bitmap.BeginInit();
-                bitmap.UriSource = source;
-                bitmap.DecodePixelWidth = 144;
-                bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                bitmap.CreateOptions = System.Windows.Media.Imaging.BitmapCreateOptions.IgnoreColorProfile;
-                bitmap.EndInit();
-                var image = new Border
-                {
-                    Width = 72, Height = 48, CornerRadius = new CornerRadius(Look.IsMaterial ? 12 : 6), Margin = new Thickness(0, 0, 10, 0),
-                    Background = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill }, VerticalAlignment = VerticalAlignment.Top,
-                    // Not mirrored in a right-to-left (Hebrew) layout.
-                    FlowDirection = FlowDirection.LeftToRight,
-                };
-                bitmap.DownloadFailed += (_, _) => image.Visibility = Visibility.Collapsed;
-                DockPanel.SetDock(image, Dock.Left);
-                row.Children.Add(image);
+                Width = 72, Height = 48, CornerRadius = new CornerRadius(Look.IsMaterial ? 12 : 6), Margin = new Thickness(0, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Top,
+                // Not mirrored in a right-to-left (Hebrew) layout.
+                FlowDirection = FlowDirection.LeftToRight,
+            };
+            DockPanel.SetDock(image, Dock.Left);
+            row.Children.Add(image);
+            void Show(ImageSource? picture)
+            {
+                if (picture is null) image.Visibility = Visibility.Collapsed;
+                else image.Background = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
             }
-            catch (Exception ex) when (ex is NotSupportedException or ArgumentException or InvalidOperationException) { }
+            if (HeadlineImages.Find(source.AbsoluteUri) is { } ready) Show(ready);
+            else
+            {
+                var pending = HeadlineImages.Get(source, decodeWidth: 144);
+                if (pending.IsCompleted) Show(pending.Result);
+                else pending.ContinueWith(t => Show(t.IsCompletedSuccessfully ? t.Result : null), TaskScheduler.FromCurrentSynchronizationContext());
+            }
         }
         var words = new StackPanel();
         var title = Text(headline.Title, 12);
