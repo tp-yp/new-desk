@@ -1,20 +1,207 @@
 name: build
+
 on:
   push:
-    branches: ['claude/**']
+    branches: [main, 'claude/**']
+  workflow_dispatch:
+    inputs:
+      arm64:
+        description: 'Also build for Windows on ARM PCs'
+        type: boolean
+        default: false
+
+# A push (a test build) makes only what the user tests: the x64 installer. The ARM64 build, the portable zips
+# and the release are made only when the workflow is started by hand (Actions > build > Run workflow), for a release.
+
 jobs:
-  probe:
-    runs-on: windows-latest
+  # Windows on ARM PCs (Snapdragon X, and every PC with Windows 11 26H1) get their own native build,
+  # built and started for real on an ARM runner. The x64 build is also started there, to see how it
+  # fares under Windows' x64 emulation.
+  arm64:
+    if: github.event_name == 'workflow_dispatch' && inputs.arm64
+    runs-on: windows-11-arm
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: 10.0.x }
-      - run: |
-          dotnet build src/NewDesk.Shell -c Release -o out/shell
-          Get-ChildItem out/shell/NewDesk*.exe
-      - shell: pwsh
-        timeout-minutes: 6
-        run: ./tools/probe/run.ps1 "$pwd/out/shell"
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish (ARM64)
+        run: |
+          dotnet publish src/NewDesk.Shell -c Release -r win-arm64 --self-contained -o out/NewDesk-arm64
+          dotnet publish src/NewDesk.Watchdog -c Release -r win-arm64 --self-contained -o out/NewDesk-arm64
+          Copy-Item tools/restore-taskbar.ps1 out/NewDesk-arm64/
+          Copy-Item tools/restore-explorer.cmd out/NewDesk-arm64/
+          if (-not (Test-Path out/NewDesk-arm64/NewDesk.Watchdog.exe)) { throw "watchdog missing from the package" }
+
+      - name: x64 build under emulation (for information)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          dotnet publish src/NewDesk.Shell -c Release -r win-x64 --self-contained -o out/x64
+          dotnet publish src/NewDesk.Watchdog -c Release -r win-x64 --self-contained -o out/x64
+          ./tools/ci-start-for-real.ps1 out/x64
+
+      - name: Start the ARM64 package for real
+        shell: pwsh
+        run: ./tools/ci-start-for-real.ps1 out/NewDesk-arm64
+
+      - name: Self-check the ARM64 package
+        run: |
+          $p = Start-Process out/NewDesk-arm64/NewDesk.Shell.exe -ArgumentList '--self-check' -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "self-check timed out" }
+          Get-Content "$env:LOCALAPPDATA/NewDesk/logs/shell.log" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "self-check failed with exit code $($p.ExitCode)" }
+
       - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: probe-shots, path: shots, retention-days: 1 }
+        with:
+          name: package-arm64
+          path: out/NewDesk-arm64
+          retention-days: 1
+
+  build:
+    needs: arm64
+    # Also when the ARM64 build was skipped (a push), but not when it failed.
+    if: ${{ !cancelled() && (needs.arm64.result == 'success' || needs.arm64.result == 'skipped') }}
+    runs-on: windows-latest
+    permissions:
+      contents: write   # to publish the package as a GitHub release (faster to download than an artifact)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # Hebrew and English for reading text in snips (Tesseract's language data).
+      - name: Text recognition data
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force src/NewDesk.Shell/tessdata | Out-Null
+          foreach ($l in 'heb', 'eng') {
+            Invoke-WebRequest "https://github.com/tesseract-ocr/tessdata_best/raw/main/$l.traineddata" -OutFile "src/NewDesk.Shell/tessdata/$l.traineddata"
+          }
+          Get-ChildItem src/NewDesk.Shell/tessdata
+
+      - name: Build
+        run: dotnet build NewDesk.sln -c Release
+
+      - name: Test
+        run: dotnet test tests/NewDesk.Core.Tests -c Release --no-build
+
+      # Self-contained, so the test PC does not need .NET installed.
+      # Shell and watchdog go into the same folder: the shell refuses to run without the watchdog next to it.
+      - name: Publish
+        run: |
+          dotnet publish src/NewDesk.Shell -c Release -r win-x64 --self-contained -o out/NewDesk
+          dotnet publish src/NewDesk.Watchdog -c Release -r win-x64 --self-contained -o out/NewDesk
+          Copy-Item tools/restore-taskbar.ps1 out/NewDesk/
+          Copy-Item tools/restore-explorer.cmd out/NewDesk/
+          if (-not (Test-Path out/NewDesk/NewDesk.Watchdog.exe)) { throw "watchdog missing from the package" }
+
+      # Starts the packaged shell for real, as a user would on a fresh PC (no settings yet), lets it run,
+      # and fails if it crashed (the watchdog logs every crash). Then closes it the clean way.
+      - name: Start the package for real
+        shell: pwsh
+        run: ./tools/ci-start-for-real.ps1 out/NewDesk
+
+      - name: Headlines are read again on time
+        shell: pwsh
+        run: ./tools/ci-news-refresh.ps1 out/NewDesk
+
+      # Starts the packaged shell in self-check mode: loads every assembly and builds the taskbar
+      # without showing or hiding anything. Catches packages that would crash on the test PC.
+      - name: Self-check the package
+        run: |
+          $p = Start-Process out/NewDesk/NewDesk.Shell.exe -ArgumentList '--self-check' -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "self-check timed out" }
+          Get-Content "$env:LOCALAPPDATA/NewDesk/logs/shell.log" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "self-check failed with exit code $($p.ExitCode)" }
+
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.arm64
+        with:
+          name: package-arm64
+          path: out/NewDesk-arm64
+
+      # Every release has two builds: an installer (for this user, no admin rights) and a portable zip.
+      # Both carry the version (Directory.Build.props) in their names: NewDesk-1.0-Setup.exe, NewDesk-1.0-Portable.zip.
+      - name: Installer and portable zip
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content Directory.Build.props
+          $version = ($props.Project.PropertyGroup | Where-Object { $_.VersionPrefix } | Select-Object -First 1).VersionPrefix
+          # 1.0.0 -> "1.0", 1.0.1 -> "1.0.1" (a fix release keeps its third number in the file names).
+          $parts = $version -split '\.'
+          $short = if ($parts.Count -ge 3 -and $parts[2] -ne '0') { $version } else { $parts[0..1] -join '.' }
+          "VERSION=$version" >> $env:GITHUB_ENV
+          "SHORT_VERSION=$short" >> $env:GITHUB_ENV
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress | Out-Null
+            $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "Inno Setup not found" }
+          $full = '${{ github.event_name }}' -eq 'workflow_dispatch'
+          # A test build has no ARM64 package: the installer then installs the x64 build everywhere.
+          $withArm = $full -and ('${{ inputs.arm64 }}' -eq 'true')
+          $arm = if ($withArm) { "$PWD\out\NewDesk-arm64" } else { "$PWD\out\no-arm64" }
+          & $iscc "/DAppVersion=$version" "/DSourceDir=$PWD\out\NewDesk" "/DSourceDirArm64=$arm" "/DOutputName=NewDesk-$short-Setup" installer\NewDesk.iss
+          if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
+          New-Item -ItemType Directory -Force out/release | Out-Null
+          Move-Item "out/installer/NewDesk-$short-Setup.exe" out/release/
+          if ($full) {
+            # 7-Zip (on GitHub's Windows runners) at its strongest Deflate setting: a plain zip that Windows
+            # opens by itself, but smaller than Compress-Archive's. The installer stays smaller (solid LZMA2).
+            $sevenZip = "$env:ProgramFiles\7-Zip\7z.exe"
+            function Zip($src, $dst) {
+              if (Test-Path $sevenZip) {
+                Push-Location $src
+                & $sevenZip a -tzip -mx=9 -mm=Deflate -mfb=258 -mpass=15 "$dst" * | Out-Null
+                $code = $LASTEXITCODE
+                Pop-Location
+                if ($code -ne 0) { throw "zip failed: $dst" }
+              } else {
+                Compress-Archive -Path "$src/*" -DestinationPath $dst -CompressionLevel Optimal -Force
+              }
+            }
+            Zip "$PWD\out\NewDesk" "$PWD\out\release\NewDesk-$short-Portable.zip"
+            if ($withArm) { Zip "$PWD\out\NewDesk-arm64" "$PWD\out\release\NewDesk-$short-Portable-ARM64.zip" }
+            Get-ChildItem out/release | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NewDesk-${{ env.SHORT_VERSION }}
+          path: out/release
+          # Test builds only need to live until they are tried (Actions storage is limited).
+          retention-days: 7
+
+      # The same builds as a release ("latest" from main, a test pre-release from a work branch).
+      # Releases download from GitHub's fast file servers. Only when the user asks for one: the workflow
+      # is started by hand (Actions > build > Run workflow). Pushes, merges to main included, leave just
+      # the artifact above.
+      - name: Publish as a release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          if ('${{ github.ref_name }}' -ne 'main') {
+            $tag = 'test-' + ('${{ github.ref_name }}' -replace '[^A-Za-z0-9._-]', '-')
+            $title = "NewDesk $env:SHORT_VERSION - test build (${{ github.ref_name }})"
+            $extra = '--prerelease'
+          } else {
+            $tag = 'latest'
+            $title = "NewDesk $env:SHORT_VERSION"
+            $extra = '--latest'
+          }
+          # What is new, in Hebrew, from docs/release-notes.md; then the files.
+          $notes = if (Test-Path docs/release-notes.md) { (Get-Content docs/release-notes.md -Raw -Encoding utf8) + "`n`n" } else { "" }
+          $notes += "NewDesk $env:VERSION, built from ${{ github.sha }}.`n`n- NewDesk-$env:SHORT_VERSION-Setup.exe: installs for this user (no admin rights), with an uninstaller that gives Windows back as it was.`n- NewDesk-$env:SHORT_VERSION-Portable.zip: no installing; unzip anywhere and run NewDesk.Shell.exe."
+          if (Test-Path "out/release/NewDesk-$env:SHORT_VERSION-Portable-ARM64.zip") { $notes += "`n- NewDesk-$env:SHORT_VERSION-Portable-ARM64.zip: the same for Windows on ARM PCs (Snapdragon). The installer picks the right one by itself." }
+          Set-Content -Path out/notes.md -Value $notes -Encoding utf8
+          gh release delete $tag --yes --cleanup-tag 2>$null
+          $global:LASTEXITCODE = 0
+          gh release create $tag (Get-ChildItem out/release/*).FullName --target ${{ github.sha }} --title $title --notes-file out/notes.md $extra
