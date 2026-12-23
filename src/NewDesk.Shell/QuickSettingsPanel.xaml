@@ -93,6 +93,13 @@
                         </Button>
                         <TextBlock x:Name="DarkLabel" FontSize="12" Margin="0,6,0,0" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
+                    <!-- Do not disturb: a click asks for how long, another turns it off -->
+                    <StackPanel Margin="4,12,4,0">
+                        <Button x:Name="DndButton" Height="48" Style="{StaticResource TileButton}" Click="OnDndClick">
+                            <TextBlock x:Name="DndGlyph" Style="{StaticResource Glyph}" Text="&#xE7ED;" />
+                        </Button>
+                        <TextBlock x:Name="DndLabel" FontSize="12" Margin="0,6,0,0" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
                 </UniformGrid>
 
                 <!-- Brightness (only for screens that support it) -->
@@ -225,6 +232,19 @@
                             </Button>
                         </Grid>
                     </Border>
+                    <Border x:Name="MDndTile" Height="56" Margin="3" local:Round.Pill="True">
+                        <Grid>
+                            <Button x:Name="MDndToggle" Style="{StaticResource MTilePart}" Click="OnDndClick">
+                                <DockPanel Margin="18,0,2,0">
+                                    <TextBlock x:Name="MDndGlyph" Style="{StaticResource Glyph}" FontSize="17" Text="&#xE7ED;" Margin="0,0,12,0" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="MDndLabel" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="MDndState" FontSize="11" Margin="0,1,0,0" TextWrapping="Wrap" MaxHeight="30" TextTrimming="CharacterEllipsis" LineHeight="14" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Button>
+                        </Grid>
+                    </Border>
                     <Border x:Name="MSoundTile" Height="56" Margin="3" local:Round.Pill="True">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -298,6 +318,11 @@
                 </DockPanel>
                 <TextBlock DockPanel.Dock="Top" Style="{StaticResource Subtle}" Margin="4,0" Text="{x:Static local:Strings.QsOutput}" />
                 <TextBlock x:Name="DeviceName" DockPanel.Dock="Top" Margin="4,2,4,10" TextTrimming="CharacterEllipsis" />
+                <!-- The speakers and headphones, when there is more than one to choose from. -->
+                <ScrollViewer x:Name="DeviceArea" DockPanel.Dock="Top" MaxHeight="180" VerticalScrollBarVisibility="Auto" Margin="0,4,0,2" Visibility="Collapsed">
+                    <StackPanel x:Name="DeviceList" />
+                </ScrollViewer>
+                <TextBlock x:Name="DeviceMessage" DockPanel.Dock="Top" Style="{StaticResource Subtle}" Margin="4,0,4,8" TextWrapping="Wrap" Visibility="Collapsed" />
                 <TextBlock DockPanel.Dock="Top" Style="{StaticResource Subtle}" Margin="4,0" Text="{x:Static local:Strings.QsApps}" />
                 <Button DockPanel.Dock="Bottom" Style="{StaticResource FlatButton}" HorizontalContentAlignment="Left" Margin="0,8,0,0"
                         Click="OnSoundSettings" Content="{x:Static local:Strings.QsSoundMore}" />

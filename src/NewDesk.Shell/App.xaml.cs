@@ -154,6 +154,7 @@ public partial class App : Application
         if (IsOnlyShell) UwpHost.Start();
         StartupTiming.Step("app host");
         FilesApp.Enabled = UiSettings.Current.OpenFoldersInFiles;
+        WindowsPins.OwnPins = LaunchGroups.TryLaunch;
 
         _hotkey = new EmergencyHotkey();
         ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
@@ -175,6 +176,8 @@ public partial class App : Application
         // The file index reads the whole disk: at sign-in it waits, so the taskbar and desktop come first.
         StartupTiming.AfterFirstFrame(IsOnlyShell ? TimeSpan.FromSeconds(45) : TimeSpan.Zero, FileIndexService.Start);
         ApplyFileSearchKey();
+        DoNotDisturb.Start();
+        StartupTiming.AfterFirstFrame(TimeSpan.Zero, AutoDark.Start);
         Log.Write("Started.");
         StartupTiming.Finish(Dispatcher, IsOnlyShell);
         UiHangMonitor.Start(Dispatcher);
@@ -459,8 +462,8 @@ public partial class App : Application
         NotificationCenter.Arrived += entry => Dispatcher.BeginInvoke(() =>
         {
             // An app that showed its first notification since: its Windows pop-up goes off too.
-            if (UiSettings.Current.OnlyOwnPopups) ThreadPool.QueueUserWorkItem(_ => WindowsBanners.Hide());
-            if (IsExiting || Panels.OpenKind == PanelKind.Calendar) return;
+            if (HidesWindowsPopups) ThreadPool.QueueUserWorkItem(_ => WindowsBanners.Hide());
+            if (IsExiting || Panels.OpenKind == PanelKind.Calendar || DoNotDisturb.HoldsPopups) return;
             try
             {
                 _toast ??= new NotificationPopup();
@@ -708,6 +711,16 @@ public partial class App : Application
     private SettingsWindow? _settings;
 
     /// <summary>Opens NewDesk's settings window (or brings it to the front).</summary>
+    /// <summary>Every program Start knows, for choosing some.</summary>
+    internal IReadOnlyList<AppItem> Programs => _apps?.Apps ?? [];
+
+    /// <summary>Opens the settings at one of the side tabs, by its title.</summary>
+    internal void OpenSettings(string tab)
+    {
+        OpenSettings();
+        _settings?.ShowTab(tab);
+    }
+
     public void OpenSettings()
     {
         if (_settings is null)
@@ -1082,6 +1095,7 @@ public partial class App : Application
             Log.Write($"Self-check: sign-in shell {(signIn is null ? "(none: Explorer)" : signIn)}, NewDesk {(NewDesk.Core.LogonShell.IsNewDesk(signIn) ? "is" : "is not")} it; Explorer running as shell: {ExplorerShell.IsRunning()}; Files {(FilesApp.IsInstalled ? "installed" : "not installed")}.");
             var tip = InfoTips.Read(Environment.ProcessPath!);
             Log.Write($"Self-check: info tip of a file: {tip?.ReplaceLineEndings(" | ") ?? "NONE"}.");
+            CheckDailyTools();
             Log.Write($"Self-check passed ({screens.Count} screen(s), {links} shortcut(s) read, {apps} Start app(s), {files} file(s) found by search).");
             return 0;
         }
@@ -1090,6 +1104,32 @@ public partial class App : Application
             Log.Write($"Self-check FAILED: {ex}");
             return 1;
         }
+    }
+
+    /// <summary>What only a real Windows can answer: a window kept on top, the sound devices, the pictures' folder, launch groups' icons.</summary>
+    private static void CheckDailyTools()
+    {
+        var window = new Window { Width = 200, Height = 100, ShowInTaskbar = false, ShowActivated = false, Left = 0, Top = 0 };
+        window.Show();
+        var handle = new WindowInteropHelper(window).Handle;
+        bool Becomes(bool on)
+        {
+            WindowOnTop.Set(handle, on);
+            // The request is posted to the window: let it be answered.
+            var frame = new DispatcherFrame();
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => frame.Continue = false);
+            Dispatcher.PushFrame(frame);
+            return WindowOnTop.IsOn(handle) == on;
+        }
+        var kept = Becomes(true);
+        var released = Becomes(false);
+        window.Close();
+        if (!kept || !released) throw new InvalidOperationException($"always on top did not work (on: {kept}, off: {released})");
+        var outputs = Task.Run(Audio.Outputs).GetAwaiter().GetResult();
+        var sun = AutoDark.Sun() ?? throw new InvalidOperationException("no sunrise and sunset for automatic dark mode");
+        var icon = LaunchGroups.IconOf(new NewDesk.Core.LaunchGroup { Name = "check", Items = [new(Environment.ProcessPath!, null, null, "NewDesk"), new("https://example.org/", null, null, "site")] });
+        Log.Write($"Self-check: always on top works; {outputs.Count} sound output(s), choosing one is {(Task.Run(Audio.CanChoose).GetAwaiter().GetResult() ? "available" : "NOT available")}; "
+                  + $"sun {sun.Sunrise:t}-{sun.Sunset:t}; full screen in front: {WindowOnTop.IsFullScreenInFront()}; launch group icon {icon.Width:0}x{icon.Height:0}.");
     }
 
     /// <summary>
@@ -1242,16 +1282,28 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Windows' own notification pop-ups off (NewDesk shows its own), or back on, as chosen in settings.</summary>
+    /// <summary>
+    /// Windows' own pop-ups stay off: NewDesk shows its own (only while it is the only shell; next to Explorer
+    /// NewDesk shows none, so Windows' must stay), or the user asked not to be disturbed.
+    /// </summary>
+    private static bool HidesWindowsPopups => (UiSettings.Current.OnlyOwnPopups && IsOnlyShell) || DoNotDisturb.IsOn;
+
+    private static readonly object PopupGate = new();
+
+    /// <summary>Windows' own notification pop-ups off, or back on, as chosen in settings and by do not disturb.</summary>
     public static void ApplyPopupChoice()
     {
-        var only = UiSettings.Current.OnlyOwnPopups;
         ThreadPool.QueueUserWorkItem(_ =>
         {
             try
             {
-                var count = only ? WindowsBanners.Hide() : WindowsBanners.Restore();
-                if (count > 0) Log.Write($"Notifications: Windows' own pop-ups {(only ? "turned off" : "back on")} for {count} app(s).");
+                // One at a time, each asking anew: two quick changes end as the last one.
+                lock (PopupGate)
+                {
+                    var hide = HidesWindowsPopups;
+                    var count = hide ? WindowsBanners.Hide() : WindowsBanners.Restore();
+                    if (count > 0) Log.Write($"Notifications: Windows' own pop-ups {(hide ? "turned off" : "back on")} for {count} app(s).");
+                }
             }
             catch (Exception ex) { Log.Write($"Notifications: could not change Windows' pop-ups: {ex.Message}"); }
         });

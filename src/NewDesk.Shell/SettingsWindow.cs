@@ -101,6 +101,8 @@ public sealed class SettingsWindow : Window
         var colors = new StackPanel();
         colors.Children.Add(Label(Strings.SetMode));
         colors.Children.Add(modes);
+        colors.Children.Add(Label(Strings.SetAutoDark, top: 16));
+        colors.Children.Add(AutoDarkChoice());
         colors.Children.Add(Label(Strings.SetAccent, top: 16));
         colors.Children.Add(swatches);
         // Each look keeps its own transparency: switching looks brings back what was chosen for it.
@@ -192,6 +194,8 @@ public sealed class SettingsWindow : Window
             on => { UiSettings.Current.HebrewCalendar = on; UiSettings.Save(); }, top: 14));
         bar.Children.Add(Toggle(Strings.SetOnlyOwnPopups, Strings.SetOnlyOwnPopupsHint, s.OnlyOwnPopups,
             on => { UiSettings.Current.OnlyOwnPopups = on; UiSettings.Save(); App.ApplyPopupChoice(); }, top: 14));
+        bar.Children.Add(Toggle(Strings.SetDndFullScreen, Strings.SetDndFullScreenHint, s.DndFullScreen,
+            on => { UiSettings.Current.DndFullScreen = on; UiSettings.Save(); }, top: 12));
         bar.Children.Add(Label(Strings.SetPopupSeconds, top: 14));
         bar.Children.Add(Choice(
             new[] { 1, 3, 5, 6, 10, 15, 30, 60, 90, 120 }.Select(n => (n, n < 60 ? string.Format(CultureInfo.CurrentCulture, Strings.SetSecondsN, n)
@@ -359,6 +363,9 @@ public sealed class SettingsWindow : Window
             UiSettings.PageBarSizes.Contains(s.PageBarSize) ? s.PageBarSize : 100,
             value => { UiSettings.Current.PageBarSize = value; UiSettings.Save(); }));
         Section(Strings.SetDesktopSection, Card(desk), "\uE7F4");
+
+        // ---- Launch groups ----
+        Section(Strings.LgTitle, Card(LaunchGroupList()), "\uE768");
 
         // ---- The Android look's app drawer ----
         var drawer = new StackPanel();
@@ -956,6 +963,11 @@ public sealed class SettingsWindow : Window
     /// <summary>Opens one of the side tabs (for the screenshots).</summary>
     internal void ShowTab(int index) => _showTab?.Invoke(index);
 
+    internal void ShowTab(string title)
+    {
+        if (_sections.FindIndex(x => x.Title == title) is var at and >= 0) _showTab?.Invoke(at);
+    }
+
     /// <summary>The looks at the top; under them the topics as tabs at the side, the chosen one beside them.</summary>
     private UIElement Compose()
     {
@@ -1246,6 +1258,142 @@ public sealed class SettingsWindow : Window
             MessageBox.Show(this, Strings.ShellUninstallFailed, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
         else MessageBox.Show(this, Strings.SetShellBackDone, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
         Rebuild();
+    }
+
+    /// <summary>The launch groups: run, change, pin to the bar or delete each, and make a new one.</summary>
+    private UIElement LaunchGroupList()
+    {
+        var panel = new StackPanel();
+        void Edit(NewDesk.Core.LaunchGroup group)
+        {
+            new LaunchGroupWindow(group) { Owner = this }.ShowDialog();
+            Fill();
+        }
+        void Fill()
+        {
+            panel.Children.Clear();
+            panel.Children.Add(new TextBlock { Text = Strings.LgHint, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
+            foreach (var group in LaunchGroups.All)
+            {
+                var pinned = LaunchGroups.IsPinned(group);
+                var pin = NewDesk.Core.LaunchGroupList.PinFor(group);
+                var buttons = new WrapPanel
+                {
+                    Margin = new Thickness(46, 6, 0, 0),
+                    Children =
+                    {
+                        PlainButton(Strings.LgRun, () => LaunchGroups.Run(group)),
+                        PlainButton(Strings.LgEdit, () => Edit(group)),
+                        PlainButton(pinned ? Strings.LgUnpin : Strings.LgPin, () => { if (pinned) PinService.Unpin(pin); else PinService.Pin(pin); Fill(); }),
+                        PlainButton(Strings.LgDelete, () =>
+                        {
+                            var question = string.Format(CultureInfo.CurrentCulture, Strings.LgDeleteConfirm, group.Name);
+                            if (MessageBox.Show(this, question, Strings.AppName, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No,
+                                    MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) != MessageBoxResult.Yes) return;
+                            LaunchGroups.Remove(group);
+                            Fill();
+                        }),
+                    },
+                };
+                panel.Children.Add(new StackPanel
+                {
+                    Margin = new Thickness(0, 0, 0, 16),
+                    Children =
+                    {
+                        new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Children =
+                            {
+                                new Image { Source = LaunchGroups.IconOf(group), Width = 36, Height = 36, Margin = new Thickness(0, 0, 10, 0) },
+                                new StackPanel
+                                {
+                                    VerticalAlignment = VerticalAlignment.Center,
+                                    Children =
+                                    {
+                                        new TextBlock { Text = group.Name, FontWeight = FontWeights.SemiBold },
+                                        new TextBlock
+                                        {
+                                            Text = group.Items.Count switch
+                                            {
+                                                0 => Strings.LgCountNone,
+                                                1 => Strings.LgCountOne,
+                                                var n => string.Format(CultureInfo.CurrentCulture, Strings.LgCount, n),
+                                            },
+                                            FontSize = 12, Foreground = _theme.SubtleText,
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        buttons,
+                    },
+                });
+            }
+            var add = PlainButton(Strings.LgNew, () =>
+            {
+                if (InputDialog.Ask(Strings.LgNew, Strings.LgNewPrompt, "") is not { } name || string.IsNullOrWhiteSpace(name)) return;
+                var group = LaunchGroups.Add(name.Trim());
+                Fill();
+                Edit(group);
+            });
+            add.HorizontalAlignment = HorizontalAlignment.Left;
+            panel.Children.Add(add);
+        }
+        Fill();
+        return panel;
+    }
+
+    /// <summary>Automatic dark mode: off, from sunset, or between two hours the user types.</summary>
+    private UIElement AutoDarkChoice()
+    {
+        var panel = new StackPanel();
+        var details = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+        TextBlock Hint(string text) => new() { Text = text, FontSize = 12, Foreground = _theme.SubtleText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+        StackPanel TimeBox(string label, Func<string> read, Action<string> save)
+        {
+            var box = new TextBox { Text = read(), Width = 70, MaxLength = 5, Padding = new Thickness(6, 4, 6, 4), FlowDirection = FlowDirection.LeftToRight, TextAlignment = TextAlignment.Center };
+            var wrong = new TextBlock { Text = Strings.SetAutoDarkBadTime, FontSize = 12, Foreground = _theme.SubtleText, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed };
+            void Take()
+            {
+                var time = NewDesk.Core.DarkSchedule.ParseTime(box.Text);
+                wrong.Visibility = time is null ? Visibility.Visible : Visibility.Collapsed;
+                if (time is null) return;
+                var text = time.Value.ToString("HH:mm", CultureInfo.InvariantCulture);
+                box.Text = text;
+                if (text == read()) return;
+                save(text);
+                AutoDark.ChoiceChanged();
+            }
+            // Taken when leaving the box or on Enter: half a time ("1" on the way to "19:00") must not switch anything.
+            box.LostKeyboardFocus += (_, _) => Take();
+            box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Take(); e.Handled = true; } };
+            return new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6),
+                Children = { new TextBlock { Text = label, MinWidth = 80, VerticalAlignment = VerticalAlignment.Center }, box, wrong },
+            };
+        }
+        void Fill()
+        {
+            details.Children.Clear();
+            var mode = UiSettings.Current.AutoDark;
+            if (mode == NewDesk.Core.AutoDarkMode.Hours)
+            {
+                details.Children.Add(TimeBox(Strings.SetAutoDarkFrom, () => UiSettings.Current.AutoDarkFrom, v => UiSettings.Current.AutoDarkFrom = v));
+                details.Children.Add(TimeBox(Strings.SetAutoDarkTo, () => UiSettings.Current.AutoDarkTo, v => UiSettings.Current.AutoDarkTo = v));
+            }
+            if (mode == NewDesk.Core.AutoDarkMode.Sunset && AutoDark.Sun() is { } sun)
+                details.Children.Add(Hint(string.Format(CultureInfo.CurrentCulture, Strings.SetAutoDarkSun, OnlineFeeds.Location.Name,
+                    sun.Sunrise.ToString("t", CultureInfo.CurrentCulture), sun.Sunset.ToString("t", CultureInfo.CurrentCulture))));
+            if (mode != NewDesk.Core.AutoDarkMode.Off) details.Children.Add(Hint(Strings.SetAutoDarkHint));
+        }
+        Fill();
+        panel.Children.Add(Choice(
+            [(NewDesk.Core.AutoDarkMode.Off, Strings.SetAutoDarkOff), (NewDesk.Core.AutoDarkMode.Sunset, Strings.SetAutoDarkSunset), (NewDesk.Core.AutoDarkMode.Hours, Strings.SetAutoDarkHours)],
+            UiSettings.Current.AutoDark, value => { UiSettings.Current.AutoDark = value; Fill(); AutoDark.ChoiceChanged(); }));
+        panel.Children.Add(details);
+        return panel;
     }
 
     /// <summary>A list of folders the user picks (add with Windows' folder box, remove with a button).</summary>

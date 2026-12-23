@@ -216,6 +216,7 @@ public partial class TaskbarWindow : AppBarWindow
         OverflowButton.ToolTip = Strings.TrayMore;
         NotificationCenter.Changed += UpdateUnread;
         NotificationCenter.Changed += UpdateTicker;
+        DoNotDisturb.Changed += UpdateTicker;
         WidgetsButton.ToolTip = Strings.ItemWidgets;
 
         BuildStartMenu(StartMenu, hotkey);
@@ -416,6 +417,7 @@ public partial class TaskbarWindow : AppBarWindow
         ReleaseWorkArea();
         NotificationCenter.Changed -= UpdateUnread;
         NotificationCenter.Changed -= UpdateTicker;
+        DoNotDisturb.Changed -= UpdateTicker;
         _tickerTimer.Stop();
         OnlineFeeds.Changed -= UpdateWidgetsInfo;
         CustomIcons.Changed -= ApplyStartPicture;
@@ -901,6 +903,36 @@ public partial class TaskbarWindow : AppBarWindow
         if (CustomIcons.Has(keys)) menu.Items.Add(MenuItem(Strings.IconReset, () => CustomIcons.Reset(keys)));
     }
 
+    /// <summary>For the screenshots: a launch group and programs at work, in every state the line shows.</summary>
+    internal void ShowProgressSamples(IEnumerable<NewDesk.Core.PinnedApp> pins)
+    {
+        var states = new[] { (NewDesk.Core.TaskProgressKind.None, 0), (NewDesk.Core.TaskProgressKind.Normal, 0.6), (NewDesk.Core.TaskProgressKind.Paused, 0.4), (NewDesk.Core.TaskProgressKind.Error, 0.8), (NewDesk.Core.TaskProgressKind.Busy, 0) };
+        TaskList.ItemsSource = pins.Zip(states, (pin, state) =>
+        {
+            var group = new TaskGroup("sample:" + pin.LaunchPath) { Pin = pin };
+            group.ShowSampleProgress(state.Item1, state.Item2);
+            return group;
+        }).ToList();
+    }
+
+    /// <summary>"Always on top" for one window, with a check mark while it is on.</summary>
+    private static MenuItem OnTopItem(string header, nint window)
+    {
+        var on = WindowOnTop.IsOn(window);
+        var item = MenuItem(header, async () =>
+        {
+            WindowOnTop.Set(window, !on);
+            // Only asked for: the window's own program carries it out a moment later.
+            for (var i = 0; i < 10 && WindowOnTop.IsOn(window) == on; i++) await Task.Delay(100);
+            if (on || WindowOnTop.IsOn(window)) return;
+            Log.Write($"Always on top: refused for a {ShellActions.ClassOf(window)} window.");
+            MessageBox.Show(Strings.WindowOnTopRefused, Strings.AppName, MessageBoxButton.OK, MessageBoxImage.Information, MessageBoxResult.OK, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+        });
+        item.IsCheckable = true;
+        item.IsChecked = on;
+        return item;
+    }
+
     /// <summary>Right-click menu for a program's button.</summary>
     private void ShowWindowMenu(FrameworkElement anchor, TaskGroup group)
     {
@@ -939,6 +971,7 @@ public partial class TaskbarWindow : AppBarWindow
             else if (window.CanMinimize)
                 menu.Items.Add(MenuItem(Strings.WindowMinimize, window.Minimize));
             menu.Items.Add(MenuItem(Strings.WindowMaximize, window.Maximize));
+            menu.Items.Add(OnTopItem(Strings.WindowOnTopItem, window.Handle));
             if (App.VirtualDesktops is { } desktops)
                 foreach (var item in desktops.MenuItemsFor(window.Handle)) menu.Items.Add(item);
             menu.Items.Add(new Separator());
@@ -947,10 +980,17 @@ public partial class TaskbarWindow : AppBarWindow
         else
         {
             var windows = group.Windows.ToList();
+            var onTop = new MenuItem { Header = Strings.WindowOnTopItem };
+            foreach (var window in windows) onTop.Items.Add(OnTopItem(Shorten(window.Title), window.Handle));
+            menu.Items.Add(onTop);
+            menu.Items.Add(new Separator());
             menu.Items.Add(MenuItem(Strings.WindowCloseAll, () => windows.ForEach(w => w.Close())));
         }
         menu.IsOpen = true;
     }
+
+    /// <summary>A window's title for a menu: not too wide, and an underscore stays an underscore.</summary>
+    private static string Shorten(string title) => (title.Length > 60 ? title[..60] + "…" : title).Replace("_", "__");
 
     /// <summary>
     /// The program's jump list (pinned and recent items, its own lists such as "Recently closed", and
@@ -1100,7 +1140,7 @@ public partial class TaskbarWindow : AppBarWindow
     private void UpdateTicker()
     {
         var shown = _ticker.Count > 0 && _tickerAt < _ticker.Count ? _ticker[_tickerAt] : null;
-        _ticker = NotificationCenter.Recent;
+        _ticker = DoNotDisturb.IsOn ? [] : NotificationCenter.Recent;
         _tickerAt = shown is null ? 0 : Math.Max(0, _ticker.ToList().IndexOf(shown));
         if (_ticker.Count == 0)
         {

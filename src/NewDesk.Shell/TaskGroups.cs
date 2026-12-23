@@ -66,6 +66,27 @@ public sealed class TaskGroup : INotifyPropertyChanged
         : Windows.Any(w => w.State == ApplicationWindow.WindowState.Flashing) ? ApplicationWindow.WindowState.Flashing
         : ApplicationWindow.WindowState.Inactive;
 
+    /// <summary>The program's work as it tells the taskbar (copying, downloading...), shown on the line under the button.</summary>
+    public TaskProgressKind ProgressKind { get; private set; }
+
+    /// <summary>How much of it is done, 0 to 1.</summary>
+    public double ProgressDone { get; private set; }
+
+    public bool HasProgress => ProgressKind != TaskProgressKind.None;
+
+    /// <summary>For the screenshots.</summary>
+    internal void ShowSampleProgress(TaskProgressKind kind, double done) => (ProgressKind, ProgressDone) = (kind, done);
+
+    /// <summary>Apart from <see cref="NotifyAll"/>: a copy reports many times a second, and the icon need not be drawn again each time.</summary>
+    internal void UpdateProgress()
+    {
+        var (kind, done) = TaskProgress.Of(Windows.Select(w => ((int)w.ProgressState, w.ProgressValue)));
+        if (kind == ProgressKind && Math.Abs(done - ProgressDone) < 0.002 && (done is not (0 or 1) || done == ProgressDone)) return;
+        (ProgressKind, ProgressDone) = (kind, done);
+        foreach (var name in new[] { nameof(ProgressKind), nameof(ProgressDone), nameof(HasProgress) })
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+
     /// <summary>The button left the bar: the last window of a program that isn't pinned closed.</summary>
     public bool IsRemoved { get; private set; }
     public event Action? Removed;
@@ -83,6 +104,7 @@ public sealed class TaskGroup : INotifyPropertyChanged
     {
         foreach (var name in new[] { nameof(Icon), nameof(Count), nameof(IsRunning), nameof(IsMultiple), nameof(Title), nameof(State) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        UpdateProgress();
     }
 }
 
@@ -147,6 +169,10 @@ public sealed class TaskGrouper : IDisposable
             case nameof(ApplicationWindow.State) or nameof(ApplicationWindow.Title) or nameof(ApplicationWindow.Icon):
                 foreach (var g in Groups)
                     if (sender is ApplicationWindow w && g.Windows.Contains(w)) g.NotifyAll();
+                break;
+            case nameof(ApplicationWindow.ProgressState) or nameof(ApplicationWindow.ProgressValue):
+                foreach (var g in Groups)
+                    if (sender is ApplicationWindow w && g.Windows.Contains(w)) g.UpdateProgress();
                 break;
         }
     }

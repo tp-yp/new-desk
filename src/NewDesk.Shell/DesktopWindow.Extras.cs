@@ -1070,6 +1070,14 @@ internal sealed class GroupTile(DesktopGroup group) : INotifyPropertyChanged
     /// <summary>Draws the plate with up to four (Mac: nine) icons.</summary>
     public void Draw(IEnumerable<ImageSource> icons)
     {
+        ExtraLargeIcon = Plate(icons);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ExtraLargeIcon)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayName)));
+    }
+
+    /// <summary>The plate itself, also for launch groups.</summary>
+    internal static ImageSource Plate(IEnumerable<ImageSource> icons)
+    {
         var theme = Theme.Current;
         const double size = 96;
         var drawing = new DrawingGroup();
@@ -1094,8 +1102,6 @@ internal sealed class GroupTile(DesktopGroup group) : INotifyPropertyChanged
         drawing.Children.Add(new GeometryDrawing(null, null, new RectangleGeometry(new Rect(0, 0, size, size))));
         var image = new DrawingImage(drawing);
         image.Freeze();
-        ExtraLargeIcon = image;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ExtraLargeIcon)));
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayName)));
+        return image;
     }
 }

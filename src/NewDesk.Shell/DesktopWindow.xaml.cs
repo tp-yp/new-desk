@@ -106,6 +106,7 @@ public partial class DesktopWindow : Window
         PreviewMouseRightButtonUp += OnRightClick;
         PreviewKeyDown += OnKey;
         InitIcons();
+        InitPictures();
         InitExtras();
         InitInfoTips();
         PageBar.PreviewMouseWheel += (_, e) =>
@@ -241,6 +242,7 @@ public partial class DesktopWindow : Window
     private void Cleanup()
     {
         _toastTimer.Stop();
+        _pictureTimer?.Stop();
         _watch?.Stop();
         CleanupIcons();
         HideTip();
@@ -439,7 +441,7 @@ public partial class DesktopWindow : Window
                 ? dir : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
         };
         if (dialog.ShowDialog(this) != true) return;
-        _set.ReplaceCurrent(Page with { Wallpaper = dialog.FileName });
+        _set.ReplaceCurrent(Page with { Wallpaper = dialog.FileName, PicturesFolder = null });
         PageChanged(0);
     }
 
@@ -461,28 +463,34 @@ public partial class DesktopWindow : Window
 
     // ---- Background picture ----
 
-    private void ApplyWallpaper()
+    private void ApplyWallpaper(bool fade = false)
     {
         var page = Page;
-        var path = page.Wallpaper ?? WindowsWallpaper.PicturePath();
-        var fit = page.Wallpaper is null ? WallpaperCache.ParseFit(WindowsWallpaper.Fit()) : page.Fit;
+        var own = PictureOf(page);
+        // The folder of pictures was not read yet: the background waits for it, so Windows' picture does not flash first.
+        if (own is null && page.PicturesFolder is { } waiting && !_pictures.ContainsKey(waiting)) return;
+        var path = own ?? WindowsWallpaper.PicturePath();
+        _wallPath = path;
+        var fit = own is null ? WallpaperCache.ParseFit(WindowsWallpaper.Fit()) : page.Fit;
         // The Mac look's glass bars show this same picture, blurred.
         Glass.UsePicture(path is not null && File.Exists(path) ? path : null, fit);
         if (path is null || !File.Exists(path))
         {
-            Wall.Background = null;
+            SetWall(null, fade: false);
             return;
         }
         if (_walls.Cached(path) is { } ready)
         {
-            Wall.Background = WallpaperCache.MakeBrush(ready, fit);
+            SetWall(WallpaperCache.MakeBrush(ready, fit), fade);
             return;
         }
         _walls.Load(path, _screenWidthPx, _screenHeightPx).ContinueWith(t =>
         {
             // Only if the user is still on the same page by the time it has loaded.
-            if (!ReferenceEquals(Page, page)) return;
-            Wall.Background = t.Result is { } image ? WallpaperCache.MakeBrush(image, fit) : null;
+            if (!ReferenceEquals(Page, page) || _wallPath != path) return;
+            if (t.Result is { } image) SetWall(WallpaperCache.MakeBrush(image, fit), fade);
+            // A file among the pictures that cannot be shown: the picture before it stays until the next turn.
+            else if (page.PicturesFolder is null) SetWall(null, fade: false);
         }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
@@ -493,7 +501,7 @@ public partial class DesktopWindow : Window
         foreach (var offset in new[] { 1, -1 })
         {
             var page = _set.Pages[((_set.Current + offset) % _set.Count + _set.Count) % _set.Count];
-            if (page.Wallpaper is { } path && File.Exists(path)) _ = _walls.Load(path, _screenWidthPx, _screenHeightPx);
+            if (PictureOf(page) is { } path && File.Exists(path)) _ = _walls.Load(path, _screenWidthPx, _screenHeightPx);
         }
     }
 

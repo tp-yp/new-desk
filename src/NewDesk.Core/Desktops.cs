@@ -26,6 +26,22 @@ public enum WallpaperFit
 /// </summary>
 public sealed record DesktopPage(string Name, string? Folder = null, string? Wallpaper = null, WallpaperFit Fit = WallpaperFit.Fill, string? Id = null)
 {
+    /// <summary>A folder whose pictures take turns as the background (instead of <see cref="Wallpaper"/>).</summary>
+    public string? PicturesFolder { get; init; }
+
+    /// <summary>How often the picture changes, in minutes.</summary>
+    public int PicturesMinutes { get; init; } = PictureRotation.DefaultMinutes;
+
+    /// <summary>The pictures come in a mixed order, not by name.</summary>
+    public bool PicturesShuffle { get; init; }
+
+    /// <summary>How many times the user asked for the next picture.</summary>
+    public int PicturesSkip { get; init; }
+
+    /// <summary>The page has a background of its own, not Windows'.</summary>
+    [JsonIgnore]
+    public bool HasOwnBackground => Wallpaper is not null || PicturesFolder is not null;
+
     public bool IsWindowsDesktop => string.IsNullOrWhiteSpace(Folder);
 }
 
@@ -126,6 +142,9 @@ public sealed class DesktopSet
         Name = string.IsNullOrWhiteSpace(page.Name) ? DefaultName : page.Name.Trim(),
         Folder = string.IsNullOrWhiteSpace(page.Folder) ? null : page.Folder.Trim(),
         Wallpaper = string.IsNullOrWhiteSpace(page.Wallpaper) ? null : page.Wallpaper.Trim(),
+        PicturesFolder = string.IsNullOrWhiteSpace(page.PicturesFolder) ? null : page.PicturesFolder.Trim(),
+        PicturesMinutes = Math.Clamp(page.PicturesMinutes, 1, 7 * 1440),
+        PicturesSkip = Math.Max(0, page.PicturesSkip),
         Fit = Enum.IsDefined(page.Fit) ? page.Fit : WallpaperFit.Fill,
         Id = string.IsNullOrWhiteSpace(page.Id) ? Guid.NewGuid().ToString("N") : page.Id.Trim(),
     };

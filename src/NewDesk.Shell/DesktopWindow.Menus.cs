@@ -24,6 +24,7 @@ public partial class DesktopWindow
     private const uint CmdRefresh = 31001, CmdPaste = (uint)CommonContextMenuItem.Paste,
         CmdAdd = 31010, CmdFolder = 31011, CmdWallpaper = 31012, CmdWindowsWallpaper = 31013, CmdWholePicture = 31014,
         CmdRenamePage = 31015, CmdRemovePage = 31016, CmdMoveEarlier = 31017, CmdMoveLater = 31018,
+        CmdPictures = 31023, CmdNextPicture = 31024, CmdMixPictures = 31025,
         CmdOpenFolder = 31020, CmdPersonalize = 31021, CmdDisplay = 31022, CmdTurnOff = 31030;
 
     private const string IconFont = "Segoe Fluent Icons, Segoe MDL2 Assets";
@@ -184,7 +185,13 @@ public partial class DesktopWindow
             new(CmdFolder, Strings.DesktopChooseFolder, ""),
             new(CmdWallpaper, Strings.DesktopChooseWallpaper, ""),
         };
-        if (Page.Wallpaper is not null)
+        list.Add(new(CmdPictures, Strings.DesktopTurnPictures, "\uE8B9"));
+        if (Page.PicturesFolder is not null)
+        {
+            list.Add(new(CmdNextPicture, Strings.DesktopPicturesNext, "\uE893"));
+            list.Add(new(CmdMixPictures, Strings.DesktopPicturesShuffle, "\uE8B1", Checked: Page.PicturesShuffle));
+        }
+        if (Page.HasOwnBackground)
         {
             list.Add(new(CmdWholePicture, Strings.DesktopWholePicture, "", Checked: Page.Fit == WallpaperFit.Fit));
             list.Add(new(CmdWindowsWallpaper, Strings.DesktopUseWindowsWallpaper, ""));
@@ -217,7 +224,9 @@ public partial class DesktopWindow
         menu.Items.Add(newMenu);
         menu.Items.Add(Item(Strings.DesktopPaste, "", Paste, hasFolder && ClipboardHasFiles()));
         menu.Items.Add(Item(Strings.DesktopRefresh, "", Refresh));
+        menu.Items.Add(SortMenu());
         menu.Items.Add(AddWidgetMenu(_menuWidgetPoint));
+        menu.Items.Add(LaunchGroupsMenu());
         menu.Items.Add(new Separator());
         foreach (var command in DesktopCommands())
         {
@@ -225,6 +234,7 @@ public partial class DesktopWindow
             var item = Item(command.Label, command.Glyph, () => OnBackgroundCommand(id), command.Enabled);
             if (command.Checked) item.IsChecked = true;
             menu.Items.Add(item);
+            if (id == CmdNextPicture) menu.Items.Add(PicturesEveryMenu());
         }
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(Strings.DesktopOpenFolder, "", () => OnBackgroundCommand(CmdOpenFolder), Directory.Exists(FolderOf(Page))));
@@ -283,12 +293,15 @@ public partial class DesktopWindow
             case CmdAdd: AddPage(); break;
             case CmdFolder: ChooseFolder(); break;
             case CmdWallpaper: ChooseWallpaper(); break;
+            case CmdPictures: ChoosePictures(); break;
+            case CmdNextPicture: ChangePictures(Page with { PicturesSkip = Page.PicturesSkip + 1 }); break;
+            case CmdMixPictures: ChangePictures(Page with { PicturesShuffle = !Page.PicturesShuffle }); break;
             case CmdWholePicture:
                 _set.ReplaceCurrent(Page with { Fit = Page.Fit == WallpaperFit.Fit ? WallpaperFit.Fill : WallpaperFit.Fit });
                 PageChanged(0);
                 break;
             case CmdWindowsWallpaper:
-                _set.ReplaceCurrent(Page with { Wallpaper = null });
+                _set.ReplaceCurrent(Page with { Wallpaper = null, PicturesFolder = null });
                 PageChanged(0);
                 break;
             case CmdRenamePage: RenamePage(); break;
