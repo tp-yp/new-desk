@@ -1047,6 +1047,15 @@ internal sealed class ReminderPopup : ShellPopup
 /// </summary>
 internal static class Zmanim
 {
+    /// <summary>The day's sunrise and sunset; null when they cannot be worked out.</summary>
+    public static (DateTime Sunrise, DateTime Sunset)? SunOf(NewDesk.Core.Place place, DateTime day)
+    {
+        var times = Of(place, day);
+        var rise = times.FirstOrDefault(t => t.Name == Strings.ZmanSunrise).When;
+        var set = times.FirstOrDefault(t => t.Name == Strings.ZmanSunset).When;
+        return rise == default || set == default ? null : (rise, set);
+    }
+
     public static List<(string Name, DateTime When)> Of(NewDesk.Core.Place place, DateTime day)
     {
         try

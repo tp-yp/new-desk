@@ -127,8 +127,12 @@ public static class WindowsPins
         && !pin.LaunchPath.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)
         && (File.Exists(pin.LaunchPath) || Directory.Exists(pin.LaunchPath));
 
+    /// <summary>Opens pins that are not a file, a folder or a program (NewDesk's launch groups). True when it did.</summary>
+    public static Func<PinnedApp, bool>? OwnPins { get; set; }
+
     public static void Launch(PinnedApp pin)
     {
+        if (OwnPins?.Invoke(pin) == true) return;
         if (FilesApp.TryOpenFolder(pin.LaunchPath)) return;
         // Store apps through Windows' activation service (works without Explorer); Explorer if that fails.
         const string appsFolder = @"shell:AppsFolder\";

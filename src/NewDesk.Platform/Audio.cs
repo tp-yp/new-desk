@@ -37,7 +37,7 @@ public sealed class AudioSession
 
 /// <summary>
 /// The speakers' volume and the per-program mixer, through Windows' Core Audio API (the same one
-/// Windows' own volume controls use). Only volume and mute are changed, never devices or settings.
+/// Windows' own volume controls use). Volume and mute are changed, and which speakers or headphones Windows uses.
 /// Every call catches its own errors: a missing or unplugged sound device must not take the bar down.
 /// </summary>
 public static class Audio
@@ -60,6 +60,61 @@ public static class Audio
         catch (Exception ex) when (ex is COMException or InvalidCastException)
         {
             return null; // no speakers at all
+        }
+    }
+
+    /// <summary>Speakers or headphones that can be used now.</summary>
+    public sealed record Output(string Id, string Name, bool IsDefault);
+
+    /// <summary>The connected speakers and headphones. Called from a worker thread.</summary>
+    public static List<Output> Outputs()
+    {
+        var result = new List<Output>();
+        try
+        {
+            string? current = null;
+            if (DefaultDevice() is { } device) device.GetId(out current);
+            if (_enumerator is null || _enumerator.EnumAudioEndpoints(0 /* eRender */, 1 /* DEVICE_STATE_ACTIVE */, out var devices) != 0) return result;
+            devices.GetCount(out var count);
+            for (var i = 0; i < count; i++)
+            {
+                if (devices.Item(i, out var item) != 0 || item.GetId(out var id) != 0) continue;
+                result.Add(new Output(id, FriendlyName(item) ?? id, id == current));
+            }
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        {
+            Log.Write($"Audio: reading the devices failed: {ex.Message}");
+        }
+        return result;
+    }
+
+    /// <summary>Whether this Windows has the call that chooses the speakers (for the self-check).</summary>
+    public static bool CanChoose()
+    {
+        try { return new PolicyConfigComObject() is IPolicyConfig; }
+        catch (Exception ex) when (ex is COMException or InvalidCastException) { return false; }
+    }
+
+    /// <summary>
+    /// Makes these the speakers Windows uses, for everything (as choosing them in Windows' quick settings does).
+    /// Windows has no published call for it; this is the one its own sound settings use, the same since Windows 7.
+    /// </summary>
+    public static bool UseOutput(string id)
+    {
+        try
+        {
+            var policy = (IPolicyConfig)new PolicyConfigComObject();
+            var done = true;
+            for (var role = 0; role <= 2; role++) // sounds, music and films, calls
+                done &= policy.SetDefaultEndpoint(id, role) == 0;
+            Log.Write(done ? "Audio: another output device was chosen." : "Audio: Windows refused the output device.");
+            return done;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        {
+            Log.Write($"Audio: choosing the output device failed: {ex.Message}");
+            return false;
         }
     }
 
@@ -221,8 +276,35 @@ internal struct PropVariant
 [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IMMDeviceEnumerator
 {
-    [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out nint devices);
+    [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
     [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+}
+
+[ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IMMDeviceCollection
+{
+    [PreserveSig] int GetCount(out int count);
+    [PreserveSig] int Item(int index, out IMMDevice device);
+}
+
+[ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")]
+internal class PolicyConfigComObject;
+
+/// <summary>Only <see cref="SetDefaultEndpoint"/> is used; the ones before it only hold their places.</summary>
+[ComImport, Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IPolicyConfig
+{
+    [PreserveSig] int GetMixFormat();
+    [PreserveSig] int GetDeviceFormat();
+    [PreserveSig] int ResetDeviceFormat();
+    [PreserveSig] int SetDeviceFormat();
+    [PreserveSig] int GetProcessingPeriod();
+    [PreserveSig] int SetProcessingPeriod();
+    [PreserveSig] int GetShareMode();
+    [PreserveSig] int SetShareMode();
+    [PreserveSig] int GetPropertyValue();
+    [PreserveSig] int SetPropertyValue();
+    [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
 }
 
 [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -230,6 +312,7 @@ internal interface IMMDevice
 {
     [PreserveSig] int Activate(ref Guid iid, int clsCtx, nint activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object instance);
     [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore store);
+    [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
 }
 
 [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

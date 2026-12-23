@@ -395,6 +395,13 @@ internal sealed class ClipboardService : IDisposable
         return false;
     }
 
+    /// <summary>Takes out pictures of this size copied since then (a snip whose details were hidden afterwards).</summary>
+    public void ForgetPictures(DateTimeOffset since, int width, int height)
+    {
+        foreach (var item in History.Items.Where(i => i.Kind == ClipKind.Image && !i.Pinned && i.Copied >= since && i.ImageWidth == width && i.ImageHeight == height).ToList())
+            Remove(item);
+    }
+
     public void SetPinned(ClipItem item, bool pinned)
     {
         History.SetPinned(item.Id, pinned);

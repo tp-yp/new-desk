@@ -43,6 +43,12 @@ internal sealed class SnipWindow : Window
     private Canvas? _overlay;
     private string _translation = "";
 
+    // Marking: what was drawn over the part, the part as it was taken, and when.
+    private SnipMarks? _marks;
+    private BitmapSource? _clean;
+    private DateTimeOffset _taken;
+    private bool _marking;
+
     /// <summary>Opens the snipping tool (again in front when it is already open). Text mode starts in text mode.</summary>
     public static void Start(bool textMode = false)
     {
@@ -114,6 +120,7 @@ internal sealed class SnipWindow : Window
         actions.Children.Add(Tool("", Strings.SnipCopy, CopyAgain));
         actions.Children.Add(Tool("", Strings.SnipSave, SaveAs));
         actions.Children.Add(Tool("", Strings.SnipReadText, () => _ = ReadText()));
+        actions.Children.Add(Tool("\uE70F", Strings.SnipMark, StartMarking));
         actions.Children.Add(Tool("\uF2B7", Strings.TrButton, () => _ = ReadText(translate: true)));
         actions.Children.Add(Tool("", Strings.SnipDone, Close));
         _snipActions = [.. actions.Children.Cast<UIElement>()];
@@ -127,7 +134,7 @@ internal sealed class SnipWindow : Window
         MouseLeftButtonDown += OnDown;
         MouseMove += OnMove;
         MouseLeftButtonUp += OnUp;
-        MouseRightButtonUp += (_, _) => Close();
+        MouseRightButtonUp += (_, _) => { if (!_marking) Close(); };
         KeyDown += OnKey;
         Deactivated += (_, _) => { if (_snip is null && !_dragging && IsLoaded) Activate(); };
         Log.Write("Snip: opened.");
@@ -145,10 +152,12 @@ internal sealed class SnipWindow : Window
 
     private void OnDown(object sender, MouseButtonEventArgs e)
     {
-        if (IsOnBar(e.OriginalSource as DependencyObject)) return;
+        // While marking, a click beside the part must not throw the drawing away.
+        if (_marking || IsOnBar(e.OriginalSource as DependencyObject)) return;
         _start = e.GetPosition(_canvas);
         _dragging = true;
         _snip = null;
+        RemoveMarks();
         RemoveOverlay();
         _actions.Visibility = Visibility.Collapsed;
         _selection = new Rect(_start, _start);
@@ -214,7 +223,9 @@ internal sealed class SnipWindow : Window
         if (w <= 0 || h <= 0) return;
         var snip = new CroppedBitmap(_screen, new Int32Rect(x, y, w, h));
         snip.Freeze();
-        _snip = snip;
+        RemoveMarks();
+        _snip = _clean = snip;
+        _taken = DateTimeOffset.Now;
         if (TextMode)
         {
             _ = ReadText();
@@ -279,6 +290,124 @@ internal sealed class SnipWindow : Window
             if (IsLoaded) Topmost = true;
         }
     }
+
+    // ---- Marking ----
+
+    /// <summary>Draw on the part: the bar shows the drawing tools until the user is done.</summary>
+    private void StartMarking()
+    {
+        if (_clean is null || _marking) return;
+        if (_marks is null)
+        {
+            _marks = new SnipMarks(_clean, _scale, _selection, _canvas);
+            _canvas.Children.Insert(_canvas.Children.IndexOf(_frame) + 1, _marks);
+        }
+        _marks.IsHitTestVisible = true;
+        _marking = true;
+
+        _actionItems.Children.Clear();
+        var tools = new List<(ToggleButton Button, MarkTool Tool)>();
+        var colors = new List<(Border Dot, Color Color)>();
+        void Refresh()
+        {
+            foreach (var (button, tool) in tools) button.IsChecked = _marks.Tool == tool;
+            foreach (var (dot, color) in colors)
+            {
+                dot.BorderBrush = _marks.Color == color ? _theme.Text : Brushes.Transparent;
+                dot.Opacity = _marks.Tool == MarkTool.Blur ? 0.35 : 1;
+            }
+        }
+        foreach (var (tool, glyph, text) in new[]
+                 {
+                     (MarkTool.Arrow, "\uE72A", Strings.MarkArrow), (MarkTool.Frame, "\uE739", Strings.MarkFrame), (MarkTool.Marker, "\uE7E6", Strings.MarkMarker),
+                     (MarkTool.Text, "\uE8D2", Strings.MarkText), (MarkTool.Blur, "\uE727", Strings.MarkBlur),
+                 })
+        {
+            var button = ModeButton(glyph, text);
+            button.Click += (_, _) => { _marks.Use(tool); Refresh(); };
+            tools.Add((button, tool));
+            _actionItems.Children.Add(button);
+        }
+        foreach (var color in new[] { Color.FromRgb(0xE5, 0x39, 0x35), Colors.Yellow, Color.FromRgb(0x43, 0xA0, 0x47), Color.FromRgb(0x1E, 0x88, 0xE5), Colors.Black, Colors.White })
+        {
+            var dot = new Border
+            {
+                Width = 24, Height = 24, CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(2), Padding = new Thickness(2), Margin = new Thickness(1, 0, 1, 0),
+                Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, ToolTip = Strings.MarkColor,
+                Child = new Ellipse { Fill = new SolidColorBrush(color), Stroke = Brushes.Gray, StrokeThickness = 0.8 },
+            };
+            dot.MouseLeftButtonDown += (_, e) => { e.Handled = true; _marks.Use(color); Refresh(); };
+            colors.Add((dot, color));
+            _actionItems.Children.Add(dot);
+        }
+        var undo = Tool("\uE7A7", "", _marks.Undo);
+        undo.ToolTip = Strings.MarkUndo;
+        _actionItems.Children.Add(undo);
+        _actionItems.Children.Add(Tool("\uE74E", Strings.SnipSave, () => { FinishMarks(); SaveAs(); }));
+        _actionItems.Children.Add(Tool("\uE8FB", Strings.MarkDone, StopMarking));
+        Refresh();
+        ShowActions();
+    }
+
+    /// <summary>The picture to copy, save and read text from is now the one with the marks.</summary>
+    private void FinishMarks()
+    {
+        if (_marks is null) return;
+        try { _snip = _marks.Flatten(); }
+        catch (Exception ex) when (ex is OutOfMemoryException or System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            Log.Write($"Snip: drawing the marks into the picture failed: {ex.Message}");
+            return;
+        }
+        // Details were hidden: the picture that still shows them must not wait in the clipboard history.
+        if (_marks.HidesDetails && _clean is not null) ClipboardService.Current?.ForgetPictures(_taken, _clean.PixelWidth, _clean.PixelHeight);
+        CopyAgain();
+    }
+
+    /// <summary>Back to the usual actions, with the marked picture copied.</summary>
+    private void StopMarking()
+    {
+        if (_marks is null || !_marking) return;
+        FinishMarks();
+        _marking = false;
+        _marks.IsHitTestVisible = false;
+        ShowSnipActions();
+        if (_marks.Any && _status.Text.Length > 0) _status.Text = Strings.MarkCopied;
+        ShowActions();
+    }
+
+    private void RemoveMarks()
+    {
+        if (_marks is null) return;
+        _marks.EndTyping(keep: false);
+        _canvas.Children.Remove(_marks);
+        _marks = null;
+        if (_marking) ShowSnipActions();
+        _marking = false;
+    }
+
+    private void ShowSnipActions()
+    {
+        _actionItems.Children.Clear();
+        foreach (var item in _snipActions) _actionItems.Children.Add(item);
+    }
+
+    /// <summary>For the screenshots: a taken part with one of each mark, and the drawing tools.</summary>
+    internal static SnipWindow Sample(BitmapSource screen, Rect part)
+    {
+        var window = new SnipWindow(screen, new Rect(0, 0, screen.PixelWidth, screen.PixelHeight), textMode: false) { ShowActivated = false };
+        window.Show();
+        window._selection = part;
+        window._frame.Visibility = Visibility.Visible;
+        window.UpdateDim();
+        window._clean = window._snip = new CroppedBitmap(screen, new Int32Rect((int)part.X, (int)part.Y, (int)part.Width, (int)part.Height));
+        window.StartMarking();
+        window._marks!.DrawSamples("כאן לוחצים");
+        return window;
+    }
+
+    /// <summary>For the screenshots: the picture that would be copied.</summary>
+    internal BitmapSource Marked() => _marks!.Flatten();
 
     private async Task ReadText(bool translate = false)
     {
@@ -472,8 +601,25 @@ internal sealed class SnipWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        // Letters belong to the text being typed on the picture, not to the shortcuts.
+        if (_marks?.IsTyping == true) return;
         switch (e.Key)
         {
+            case Key.Z when _marking && Keyboard.Modifiers == ModifierKeys.Control:
+                _marks?.Undo();
+                break;
+            case Key.Escape or Key.Enter when _marking:
+                StopMarking();
+                break;
+            case Key.C when _marking && Keyboard.Modifiers == ModifierKeys.Control:
+                StopMarking();
+                break;
+            case Key.S when _marking && Keyboard.Modifiers == ModifierKeys.Control:
+                FinishMarks();
+                SaveAs();
+                break;
+            case Key.T when _marking:
+                break;
             case Key.Escape:
                 Close();
                 break;

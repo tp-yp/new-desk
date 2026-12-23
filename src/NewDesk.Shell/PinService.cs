@@ -59,7 +59,7 @@ internal static class PinService
             if (PinList.Load(_file) is { } saved)
             {
                 foreach (var pin in saved) Log.Write($"Pin: {pin.Name} launch={pin.LaunchPath} aumid={pin.AppUserModelId} target={pin.TargetPath}");
-                return saved;
+                return LaunchGroupList.Refresh(saved, LaunchGroups.All);
             }
             var imported = WindowsPins.Import();
             PinList.Save(_file, imported);
@@ -102,6 +102,13 @@ internal static class PinService
         Update(pins);
     }
 
+    /// <summary>A launch group was renamed, changed or deleted: its pin follows.</summary>
+    public static void RefreshGroups()
+    {
+        if (!Pins.Any(p => LaunchGroupList.IdOf(p.LaunchPath) is not null)) return;
+        Update(LaunchGroupList.Refresh(Pins, LaunchGroups.All));
+    }
+
     private static void Update(List<PinnedApp> pins)
     {
         _pins = pins;
@@ -126,6 +133,7 @@ internal static class PinService
     {
         if (string.IsNullOrEmpty(path)) return null;
         if (CustomIcons.Find(path) is { } own) return own;
+        if (LaunchGroups.Find(path) is { } group) return LaunchGroups.IconOf(group);
         if (LargeIcons.TryGetValue(path, out var cached)) return cached;
         var image = ShellImages.Icon(path, AdaptiveIcons.SourceSize) is { } pixels ? AdaptiveIcons.ToBitmap(pixels) : null;
         return LargeIcons[path] = image;
@@ -137,6 +145,7 @@ internal static class PinService
     public static ImageSource? IconOf(PinnedApp pin)
     {
         if (CustomIcons.Find(CustomIcons.KeysOf(pin)) is { } own) return own;
+        if (LaunchGroups.Find(pin.LaunchPath) is { } group) return LaunchGroups.IconOf(group);
         if (Icons.TryGetValue(pin.LaunchPath, out var cached)) return cached;
         ImageSource? image = null;
         var handle = WindowsPins.LargeIcon(pin);

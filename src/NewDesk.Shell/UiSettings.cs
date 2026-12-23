@@ -33,6 +33,22 @@ internal sealed class UiSettings
     [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<ColorMode>))]
     public ColorMode ColorMode { get; set; } = ColorMode.System;
 
+    /// <summary>Dark mode by itself: never, from sunset, or between two hours.</summary>
+    public NewDesk.Core.AutoDarkMode AutoDark { get; set; }
+
+    /// <summary>The hours for <see cref="NewDesk.Core.AutoDarkMode.Hours"/>, as "19:00".</summary>
+    public string AutoDarkFrom { get; set; } = "19:00";
+    public string AutoDarkTo { get; set; } = "07:00";
+
+    /// <summary>What automatic dark mode last switched to, so a switch by hand since then is left alone.</summary>
+    public bool? AutoDarkApplied { get; set; }
+
+    /// <summary>Do not disturb is on until then (the last possible date: until turned off). Null: off.</summary>
+    public DateTime? DndUntil { get; set; }
+
+    /// <summary>No notification pop-ups while a film, game or presentation fills the screen.</summary>
+    public bool DndFullScreen { get; set; } = true;
+
     /// <summary>The accent colour as "#RRGGBB", or null for Windows' accent colour.</summary>
     public string? Accent { get; set; }
 

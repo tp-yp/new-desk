@@ -108,6 +108,8 @@ public partial class QuickSettingsPanel : PanelWindow
             MWifiLabel.Text = Strings.QsWifi;
             MBluetoothLabel.Text = Strings.QsBluetooth;
             MSaverLabel.Text = Strings.QsEnergySaver;
+            MDndLabel.Text = Strings.QsDnd;
+            MDarkLabel.Text = Strings.QsDarkMode;
             MSoundLabel.Text = Strings.QsSound;
             MSettingsButton.ToolTip = Strings.QsSettings;
             MNewDeskButton.ToolTip = Strings.NewDeskSettings;
@@ -124,6 +126,7 @@ public partial class QuickSettingsPanel : PanelWindow
 
         status.PropertyChanged += (_, _) => { if (IsVisible) UpdateFromStatus(); };
         network.PropertyChanged += (_, _) => { if (IsVisible) UpdateTiles(); };
+        DoNotDisturb.Changed += () => { if (IsVisible) UpdateTiles(); };
         RadioSwitch.Changed += () => Dispatcher.BeginInvoke(() => { if (IsVisible) UpdateTiles(); });
     }
 
@@ -198,7 +201,14 @@ public partial class QuickSettingsPanel : PanelWindow
         DarkLabel.Text = Strings.QsDarkMode;
         DarkButton.ToolTip = $"{Strings.QsDarkMode}: {(dark ? Strings.QsOn : Strings.QsOff)}";
 
+        var quiet = DoNotDisturb.IsOn;
+        DndButton.Background = quiet ? _accent : CardBrush;
+        DndGlyph.Foreground = quiet ? _onAccent : TextBrush;
+        DndLabel.Text = quiet && UiSettings.Current.DndUntil != DateTime.MaxValue ? DoNotDisturb.StateText : Strings.QsDnd;
+        DndButton.ToolTip = $"{Strings.QsDnd}: {DoNotDisturb.StateText}";
+
         if (!Look.IsMaterial) return;
+        SetMaterialTile(MDndTile, quiet, DoNotDisturb.StateText, MDndGlyph, MDndLabel, MDndState, null);
         SetMaterialTile(MDarkTile, dark, dark ? Strings.QsOn : Strings.QsOff, MDarkGlyph, MDarkLabel, MDarkState, null);
         SetMaterialTile(MWifiTile, wifiOn, _network.WifiName ?? (wifiOn ? Strings.QsOn : Strings.QsOff), MWifiGlyph, MWifiLabel, MWifiState, MWifiChevron);
         SetMaterialTile(MBluetoothTile, btOn, btOn ? Strings.QsOn : Strings.QsOff, MBluetoothGlyph, MBluetoothLabel, MBluetoothState, MBluetoothChevron);
@@ -266,6 +276,24 @@ public partial class QuickSettingsPanel : PanelWindow
         UiSettings.Current.ColorMode = ColorMode.System;
         UiSettings.Save();
         Theme.Reload();
+    }
+
+    /// <summary>Do not disturb: off with one click, on after choosing for how long.</summary>
+    private void OnDndClick(object sender, RoutedEventArgs e)
+    {
+        if (DoNotDisturb.IsOn)
+        {
+            DoNotDisturb.Set(null);
+            return;
+        }
+        var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var (text, until) in DoNotDisturb.Choices())
+        {
+            var item = new MenuItem { Header = text };
+            item.Click += (_, _) => DoNotDisturb.Set(until);
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
     }
 
     private void OnSaverClick(object sender, RoutedEventArgs e) => OpenAndClose("ms-settings:batterysaver");
@@ -339,7 +367,52 @@ public partial class QuickSettingsPanel : PanelWindow
         NoApps.Visibility = Mixer.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         _status.RefreshSound();
         DeviceName.Text = _status.SoundDevice ?? Strings.SoundNone;
+        DeviceArea.Visibility = DeviceMessage.Visibility = Visibility.Collapsed;
+        DeviceName.Visibility = Visibility.Visible;
         ShowPage(SoundPage);
+        _ = LoadDevicesAsync();
+    }
+
+    /// <summary>The speakers and headphones to choose from (read on a worker: a Bluetooth one can take a moment to answer).</summary>
+    private async Task LoadDevicesAsync() => ShowDevices(await Task.Run(Audio.Outputs));
+
+    /// <summary>For the screenshots: the sound page with devices to choose from.</summary>
+    internal void ShowDevicesForScreenshot()
+    {
+        ShowPage(SoundPage);
+        ShowDevices([new("a", "רמקולים (Realtek Audio)", true), new("b", "אוזניות (Bluetooth)", false), new("c", "מסך (HDMI)", false)]);
+    }
+
+    private void ShowDevices(IReadOnlyList<Audio.Output> devices)
+    {
+        DeviceList.Children.Clear();
+        foreach (var device in devices)
+        {
+            var row = new DockPanel();
+            var check = new TextBlock { Text = device.IsDefault ? "\uE73E" : "", FontFamily = (FontFamily)FindResource("IconFont"), Width = 26, VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(check, Dock.Left);
+            row.Children.Add(check);
+            row.Children.Add(new TextBlock { Text = device.Name, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = device.IsDefault ? FontWeights.SemiBold : FontWeights.Normal });
+            var button = new Button { Style = (Style)FindResource("FlatButton"), HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = row, ToolTip = device.Name };
+            button.Click += async (_, _) => await UseDeviceAsync(device);
+            DeviceList.Children.Add(button);
+        }
+        // With only one there is nothing to choose: its name is enough.
+        DeviceArea.Visibility = devices.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        DeviceName.Visibility = devices.Count > 1 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async Task UseDeviceAsync(Audio.Output device)
+    {
+        if (device.IsDefault) return;
+        var done = await Task.Run(() => Audio.UseOutput(device.Id));
+        DeviceMessage.Text = Strings.QsOutputFailed;
+        DeviceMessage.Visibility = done ? Visibility.Collapsed : Visibility.Visible;
+        await LoadDevicesAsync();
+        _status.RefreshSound();
+        // The mixer belongs to the speakers in use.
+        Mixer.ItemsSource = Audio.Sessions().Select(s => new MixerItem(s)).OrderBy(m => m.Name == Strings.QsSystemSounds).ToList();
+        NoApps.Visibility = Mixer.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnMixerMuteClick(object sender, RoutedEventArgs e) => ((sender as FrameworkElement)?.DataContext as MixerItem)?.ToggleMute();

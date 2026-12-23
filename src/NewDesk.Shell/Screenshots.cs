@@ -75,6 +75,12 @@ internal static class Screenshots
                     var bar = new TaskbarWindow(shell, network, status, AppBarScreen.FromPrimaryScreen(), "Ctrl+Alt+Shift+F12");
                     bar.Show();
                     Save(bar, Path.Combine(folder, $"{tag}-taskbar.png"));
+                    var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+                    var sampleGroup = new NewDesk.Core.LaunchGroup { Name = "a", Items = [new(Path.Combine(system, "notepad.exe"), null, null, "n"), new("https://example.org/", null, null, "e")] };
+                    LaunchGroups.UseSamples([sampleGroup]);
+                    bar.ShowProgressSamples([NewDesk.Core.LaunchGroupList.PinFor(sampleGroup), .. new[] { "notepad.exe", "cmd.exe", "mspaint.exe", "taskmgr.exe" }
+                        .Select(f => new NewDesk.Core.PinnedApp(Path.Combine(system, f), null, null, f))]);
+                    Save(bar, Path.Combine(folder, $"{tag}-taskbar-progress.png"));
                     bar.AllowClose = true;
                     bar.Close();
                 }
@@ -197,6 +203,11 @@ internal static class Screenshots
                 {
                     panel.ShowForScreenshot();
                     Save(panel, Path.Combine(folder, $"{tag}-{panel.Kind.ToString().ToLowerInvariant()}.png"));
+                    if (panel is QuickSettingsPanel quick)
+                    {
+                        quick.ShowDevicesForScreenshot();
+                        Save(panel, Path.Combine(folder, $"{tag}-sound-devices.png"));
+                    }
                     panel.AllowClose = true;
                     panel.Close();
                 }
@@ -494,6 +505,7 @@ internal static class Screenshots
     /// <summary>The clipboard history (both tabs), the volume and brightness indicator, and the virtual desktops' row and indicator.</summary>
     private static void ShellGaps(string folder, string tag, Brush picture)
     {
+        DailyTools(folder, tag, picture);
         var history = new NewDesk.Core.ClipHistory();
         var now = DateTimeOffset.Now;
         NewDesk.Core.ClipItem Text(string text, int minutesAgo) => new()
@@ -556,6 +568,42 @@ internal static class Screenshots
         indicator.Top = 0;
         Save(indicator, Path.Combine(folder, $"{tag}-desktop-indicator.png"));
         indicator.Close();
+    }
+
+    /// <summary>The launch groups' windows, and a snip being marked (with the picture that comes out of it).</summary>
+    private static void DailyTools(string folder, string tag, Brush picture)
+    {
+        var notepad = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "notepad.exe");
+        var group = new NewDesk.Core.LaunchGroup
+        {
+            Name = "תחילת יום",
+            Items = [.. new[] { notepad, Environment.GetFolderPath(Environment.SpecialFolder.Windows) }.Select(NewDesk.Platform.WindowsPins.ForPath).OfType<NewDesk.Core.PinnedApp>(),
+                new("https://example.org/", null, null, "example.org")],
+        };
+        LaunchGroups.UseSamples([group, new NewDesk.Core.LaunchGroup { Name = "קבוצה ריקה" }]);
+        var edit = new LaunchGroupWindow(group) { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+        edit.Show();
+        Save(edit, Path.Combine(folder, $"{tag}-launch-group.png"));
+        edit.Close();
+
+        var screen = new RenderTargetBitmap(1100, 640, 96, 96, PixelFormats.Pbgra32);
+        var drawing = new DrawingVisual();
+        using (var dc = drawing.RenderOpen())
+        {
+            dc.DrawRectangle(picture, null, new Rect(0, 0, 1100, 640));
+            dc.DrawRectangle(Brushes.White, null, new Rect(200, 120, 700, 340));
+            for (var i = 0; i < 9; i++)
+                dc.DrawText(new FormattedText("052-1234567  account 12-345-678901  rechov 12", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    new Typeface("Segoe UI"), 20, Brushes.Black, 1), new Point(230, 135 + i * 35));
+        }
+        screen.Render(drawing);
+        screen.Freeze();
+        var snip = SnipWindow.Sample(screen, new Rect(210, 130, 680, 320));
+        Save(snip, Path.Combine(folder, $"{tag}-snip-marks.png"));
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(snip.Marked()));
+        using (var stream = File.Create(Path.Combine(folder, $"{tag}-snip-marked.png"))) encoder.Save(stream);
+        snip.Close();
     }
 
     private static void Save(Window window, string file)

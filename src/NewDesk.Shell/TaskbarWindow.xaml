@@ -298,6 +298,23 @@
                                                RadiusY="{Binding Look.IndicatorRadius, RelativeSource={RelativeSource AncestorType=Window}}"
                                                Fill="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
                                 </StackPanel>
+                                <!-- While the program copies, downloads...: how much is done, in the lines' place. -->
+                                <ProgressBar x:Name="Progress" Visibility="Collapsed" Focusable="False" IsHitTestVisible="False"
+                                             VerticalAlignment="Bottom" HorizontalAlignment="Center" Minimum="0" Maximum="1" Height="4"
+                                             Value="{Binding ProgressDone, Mode=OneWay}"
+                                             Width="{Binding Metrics.TaskIconSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                             Margin="{Binding Metrics.IndicatorMargin, RelativeSource={RelativeSource AncestorType=Window}}"
+                                             Foreground="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                             Background="{Binding TextBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+                                    <ProgressBar.Template>
+                                        <ControlTemplate TargetType="ProgressBar">
+                                            <Grid>
+                                                <Border x:Name="PART_Track" Background="{TemplateBinding Background}" Opacity="0.3" CornerRadius="2" />
+                                                <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="2" HorizontalAlignment="Left" />
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </ProgressBar.Template>
+                                </ProgressBar>
                             </Grid>
                         </Button>
                         <DataTemplate.Triggers>
@@ -309,6 +326,31 @@
                             </DataTrigger>
                             <DataTrigger Binding="{Binding IsMultiple}" Value="True">
                                 <Setter TargetName="Indicator2" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding HasProgress}" Value="True">
+                                <Setter TargetName="Indicators" Property="Visibility" Value="Collapsed" />
+                                <Setter TargetName="Progress" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding ProgressKind}" Value="Paused">
+                                <Setter TargetName="Progress" Property="Foreground" Value="#F0A30A" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding ProgressKind}" Value="Error">
+                                <Setter TargetName="Progress" Property="Foreground" Value="#E53935" />
+                            </DataTrigger>
+                            <!-- Working without saying how much is done: the whole line, fading in and out. -->
+                            <DataTrigger Binding="{Binding ProgressKind}" Value="Busy">
+                                <Setter TargetName="Progress" Property="IsIndeterminate" Value="True" />
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard x:Name="BusyPulse">
+                                        <Storyboard Timeline.DesiredFrameRate="20">
+                                            <DoubleAnimation Storyboard.TargetName="Progress" Storyboard.TargetProperty="Opacity"
+                                                             From="1" To="0.3" Duration="0:0:0.9" AutoReverse="True" RepeatBehavior="Forever" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.EnterActions>
+                                <DataTrigger.ExitActions>
+                                    <RemoveStoryboard BeginStoryboardName="BusyPulse" />
+                                </DataTrigger.ExitActions>
                             </DataTrigger>
                             <DataTrigger Binding="{Binding State}" Value="Active">
                                 <Setter TargetName="Indicator" Property="Width" Value="{Binding Look.IndicatorActiveWidth, RelativeSource={RelativeSource AncestorType=Window}}" />

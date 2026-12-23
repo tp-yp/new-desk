@@ -145,6 +145,33 @@ public sealed class IconGrid
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// Puts icons in this order, down each column and then to the next one (sorting the desktop). Icons not
+    /// named (hidden now, or not read yet) lose their place and get a free one when they show again.
+    /// </summary>
+    public void Arrange(IReadOnlyList<string> keys)
+    {
+        _cells.Clear();
+        _taken.Clear();
+        _free.Clear();
+        foreach (var key in keys)
+            if (!_cells.ContainsKey(key)) Set(key, FirstFree());
+        Changed?.Invoke();
+    }
+
+    /// <summary>Puts every icon back where it was (undoes a sort). Icons added since keep their cell, or move if it is needed.</summary>
+    public void Restore(IReadOnlyDictionary<string, Cell> cells, IReadOnlyDictionary<string, FreeSpot> free)
+    {
+        var since = _cells.Where(c => !cells.ContainsKey(c.Key)).ToList();
+        _cells.Clear();
+        _taken.Clear();
+        _free.Clear();
+        foreach (var (key, cell) in cells) Set(key, cell);
+        foreach (var (key, spot) in free) _free[key] = spot;
+        foreach (var (key, cell) in since) Set(key, NearestFree(cell));
+        Changed?.Invoke();
+    }
+
     /// <summary>The icon is gone (deleted, renamed or moved away): its cell is free again.</summary>
     public void Forget(string key)
     {
