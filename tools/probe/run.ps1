@@ -19,7 +19,7 @@ public static class W {
 New-Item -ItemType Directory -Force shots | Out-Null
 $log = "$env:LOCALAPPDATA/NewDesk/logs/shell.log"
 function Shot($n) { $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0,0,0,0,$i.Size); $i.Save("$pwd/shots/$n.png") }
-function Move($x,$y) { [W]::SetCursorPos($x-3,$y); [W]::mouse_event(1,2,0,0,0); Start-Sleep -m 60; [W]::mouse_event(1,1,0,0,0) }
+function MoveTo($x,$y) { [W]::SetCursorPos($x-3,$y); [W]::mouse_event(1,2,0,0,0); Start-Sleep -m 60; [W]::mouse_event(1,1,0,0,0) }
 function Link($name) { $exe="$env:TEMP\$name.exe"; Copy-Item C:\Windows\System32\notepad.exe $exe; $s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Programs')+"\$name.lnk"); $s.TargetPath=$exe; $s.Save() }
 Set-Content "$([Environment]::GetFolderPath('Desktop'))\Report.txt" ('hello ' * 3000)
 foreach ($mode in 'explorer','alone') {
@@ -28,7 +28,7 @@ foreach ($mode in 'explorer','alone') {
   if ($mode -eq 'alone') {
     Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' AutoRestartShell 0
     Stop-Process -Name explorer -Force; Start-Sleep 2
-    $p = Start-Process "$Package/NewDesk.Shell.exe" -ArgumentList '--shell' -PassThru
+    $p = Start-Process "$Package/NewDesk.Shell.exe" -ArgumentList '--as-shell' -PassThru
   } else { $p = Start-Process "$Package/NewDesk.Shell.exe" -PassThru }
   Start-Sleep 15
   Link "Fresh$mode"; Start-Sleep 9
@@ -40,19 +40,19 @@ foreach ($mode in 'explorer','alone') {
   $before = [W]::Of($p.Id); $before
   $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $y=$b.Height-20; $found=$null
   for ($x=[int]($b.Width*0.25); $x -lt $b.Width*0.75 -and -not $found; $x+=44) {
-    Move $x $y; Start-Sleep -m 750
+    MoveTo $x $y; Start-Sleep -m 750
     $new = [W]::Of($p.Id) | ? { $before -notcontains $_ -and ($_ -split ',')[3] -as [int] -and [int]($_ -split ',')[3]-[int]($_ -split ',')[1] -gt 100 }
     if ($new) { $found=@($new)[0] }
   }
   "preview: $found"; Shot "$mode-preview"
   if ($found) {
-    $r=$found -split ','; Move ([int]$r[2]-29) ([int]$r[1]+29); Start-Sleep -m 200
+    $r=$found -split ','; MoveTo ([int]$r[2]-29) ([int]$r[1]+29); Start-Sleep -m 200
     [W]::mouse_event(2,0,0,0,0); [W]::mouse_event(4,0,0,0,0); Start-Sleep -m 400
     "still there after X: $([bool]([W]::Of($p.Id) | ? { $_ -eq $found })); notepad exited: $($n.WaitForExit(2000))"; Shot "$mode-after-x"
   }
   # Rest on each desktop icon place in the first column until something pops up.
   $before = [W]::Of($p.Id); $tip=$null
-  foreach ($x in 45,140) { foreach ($iy in 40,130,220,310) { if (-not $tip) { Move $x $iy; Start-Sleep -m 1400; $tip=[W]::Of($p.Id) | ? { $before -notcontains $_ } } } }
+  foreach ($x in 45,140) { foreach ($iy in 40,130,220,310) { if (-not $tip) { MoveTo $x $iy; Start-Sleep -m 1400; $tip=[W]::Of($p.Id) | ? { $before -notcontains $_ } } } }
   "tip: $tip"; Shot "$mode-tip"
   Start-Process "$Package/NewDesk.Shell.exe" -ArgumentList '--exit' -Wait; Start-Sleep 2
   Get-Process NewDesk* -ErrorAction SilentlyContinue | Stop-Process -Force
