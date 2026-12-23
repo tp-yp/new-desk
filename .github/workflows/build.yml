@@ -9,16 +9,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 10.0.x }
-      - run: dotnet build tools/probe -c Release -o out/probe
+      - run: |
+          dotnet build src/NewDesk.Shell -c Release -o out/shell
+          Get-ChildItem out/shell/NewDesk*.exe
       - shell: pwsh
-        timeout-minutes: 12
-        run: |
-          $e = "$pwd/out/probe/probe.exe"
-          & $e plain; & $e pump; & $e sub
-          'hello' * 5000 | Set-Content "$env:TEMP/a b.txt"
-          $d = [Environment]::GetFolderPath('CommonPrograms')
-          & $e tip "$env:TEMP\a b.txt" 'C:\Windows' "$pwd\docs\images\guide.png" (Get-ChildItem $d -Recurse -Filter *.lnk | Select-Object -First 1).FullName '::{20D04FE0-3AEA-1069-A2D8-08002B30309D}' '::{645FF040-5081-101B-9F08-00AA002F954E}'
-          Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' AutoRestartShell 0
-          Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue; Start-Sleep 3
-          & $e noexplorer; & $e noexplorer-pump
-          & $e tip "$env:TEMP\a b.txt"
+        timeout-minutes: 6
+        run: ./tools/probe/run.ps1 "$pwd/out/shell"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe-shots, path: shots, retention-days: 1 }

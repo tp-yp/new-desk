@@ -107,6 +107,7 @@ public partial class DesktopWindow : Window
         PreviewKeyDown += OnKey;
         InitIcons();
         InitExtras();
+        InitInfoTips();
         PageBar.PreviewMouseWheel += (_, e) =>
         {
             // The mouse wheel over the page bar flips pages too.
@@ -242,6 +243,7 @@ public partial class DesktopWindow : Window
         _toastTimer.Stop();
         _watch?.Stop();
         CleanupIcons();
+        HideTip();
         CleanupExtras();
         _source?.RemoveHook(WndProc);
         _layer?.Dispose();
@@ -278,6 +280,7 @@ public partial class DesktopWindow : Window
     internal void ShowPage(int direction)
     {
         EndRename(commit: true);
+        HideTip();
         // Each page has its own taskbar pins.
         PinService.UsePage(Page.Id!, _set.Current);
         Icons.UnselectAll();

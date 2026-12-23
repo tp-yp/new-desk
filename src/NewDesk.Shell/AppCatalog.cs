@@ -92,8 +92,12 @@ internal sealed class AppCatalog
     private readonly BlockingCollection<Action> _work = [];
     private List<StartPin>? _pins;
     private int _refreshing;
+    private volatile bool _again;
+    private InstallWatcher? _installs;
 
     private List<AppItem> _apps = [];
+    /// <summary>What the lists were last built from (an <see cref="AppItem"/> is updated in place, so it can't tell).</summary>
+    private List<StartApp> _shownApps = [];
     private readonly Dictionary<string, FolderItem> _folders = new(StringComparer.CurrentCultureIgnoreCase);
 
     /// <summary>Every program, including the ones "All apps" leaves out (search finds those too).</summary>
@@ -140,23 +144,38 @@ internal sealed class AppCatalog
         worker.Start();
     }
 
-    /// <summary>Reads the Apps folder again in the background (skipped if a read is already running).</summary>
+    /// <summary>From now on, programs that are installed or removed show up by themselves.</summary>
+    public void WatchInstalls() => _installs ??= new InstallWatcher(_ui, Refresh);
+
+    /// <summary>Reads the program list again in the background (once more afterwards if a read is already running).</summary>
     public void Refresh()
     {
-        if (Interlocked.Exchange(ref _refreshing, 1) == 1) return;
+        if (Interlocked.Exchange(ref _refreshing, 1) == 1)
+        {
+            _again = true;
+            return;
+        }
         _work.Add(() =>
         {
             try
             {
                 var started = DateTime.UtcNow;
                 var links = AppsFolder.StartLinks();
-                var apps = AppSearch.Clean(StartLayout.Assign(AppsFolder.List(), links));
+                var apps = AppSearch.Clean(InstalledApps.Read(links));
                 var recent = AppsFolder.RecentFiles(6);
                 Log.Write($"Start: {apps.Count} apps ({apps.Count(a => a.Hidden)} only in Windows Tools, {apps.Count(a => a.Folder is not null)} in folders), " +
                           $"{links.Count} shortcuts, {recent.Count} recent files, read in {(DateTime.UtcNow - started).TotalMilliseconds:0} ms.");
                 _ui.BeginInvoke(() => { Apply(apps); ApplyRecent(recent); });
             }
-            finally { Interlocked.Exchange(ref _refreshing, 0); }
+            finally
+            {
+                Interlocked.Exchange(ref _refreshing, 0);
+                if (_again)
+                {
+                    _again = false;
+                    _ui.BeginInvoke(Refresh);
+                }
+            }
         });
     }
 
@@ -173,9 +192,11 @@ internal sealed class AppCatalog
             }
             items.Add(item);
         }
-        if (!items.Select(i => i.App).SequenceEqual(_apps.Select(i => i.App)))
+        var changed = !apps.SequenceEqual(_shownApps);
+        if (changed)
         {
             _apps = items;
+            _shownApps = apps;
             BuildFolders();
             RebuildAll();
         }
@@ -197,7 +218,10 @@ internal sealed class AppCatalog
                 _pins ??= [];
             }
         }
-        RebuildPinned();
+        var adopted = StartLayout.AdoptIds(_pins, apps);
+        if (!ReferenceEquals(adopted, _pins)) SavePins(adopted);
+        // Left alone when nothing changed: the user may be looking at it, or dragging in it.
+        else if (changed || !IsLoaded) RebuildPinned();
         IsLoaded = true;
         Loaded?.Invoke();
     }
@@ -416,7 +440,7 @@ internal sealed class AppCatalog
                 SaveDrawerFile();
             }
         }
-        var merged = DrawerLayout.Merge(_drawer, apps, Strings.StartWindowsTools);
+        var merged = DrawerLayout.Merge(StartLayout.AdoptIds(_drawer, apps), apps, Strings.StartWindowsTools);
         if (!ReferenceEquals(merged, _drawer))
         {
             _drawer = merged;

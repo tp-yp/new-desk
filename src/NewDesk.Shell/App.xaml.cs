@@ -235,6 +235,7 @@ public partial class App : Application
         _apps = new AppCatalog(Dispatcher);
         _startMenu = new StartMenuWindow(_apps);
         _apps.Refresh(); // read the program list now, so the first open is instant
+        _apps.WatchInstalls();
         _winKey = WinKeyHook.OnOwnThread();
         _winKey.Pressed += () => Dispatcher.BeginInvoke(() =>
         {
@@ -1059,6 +1060,8 @@ public partial class App : Application
             Log.Write($"Self-check: \"Open with\" for .txt offers {openWith.Count} program(s): {string.Join(", ", openWith.Select(a => a.Name))}.");
             var signIn = ShellRegistry.UserValue();
             Log.Write($"Self-check: sign-in shell {(signIn is null ? "(none: Explorer)" : signIn)}, NewDesk {(NewDesk.Core.LogonShell.IsNewDesk(signIn) ? "is" : "is not")} it; Explorer running as shell: {ExplorerShell.IsRunning()}; Files {(FilesApp.IsInstalled ? "installed" : "not installed")}.");
+            var tip = InfoTips.Read(Environment.ProcessPath!);
+            Log.Write($"Self-check: info tip of a file: {tip?.ReplaceLineEndings(" | ") ?? "NONE"}.");
             Log.Write($"Self-check passed ({screens.Count} screen(s), {links} shortcut(s) read, {apps} Start app(s), {files} file(s) found by search).");
             return 0;
         }

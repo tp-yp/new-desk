@@ -24,6 +24,8 @@ public sealed class ThumbnailPreview : Window
     private readonly StackPanel _cards = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(6) };
     private readonly DispatcherTimer _hideTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly List<(nint Thumbnail, FrameworkElement Area)> _thumbnails = [];
+    /// <summary>Windows closed from this pop-up: their cards go at once, without waiting for the program to finish closing.</summary>
+    private readonly HashSet<nint> _closing = [];
     private readonly Brush _text, _hover, _active;
     private nint _handle;
     private nint _barHandle;
@@ -89,9 +91,10 @@ public sealed class ThumbnailPreview : Window
             return;
         }
         if (Group == group && IsVisible && _anchor == anchor) return;
-        if (Group is not null) Group.Windows.CollectionChanged -= OnWindowsChanged;
+        Forget();
         Group = group;
         Group.Windows.CollectionChanged += OnWindowsChanged;
+        Group.Removed += OnGroupRemoved;
         _barHandle = barHandle;
         _anchor = anchor;
         _foreground = foreground;
@@ -112,11 +115,34 @@ public sealed class ThumbnailPreview : Window
     {
         _hideTimer.Stop();
         ClearThumbnails();
-        if (Group is not null) Group.Windows.CollectionChanged -= OnWindowsChanged;
-        Group = null;
+        Forget();
         _anchor = null;
         if (IsVisible) Hide();
     }
+
+    private void Forget()
+    {
+        // A window that is still there next time (it asked to save, and the user cancelled) shows again.
+        _closing.Clear();
+        if (Group is null) return;
+        Group.Windows.CollectionChanged -= OnWindowsChanged;
+        Group.Removed -= OnGroupRemoved;
+        Group = null;
+    }
+
+    /// <summary>The X or a middle click: the card goes right away, and with the last card the pop-up.</summary>
+    private void CloseWindow(ApplicationWindow window)
+    {
+        _closing.Add(window.Handle);
+        Build();
+        window.Close();
+    }
+
+    /// <summary>The program's last window closed and its button left the bar (a program that isn't pinned).</summary>
+    private void OnGroupRemoved() => Dispatcher.BeginInvoke(() =>
+    {
+        if (Group is { IsRemoved: true }) HidePreview();
+    });
 
     private void OnWindowsChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
         Dispatcher.BeginInvoke(() =>
@@ -135,19 +161,24 @@ public sealed class ThumbnailPreview : Window
     private void Build()
     {
         if (Group is null || _anchor is null) return;
+        var windows = Group.Windows.Where(w => !_closing.Contains(w.Handle)).ToList();
+        if (windows.Count == 0)
+        {
+            HidePreview();
+            return;
+        }
         _handle = new WindowInteropHelper(this).EnsureHandle();
         ClearThumbnails();
         _cards.Children.Clear();
 
         var scale = HwndSource.FromHwnd(_barHandle)?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
-        var windows = Group.Windows.ToList();
         foreach (var window in windows)
             _cards.Children.Add(Card(window, scale));
         // A window put side by side with others (Windows' snap menu) also shows its whole group, as on Windows 11.
         foreach (var window in windows)
         {
             var members = SnapGroups.Of(window.Handle, out var screen);
-            if (members.Count < 2) continue;
+            if (members.Count < 2 || members.Any(m => _closing.Contains(m.Handle))) continue;
             _cards.Children.Add(GroupCard(members, screen, window.Handle, scale));
             break;
         }
@@ -239,7 +270,7 @@ public sealed class ThumbnailPreview : Window
         };
         close.MouseEnter += (_, _) => close.Background = Theme.Current.Flashing;
         close.MouseLeave += (_, _) => close.Background = Brushes.Transparent;
-        close.MouseLeftButtonUp += (_, e) => { e.Handled = true; window.Close(); };
+        close.MouseLeftButtonUp += (_, e) => { e.Handled = true; CloseWindow(window); };
         DockPanel.SetDock(close, Dock.Right);
 
         var header = new DockPanel { LastChildFill = true, Height = 24 };
@@ -276,7 +307,7 @@ public sealed class ThumbnailPreview : Window
             else if (e.ChangedButton == MouseButton.Middle)
             {
                 // Middle click closes the window, as on Windows.
-                window.Close();
+                CloseWindow(window);
             }
             e.Handled = true;
         };

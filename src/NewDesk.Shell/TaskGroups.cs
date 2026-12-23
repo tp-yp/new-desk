@@ -66,6 +66,17 @@ public sealed class TaskGroup : INotifyPropertyChanged
         : Windows.Any(w => w.State == ApplicationWindow.WindowState.Flashing) ? ApplicationWindow.WindowState.Flashing
         : ApplicationWindow.WindowState.Inactive;
 
+    /// <summary>The button left the bar: the last window of a program that isn't pinned closed.</summary>
+    public bool IsRemoved { get; private set; }
+    public event Action? Removed;
+
+    /// <summary><see cref="Windows"/> keeps its last window (open menus still use it), so only this tells it is gone.</summary>
+    internal void MarkRemoved()
+    {
+        IsRemoved = true;
+        Removed?.Invoke();
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void NotifyAll()
@@ -168,7 +179,12 @@ public sealed class TaskGrouper : IDisposable
         }
 
         for (var i = Groups.Count - 1; i >= 0; i--)
-            if (!wanted.Any(x => x.Key == Groups[i].Key)) Groups.RemoveAt(i);
+        {
+            if (wanted.Any(x => x.Key == Groups[i].Key)) continue;
+            var gone = Groups[i];
+            Groups.RemoveAt(i);
+            gone.MarkRemoved();
+        }
 
         // Running programs keep the place they had; new ones go to the end.
         var order = wanted

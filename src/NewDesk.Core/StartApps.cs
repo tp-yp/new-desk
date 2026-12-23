@@ -4,7 +4,10 @@ using System.Text.Json;
 namespace NewDesk.Core;
 
 /// <summary>One program in the Start menu, as Windows lists it in its Apps folder.</summary>
-/// <param name="Id">The item's name inside shell:AppsFolder: a Store app's ID, or Windows' ID for a desktop program.</param>
+/// <param name="Id">
+/// The item's name inside shell:AppsFolder: a Store app's ID, or Windows' ID for a desktop program. For a program
+/// Windows' list does not have yet (see <see cref="StartLayout.CatchUp"/>), its shortcut's full path.
+/// </param>
 /// <param name="Name">The name Windows shows.</param>
 /// <param name="TargetPath">For desktop programs, the file the shortcut points to (when Windows says).</param>
 /// <param name="AppUserModelId">The program's own ID, if it has one; used to match its windows on the taskbar.</param>
@@ -14,7 +17,11 @@ namespace NewDesk.Core;
 public sealed record StartApp(string Id, string Name, string? TargetPath, string? AppUserModelId,
     string? LinkPath = null, string? Folder = null, bool Hidden = false)
 {
-    public string LaunchPath => @"shell:AppsFolder\" + Id;
+    public string LaunchPath => IsShortcutId(Id) ? Id : @"shell:AppsFolder\" + Id;
+
+    /// <summary>True for an ID that is a shortcut's path, not one of Windows' own.</summary>
+    public static bool IsShortcutId(string id) =>
+        id.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && (id[1] == ':' || id.StartsWith(@"\\", StringComparison.Ordinal));
 
     /// <summary>Store apps have IDs like "Package_publisherid!App".</summary>
     public bool IsStoreApp => Id.Contains('!');
@@ -82,6 +89,72 @@ public static class StartLayout
             });
         }
         return result;
+    }
+
+    /// <summary>
+    /// Brings Windows' list up to date while Explorer is not there to do it: adds programs whose Start menu
+    /// shortcut or Store package is new, and takes out the ones that were removed.
+    /// </summary>
+    /// <param name="apps">Windows' list, after <see cref="Assign"/>.</param>
+    /// <param name="packages">Installed Store packages by family name, with their programs; null when not known.</param>
+    public static List<StartApp> CatchUp(IReadOnlyList<StartApp> apps, IReadOnlyList<StartLink> links,
+        IReadOnlyDictionary<string, List<StartApp>>? packages, Func<string, bool> fileExists)
+    {
+        var result = apps.Where(a => !Gone(a)).ToList();
+        var used = result.Select(a => a.LinkPath).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var names = result.Select(a => a.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var targets = result.Select(a => a.TargetPath).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var link in links)
+        {
+            if (used.Contains(link.Path)) continue;
+            if (link.TopFolder is { } top && WindowsToolsFolders.Contains(top)) continue;
+            // Only programs, and only once they are really there. A shortcut without a target is a Windows Installer one.
+            if (link.TargetPath is { } target
+                && (!target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !fileExists(target) || targets.Contains(target))) continue;
+            // Windows lists this program already, under another shortcut.
+            if (names.Contains(link.Name)) continue;
+            result.Add(new StartApp(link.Path, link.Name, link.TargetPath, link.AppUserModelId, link.Path, link.FolderName));
+        }
+        if (packages is not null)
+        {
+            var ids = result.Select(a => a.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            result.AddRange(packages.Values.SelectMany(p => p).Where(a => ids.Add(a.Id)));
+        }
+        return result;
+
+        bool Gone(StartApp app) => app.IsStoreApp
+            ? packages is not null && PackageFamily(app.Id) is { } family && !packages.ContainsKey(family)
+            : app.LinkPath is null && app.TargetPath is { Length: > 2 } path && path[1] == ':'
+              && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !fileExists(path);
+    }
+
+    /// <summary>"Name_publisherid" of a Store app's ID (the publisher part is always 13 characters), or null for another kind of ID.</summary>
+    private static string? PackageFamily(string id)
+    {
+        var family = id[..id.IndexOf('!')];
+        return family.LastIndexOf('_') is var at and > 0 && family.Length - at - 1 == 13 ? family : null;
+    }
+
+    /// <summary>
+    /// Once Windows lists a program that was only known by its shortcut, pins and drawer places saved under the
+    /// shortcut move to Windows' ID. Returns the same list when nothing changes.
+    /// </summary>
+    public static List<StartPin> AdoptIds(List<StartPin> pins, IReadOnlyList<StartApp> apps)
+    {
+        if (!pins.Any(p => p.IsFolder ? p.Apps!.Any(StartApp.IsShortcutId) : StartApp.IsShortcutId(p.AppId!))) return pins;
+        var here = apps.Select(a => a.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var byLink = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var app in apps)
+            if (app.LinkPath is { } link && !here.Contains(link)) byLink.TryAdd(link, app.Id);
+        var changed = false;
+        string New(string id)
+        {
+            if (!byLink.TryGetValue(id, out var now)) return id;
+            changed = true;
+            return now;
+        }
+        var result = pins.Select(p => p.IsFolder ? p with { Apps = p.Apps!.Select(New).ToList() } : p with { AppId = New(p.AppId!) }).ToList();
+        return changed ? result : pins;
     }
 
     private static bool SamePath(string? a, string? b) =>
